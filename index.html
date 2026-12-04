@@ -1137,6 +1137,10 @@
       box.appendChild(channelRow({ pf: 'tw', name: auth.user.name, avatar: auth.user.avatar }, 'Signed in', () => {}));
       bigButton(box, 'grey', 'Sign out', null, () => { signOut(); setAccountIcon(); homeStamp = 0; renderAccount(); focusEl($('account-feed').querySelector('button')); toast('Signed out', 1500); });
     } else bigButton(box, 'tw', 'Sign in with Twitch', 'user', startLogin);
+    // Turbo / subscriptions: the Twitch player only knows you if this browser is signed in to twitch.tv itself.
+    section(box, 'Turbo & subscriptions (no ads)');
+    notice(box, null, 'The video player uses your twitch.tv login, not the code sign-in above. Sign in to twitch.tv once on the glasses so your Turbo works, then swipe back to return here.');
+    bigButton(box, 'tw', 'Sign in to the Twitch player', 'user', () => { store.set('turboPrompted', true); location.href = 'https://www.twitch.tv/login'; });
     section(box, 'Kick favorites', kickFavs().length || null);
     const favs = kickFavs();
     if (!favs.length) notice(box, null, 'Search a Kick channel name, open it, then choose Add to favorites.');
