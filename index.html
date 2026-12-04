@@ -1167,13 +1167,7 @@
     } else bigButton(box, 'tw', 'Sign in with Twitch', 'user', startLogin);
     // Turbo / subscriptions: the Twitch player only knows you if this browser is signed in to twitch.tv itself.
     section(box, 'Turbo & subscriptions (no ads)');
-    notice(box, null, 'Step 1: sign in to twitch.tv once on the glasses. Step 2: turn on "Twitch’s own player". Streams then open full screen in Twitch’s player, which knows your Turbo. Swipe back to return to StreamLens.');
-    bigButton(box, 'tw', '1. Sign in to twitch.tv', 'user', () => { location.href = 'https://www.twitch.tv/login'; });
-    const tb = bigButton(box, store.get('turboMode', false) ? 'tw' : 'grey', '2. Twitch’s own player: ' + (store.get('turboMode', false) ? 'ON' : 'OFF'), 'tv', () => {
-      const on = !store.get('turboMode', false); store.set('turboMode', on);
-      tb.className = 'big-btn ' + (on ? 'tw' : 'grey'); tb.querySelector('span').textContent = '2. Twitch’s own player: ' + (on ? 'ON' : 'OFF');
-      toast(on ? 'Streams will open in Twitch’s own player' : 'Streams will open in StreamLens', 2000);
-    });
+    notice(box, null, 'The video player only skips ads if the glasses are signed in to twitch.tv itself. In the Meta AI app, add https://www.twitch.tv/login as a separate web app, open it on the glasses and sign in once. Then come back to StreamLens.');
     section(box, 'Kick favorites', kickFavs().length || null);
     const favs = kickFavs();
     if (!favs.length) notice(box, null, 'Search a Kick channel name, open it, then choose Add to favorites.');
@@ -1257,19 +1251,7 @@
   async function playLive(it) { await startPlayer(it); }
   async function playVod(v) { await startPlayer(v); }
 
-  // Turbo: open Twitch's own player as a full page so it sees the twitch.tv login (no ads with Turbo).
-  function openTwitchOwnPlayer(it) {
-    const p = new URLSearchParams({ parent: 'twitch.tv', player: 'popout', autoplay: 'true', muted: 'false' });
-    if (it.vod) {
-      p.set('video', 'v' + it.vid);
-      const pos = getPos(it.vid);
-      if (pos > 5) p.set('time', Math.floor(pos / 3600) + 'h' + Math.floor((pos % 3600) / 60) + 'm' + (pos % 60) + 's');
-    } else p.set('channel', it.login);
-    location.href = 'https://player.twitch.tv/?' + p;
-  }
-
   async function startPlayer(it) {
-    if (it.pf !== 'kk' && store.get('turboMode', false)) { openTwitchOwnPlayer(it); return; }
     destroyPlayer();
     setupPlayerUI(it);
     lastFocus.player = null;
