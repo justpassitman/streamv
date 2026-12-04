@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <g stroke="#fff" stroke-width="2.4" stroke-linejoin="round" fill="#fff">
+        <g transform="translate(-3 -2)"><polygon points="32,9 11,21 11,45 32,57 32,33"/></g>
+        <g transform="translate(3 2)"><polygon points="32,9 53,21 53,45 32,57 32,33"/></g>
+      </g>
+      <g stroke="#000" stroke-width="1.9" stroke-linecap="round" fill="none">
+        <path d="M8 19 L29 31" /><path d="M56 23 L35 35"/>
+      </g>
+      <g transform="translate(-3 -2) matrix(21 12 0 24 11 33)">
+        <path d="M.18 -.42 H.82 V-.22 H.6 V.38 H.4 V-.22 H.18 Z" fill="#000"/>
+      </g>
+      <g transform="translate(3 2) matrix(21 -12 0 24 32 45)">
+        <path d="M.18 -.42 H.38 V-.08 L.66 -.42 H.9 L.57 -.04 L.92 .38 H.68 L.38 .03 V.38 H.18 Z" fill="#000"/>
+      </g>
+      <path d="M12.5 25 V31" stroke="#000" stroke-width="1.4" stroke-linecap="round"/>
+      <path d="M32 1.5 L33.3 5 L36.8 6.3 L33.3 7.6 L32 11.1 L30.7 7.6 L27.2 6.3 L30.7 5 Z" fill="#fff"/>
+    </mask>
+  </defs>
+  <rect width="64" height="64" fill="#fff" mask="url(#m)"/>
+</svg>

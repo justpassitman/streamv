@@ -4,8 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#0e0e10">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>StreamLens</title>
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   [hidden]{display:none!important}
@@ -22,6 +24,7 @@
   .header{flex:none;display:flex;align-items:center;gap:6px;height:60px;padding:0 10px 0 14px}
   .logo{display:flex;align-items:center;gap:9px;font-size:22px;font-weight:800;letter-spacing:-.4px;margin-right:auto}
   .logo svg{width:30px;height:30px}
+  .logo img{width:40px;height:40px;display:block}
   .icon-btn{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;flex:none}
   .icon-btn:focus{background:#efeff1;color:#0e0e10;outline:none}
   .icon-btn img{width:34px;height:34px;border-radius:50%;object-fit:cover}
@@ -122,7 +125,10 @@
   #screen-player{background:#000}
   .video-wrap{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);aspect-ratio:16/9;background:#000}
   #pl-box,#pl-box iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-  .ui{position:absolute;inset:0;transition:opacity .35s,visibility 0s}
+  .ui{position:absolute;inset:0;transition:opacity .35s,visibility 0s;pointer-events:none}
+  .ui button{pointer-events:auto}
+  #app.touching .ui{visibility:hidden}
+  #app.touching .video-wrap{outline:3px solid #bf94ff;outline-offset:-3px}
   .ui.off{opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s}
   .ui-top{position:absolute;left:0;right:0;top:0;padding:14px 18px 0;display:flex;gap:12px;align-items:flex-start}
   .ui-top .avatar{width:44px;height:44px}
@@ -161,6 +167,7 @@
   <section id="screen-home" class="screen" aria-label="Home">
     <div class="header">
       <div class="logo" id="logo"></div>
+      <button class="icon-btn" id="home-favs" type="button" aria-label="Favorites"></button>
       <button class="icon-btn" id="home-search" type="button" aria-label="Search"></button>
       <button class="icon-btn" id="home-account" type="button" aria-label="Account"></button>
     </div>
@@ -195,6 +202,15 @@
       <div class="h-title" id="channel-title"></div>
     </div>
     <div class="feed" id="channel-feed"></div>
+  </section>
+
+  <!-- FAVORITES -->
+  <section id="screen-favs" class="screen" aria-label="Favorites" hidden>
+    <div class="header">
+      <button class="icon-btn" id="favs-back" type="button" aria-label="Back"></button>
+      <div class="h-title">Favorites</div>
+    </div>
+    <div class="feed" id="favs-feed"></div>
   </section>
 
   <!-- ACCOUNT -->
@@ -235,6 +251,7 @@
           <button class="ctl" id="back-btn" type="button" aria-label="Back"></button>
           <button class="ctl" id="vdown-btn" type="button" aria-label="Volume down"></button>
           <button class="ctl" id="vup-btn" type="button" aria-label="Volume up"></button>
+          <button class="ctl" id="touch-btn" type="button" aria-label="Use the Twitch player buttons"></button>
           <button class="ctl q" id="q-btn" type="button" aria-label="Video quality"></button>
         </div>
       </div>
@@ -270,6 +287,7 @@
     volUp: S('<path d="M3.5 9h4l5-4v14l-5-4h-4z" fill="currentColor"/><path d="M16 9a4.5 4.5 0 0 1 0 6M18.6 6.4a8 8 0 0 1 0 11.2" ' + st + '/>'),
     star: S('<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z" ' + st + '/>'),
     starOn: S('<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'),
+    hand: S('<path d="M9 11.5V5.2a1.6 1.6 0 0 1 3.2 0v5.3M12.2 10.2V4a1.6 1.6 0 0 1 3.2 0v6.5M15.4 10.5V6a1.6 1.6 0 0 1 3.2 0v7.5c0 4-2.6 7-6.4 7-2.6 0-4-1.3-5.6-3.6L4 13.3a1.6 1.6 0 0 1 2.6-1.9L9 14" ' + st + '/>'),
     tv: S('<rect x="3" y="5" width="18" height="12" rx="2.5" ' + st + '/><path d="M8.5 20.5h7" ' + st + '/>'),
     pen: S('<path d="M4 20l1.2-4.6L15.8 4.8a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L8.6 18.8z" ' + st + '/>'),
     bksp: S('<path d="M8.5 5.5H20v13H8.5L3 12z" ' + st + '/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5" ' + st + '/>'),
@@ -278,11 +296,11 @@
     refresh: S('<path d="M19 12a7 7 0 1 1-2.1-5" ' + st + '/><path d="M19 4.5V9h-4.5" ' + st + '/>')
   };
   const setIcon = (id, name) => { $(id).innerHTML = ICON[name]; };
-  $('logo').innerHTML = ICON.logo + '<span>StreamLens</span>';
-  setIcon('home-search', 'search'); setIcon('home-account', 'user');
-  ['search-back', 'results-back', 'channel-back', 'account-back', 'login-back', 'back-btn'].forEach((id) => setIcon(id, 'back'));
+  $('logo').innerHTML = '<img src="logo.svg" alt="" width="40" height="40"><span>StreamLens</span>';
+  setIcon('home-favs', 'starOn'); setIcon('home-search', 'search'); setIcon('home-account', 'user');
+  ['search-back', 'results-back', 'channel-back', 'account-back', 'login-back', 'favs-back', 'back-btn'].forEach((id) => setIcon(id, 'back'));
   setIcon('rew-btn', 'rew'); setIcon('play-btn', 'pause'); setIcon('fwd-btn', 'fwd');
-  setIcon('vdown-btn', 'volDown'); setIcon('vup-btn', 'volUp');
+  setIcon('touch-btn', 'hand'); setIcon('vdown-btn', 'volDown'); setIcon('vup-btn', 'volUp');
 
   // ================= helpers =================
   const store = {
@@ -661,7 +679,7 @@
   }
 
   // ================= screens + Back =================
-  const VIEWS = ['home', 'search', 'results', 'channel', 'account', 'login', 'player'];
+  const VIEWS = ['home', 'favs', 'search', 'results', 'channel', 'account', 'login', 'player'];
   const lastFocus = {};
   const stack = ['home'];
   let view = 'home';
@@ -694,6 +712,7 @@
     if (v === 'login') v = 'home';
     show(v);
     if (v === 'account') renderAccount();
+    if (v === 'favs') loadFavs(true);
     restoreFocus();
   });
   function restoreFocus() {
@@ -707,6 +726,7 @@
     else if (view === 'results') focusEl(first($('results-feed')) || $('results-back'));
     else if (view === 'channel') focusEl(first($('channel-feed')) || $('channel-back'));
     else if (view === 'account') focusEl(first($('account-feed')) || $('account-back'));
+    else if (view === 'favs') focusEl(first($('favs-feed')) || $('favs-back'));
     else if (view === 'login') focusEl(first($('login-box')) || $('login-back'));
     else focusEl(visible($('play-btn')) ? $('play-btn') : $('back-btn'));
   }
@@ -772,8 +792,43 @@
     }
   }, true);
   window.addEventListener('blur', () => {
-    setTimeout(() => { const a = document.activeElement; if (a && a.tagName === 'IFRAME') { a.blur(); defaultFocus(); } }, 0);
+    setTimeout(() => { const a = document.activeElement; if (!touching && a && a.tagName === 'IFRAME') { a.blur(); defaultFocus(); } }, 0);
   });
+
+  // ================= Twitch player buttons (18+ warning, "Start watching") =================
+  // Hands the glasses' swipes and pinches to the Twitch player itself so its own buttons can be pressed.
+  let touching = false, gateTimer = null;
+  function startTouch() {
+    const f = $('pl-box').querySelector('iframe');
+    if (!f) return;
+    touching = true;
+    $('app').classList.add('touching');
+    clearTimeout(uiTimer);
+    f.removeAttribute('tabindex');
+    f.focus();
+    try { f.contentWindow.focus(); } catch (e) { /* cross-origin */ }
+    toast('Swipe and pinch to use the Twitch player. It comes back by itself once the video plays.', 4500);
+  }
+  function stopTouch() {
+    if (!touching) return;
+    touching = false;
+    $('app').classList.remove('touching');
+    const f = $('pl-box').querySelector('iframe');
+    if (f) { f.setAttribute('tabindex', '-1'); if (document.activeElement === f) f.blur(); }
+    if (view === 'player') { showUI(); focusEl($('play-btn')); }
+  }
+  // Twitch shows its 18+ or "Start watching" screen without telling the page, so: if a live stream
+  // is ready but doesn't start within a few seconds, point the person to the button.
+  function armGateHint(it) {
+    clearTimeout(gateTimer);
+    gateTimer = setTimeout(() => {
+      if (view !== 'player' || current !== it || isPlaying() || touching) return;
+      setPlayerMsg('If Twitch asks you to confirm (18+ warning), select the hand button below, then press Start watching.');
+      showUI(); clearTimeout(uiTimer);
+      focusEl($('touch-btn'));
+      setTimeout(() => { if (!touching) setPlayerMsg(''); }, 9000);
+    }, 5000);
+  }
 
   // ================= HOME =================
   let homeStamp = 0, homeSeq = 0;
@@ -978,6 +1033,9 @@
     t.appendChild(el('div', 'ch-sub', live ? 'Live · ' + compact(live.viewers) + ' viewers' : 'Offline · Twitch'));
     head.appendChild(t);
     box.appendChild(head);
+    const row = el('div', 'btn-row');
+    favButton(row, isTwFav(user.id), () => toggleTwFav(user));
+    box.appendChild(row);
     if (live) { live.avatar = user.avatar; box.appendChild(liveCard(live, playLive)); }
     else bigButton(box, 'grey', 'Open the live player anyway', 'tv', () => playLive({ pf: 'tw', live: true, login: user.login, name: user.name, id: user.id, avatar: user.avatar, title: user.name }));
     section(box, 'Past broadcasts', vods.length || null);
@@ -1001,16 +1059,74 @@
     if (k.live) box.appendChild(liveCard(k, playLive));
     const row = el('div', 'btn-row');
     if (!k.live) bigButton(row, 'kk', 'Watch on Kick', 'tv', () => playLive(k));
-    const fav = bigButton(row, 'grey', isKickFav(k.login) ? 'Favorite' : 'Add to favorites', isKickFav(k.login) ? 'starOn' : 'star', () => {
-      const on = toggleKickFav(k.login);
-      fav.innerHTML = ICON[on ? 'starOn' : 'star']; fav.appendChild(el('span', null, on ? 'Favorite' : 'Add to favorites'));
-      toast(on ? 'Added to your Kick favorites' : 'Removed from favorites', 1500);
-    });
+    favButton(row, isKickFav(k.login), () => toggleKickFav(k.login));
     box.appendChild(row);
     notice(box, null, 'Kick past broadcasts can’t be listed here: Kick doesn’t offer them to outside apps.');
     if (view === 'channel') defaultFocus();
   }
   $('channel-back').addEventListener('click', () => history.back());
+
+  // ================= FAVORITES (Twitch + Kick) =================
+  const twFavs = () => store.get('twFavs', []);
+  const isTwFav = (id) => twFavs().some((f) => f.id === id);
+  function toggleTwFav(u) {
+    let list = twFavs();
+    const was = list.some((f) => f.id === u.id);
+    list = was ? list.filter((f) => f.id !== u.id) : list.concat({ id: u.id, login: u.login, name: u.name, avatar: u.avatar || '' });
+    store.set('twFavs', list);
+    return !was;
+  }
+  function favButton(box, on, onToggle) {
+    const b = bigButton(box, 'grey', on ? 'Favorite' : 'Add to favorites', on ? 'starOn' : 'star', () => {
+      const now = onToggle();
+      b.innerHTML = ICON[now ? 'starOn' : 'star']; b.appendChild(el('span', null, now ? 'Favorite' : 'Add to favorites'));
+      toast(now ? 'Added to Favorites' : 'Removed from Favorites', 1500);
+    });
+    return b;
+  }
+  let favSeq = 0;
+  async function loadFavs(keepFocus) {
+    const box = $('favs-feed'), seq = ++favSeq;
+    const prevIdx = keepFocus ? Array.from(box.querySelectorAll('button')).indexOf(document.activeElement) : -1;
+    if (!box.children.length) skeletons(box, 1);
+    const tw = twFavs(), kk = kickFavs();
+    let twLive = [];
+    if (tw.length && twReady() && auth) {
+      try {
+        for (let i = 0; i < tw.length; i += 100) {
+          const d = await helix('streams', { user_id: tw.slice(i, i + 100).map((f) => f.id), first: 100 });
+          twLive = twLive.concat((d.data || []).map(streamToItem));
+        }
+      } catch (e) { /* show as offline */ }
+    }
+    const kicks = await Promise.all(kk.map((sl) => kickInfo(sl).then((i) => kickItem(sl, i))));
+    await twAvatars(tw.map((f) => f.id));
+    if (seq !== favSeq) return;
+    box.textContent = '';
+    if (!tw.length && !kk.length) {
+      notice(box, 'No favorites yet', 'Open a Twitch or Kick channel and choose Add to favorites.');
+      if (view === 'favs') defaultFocus();
+      return;
+    }
+    const liveIds = new Set(twLive.map((x) => x.id));
+    const live = twLive.map((x) => Object.assign(x, { avatar: avatarCache[x.id] })).concat(kicks.filter((k) => k.live))
+      .sort((a, b) => (b.viewers || 0) - (a.viewers || 0));
+    section(box, 'Live now', live.length, true);
+    if (live.length) live.forEach((it) => box.appendChild(liveCard(it, playLive)));
+    else notice(box, null, 'None of your favorites are live right now.');
+    const off = tw.filter((f) => !liveIds.has(f.id)).map((f) => Object.assign({ pf: 'tw' }, f, { avatar: avatarCache[f.id] || f.avatar }))
+      .concat(kicks.filter((k) => !k.live)).sort((a, b) => a.name.localeCompare(b.name));
+    if (off.length) {
+      section(box, 'Offline', off.length);
+      off.forEach((it) => box.appendChild(channelRow(it, it.pf === 'kk' ? (it.known ? 'Kick' : 'Kick · Watch') : 'Twitch', openChannel)));
+    }
+    if (view === 'favs') {
+      const btns = box.querySelectorAll('button');
+      if (prevIdx >= 0 && btns.length) focusEl(btns[Math.min(prevIdx, btns.length - 1)]); else if (!keepFocus || !box.contains(document.activeElement)) defaultFocus();
+    }
+  }
+  $('home-favs').addEventListener('click', () => { $('favs-feed').textContent = ''; lastFocus.favs = null; go('favs'); loadFavs(); });
+  $('favs-back').addEventListener('click', () => history.back());
 
   // ================= ACCOUNT =================
   function renderAccount() {
@@ -1140,8 +1256,11 @@
       lockFrames();
       try { twp.setVolume(store.get('volume', 1)); twp.setMuted(false); } catch (e) { /* ignore */ }
       applyQuality();
+      armGateHint(it);
     });
     twp.addEventListener(P.PLAYING, () => {
+      clearTimeout(gateTimer);
+      stopTouch();
       setPlayerMsg('');
       $('play-btn').innerHTML = ICON.pause;
       try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ }
@@ -1195,6 +1314,7 @@
     $('pl-box').textContent = '';
   }
   function leavePlayer() {
+    clearTimeout(gateTimer); stopTouch();
     clearTimeout(uiTimer); uiHidden = false; $('ui').classList.remove('off');
     destroyPlayer();
     current = null;
@@ -1228,6 +1348,7 @@
   $('vdown-btn').addEventListener('click', () => volume(-0.1));
   $('vup-btn').addEventListener('click', () => volume(0.1));
   $('back-btn').addEventListener('click', () => history.back());
+  $('touch-btn').addEventListener('click', startTouch);
 
   // VOD resume positions
   function savePos(id, t, dur) {

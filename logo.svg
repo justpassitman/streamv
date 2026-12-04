@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="pTop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9c2ff"/><stop offset="1" stop-color="#b28bff"/></linearGradient>
+    <linearGradient id="pSide" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9a5cff"/><stop offset="1" stop-color="#7434e8"/></linearGradient>
+    <linearGradient id="gTop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d4ffb8"/><stop offset="1" stop-color="#9dff6b"/></linearGradient>
+    <linearGradient id="gSide" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5dfc22"/><stop offset="1" stop-color="#35c90d"/></linearGradient>
+  </defs>
+  <!-- ground shadow -->
+  <ellipse cx="64" cy="117" rx="40" ry="6.5" fill="#000" opacity=".35"/>
+  <g stroke="#14082b" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+    <!-- PURPLE half (Twitch), slid up-left -->
+    <g transform="translate(-6 -4)">
+      <polygon points="64,16 22,40 64,64" fill="url(#pTop)"/>
+      <polygon points="22,40 64,64 64,114 22,90" fill="url(#pSide)"/>
+      <!-- cel shadow band -->
+      <polygon points="22,76 64,100 64,114 22,90" fill="#5f22c9" stroke="none"/>
+      <polygon points="22,40 64,64 64,114 22,90" fill="none"/>
+      <!-- T on the left face -->
+      <g transform="matrix(42 24 0 50 22 64)">
+        <path d="M.18 -.42 H.82 V-.24 H.59 V.36 H.41 V-.24 H.18 Z" fill="#fff" stroke="#14082b" stroke-width="4" vector-effect="non-scaling-stroke"/>
+      </g>
+      <!-- glints -->
+      <path d="M33 39 L46 31.5" stroke="#fff" stroke-width="3.2"/>
+      <path d="M27 50 L27 62" stroke="#c9a8ff" stroke-width="3" />
+    </g>
+    <!-- GREEN half (Kick), slid down-right -->
+    <g transform="translate(6 4)">
+      <!-- cut face peeking out -->
+      <polygon points="64,16 58,19.5 58,67.5 64,64" fill="#1f7a05"/>
+      <polygon points="64,16 106,40 64,64" fill="url(#gTop)"/>
+      <polygon points="64,64 106,40 106,90 64,114" fill="url(#gSide)"/>
+      <polygon points="64,100 106,76 106,90 64,114" fill="#26a106" stroke="none"/>
+      <polygon points="64,64 106,40 106,90 64,114" fill="none"/>
+      <!-- K on the right face -->
+      <g transform="matrix(42 -24 0 50 64 89)">
+        <path d="M.2 -.42 H.38 V-.08 L.66 -.42 H.88 L.56 -.04 L.9 .36 H.68 L.38 .02 V.36 H.2 Z" fill="#fff" stroke="#14082b" stroke-width="4" vector-effect="non-scaling-stroke"/>
+      </g>
+      <path d="M82 31.5 L95 39" stroke="#fff" stroke-width="3.2"/>
+    </g>
+  </g>
+  <!-- slice spark -->
+  <path d="M64 6 L66.2 12 L72 14 L66.2 16 L64 22 L61.8 16 L56 14 L61.8 12 Z" fill="#fff" stroke="#14082b" stroke-width="2.2" stroke-linejoin="round"/>
+  <!-- speed lines -->
+  <g stroke="#fff" stroke-width="2.6" stroke-linecap="round" opacity=".9">
+    <path d="M8 30 L15 34"/><path d="M5 42 L12 44"/><path d="M120 86 L113 82"/><path d="M123 74 L116 72"/>
+  </g>
+</svg>

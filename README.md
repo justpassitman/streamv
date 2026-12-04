@@ -7,6 +7,8 @@ A live-streaming app for the 600×600 display on the glasses, steered with the N
   It refreshes every 2 minutes.
 - **Search:** AZERTY keyboard with `_` and `-` for channel names. Matching Twitch channels appear as you type,
   plus a "Kick: name" shortcut.
+- **Favorites (⭐ at the top of Home):** your favorite Twitch and Kick channels, live ones first.
+  Add one with **Add to favorites** on any channel page.
 - **Channel page:** live stream (if live) and past broadcasts (VODs) for Twitch. For Kick: watch live and add to favorites.
 - **Player:** picks **1080p** by default (quality button: 1080p → 720p → 480p → Auto), shows the quality you actually get,
   controls hide while watching, VODs resume where you stopped, and it keeps playing when you turn the display off.
