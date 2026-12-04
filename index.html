@@ -7,6 +7,8 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>StreamLens</title>
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://player.twitch.tv">
+<link rel="preconnect" href="https://usher.ttvnw.net" crossorigin>
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -152,6 +154,8 @@
   .ctl{flex:1;min-width:0;height:54px;border-radius:12px;background:rgba(31,31,35,.9);display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px;font-weight:600}
   .ctl svg{width:26px;height:26px}
   .ctl.q{flex:1.4;font-size:16px;font-weight:800}
+  #fav-btn.on{color:#ffd23f}
+  #fav-btn.on:focus{color:#0e0e10}
   #player-msg{position:absolute;left:30px;right:30px;top:50%;transform:translateY(-50%);padding:14px 16px;font-size:18px;line-height:1.35;
     text-align:center;background:rgba(24,24,27,.95);border-radius:14px;pointer-events:none}
 
@@ -252,6 +256,7 @@
           <button class="ctl" id="vdown-btn" type="button" aria-label="Volume down"></button>
           <button class="ctl" id="vup-btn" type="button" aria-label="Volume up"></button>
           <button class="ctl" id="touch-btn" type="button" aria-label="Use the Twitch player buttons"></button>
+          <button class="ctl" id="fav-btn" type="button" aria-label="Favorite"></button>
           <button class="ctl q" id="q-btn" type="button" aria-label="Video quality"></button>
         </div>
       </div>
@@ -1128,6 +1133,29 @@
   $('home-favs').addEventListener('click', () => { $('favs-feed').textContent = ''; lastFocus.favs = null; go('favs'); loadFavs(); });
   $('favs-back').addEventListener('click', () => history.back());
 
+  // Star in the player's bottom bar: adds the channel you're watching to your app Favorites.
+  function favKey(it) { return it.pf === 'kk' ? { kk: it.login } : { tw: { id: it.id, login: it.login, name: it.name, avatar: it.avatar || avatarCache[it.id] || '' } }; }
+  function isFavItem(it) { return it.pf === 'kk' ? isKickFav(it.login) : (it.id ? isTwFav(it.id) : false); }
+  function setFavBtn() {
+    const on = !!current && isFavItem(current);
+    const b = $('fav-btn');
+    b.innerHTML = ICON[on ? 'starOn' : 'star'];
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-label', on ? 'Remove from favorites' : 'Add to favorites');
+  }
+  $('fav-btn').addEventListener('click', async () => {
+    if (!current) return;
+    const it = current;
+    if (it.pf !== 'kk' && !it.id) {
+      try { const u = await twUserByLogin(it.login); if (u) { it.id = u.id; it.avatar = it.avatar || u.avatar; } } catch (e) { /* ignore */ }
+      if (!it.id) { toast('Could not add this channel right now.', 2000); return; }
+    }
+    const k = favKey(it);
+    const on = k.kk ? toggleKickFav(k.kk) : toggleTwFav(k.tw);
+    setFavBtn();
+    toast(on ? '★ ' + it.name + ' added to Favorites' : it.name + ' removed from Favorites', 1600);
+  });
+
   // ================= ACCOUNT =================
   function renderAccount() {
     const box = $('account-feed'); box.textContent = '';
@@ -1218,6 +1246,7 @@
     updateProgress(0, it.seconds || 0);
     setPlayerMsg('');
     setMediaSession(it);
+    setFavBtn();
   }
 
   async function playLive(it) { await startPlayer(it); }
@@ -1246,20 +1275,28 @@
     if (current !== it) return;
     const host = el('div'); host.id = 'tw-host'; host.style.cssText = 'position:absolute;inset:0';
     box.appendChild(host);
-    const opts = { width: '100%', height: '100%', parent: [location.hostname], autoplay: true, muted: false };
+    // Start muted: browsers always allow muted autoplay, so the video starts right away. Sound is switched on just after.
+    const opts = { width: '100%', height: '100%', parent: [location.hostname], autoplay: true, muted: true };
     if (it.vod) {
       opts.video = 'v' + it.vid;
       const pos = getPos(it.vid);
       if (pos > 5) { opts.time = Math.floor(pos / 3600) + 'h' + Math.floor((pos % 3600) / 60) + 'm' + (pos % 60) + 's'; toast('Resuming at ' + fmtTime(pos)); }
     } else opts.channel = it.login;
     qApplied = false;
-    twp = new Twitch.Player('tw-host', opts);
+    // The player frame must be allowed to autoplay before it loads, so the permission is added as Twitch creates it.
+    const origCreate = document.createElement;
+    document.createElement = function (tag, o) {
+      const e = origCreate.call(document, tag, o);
+      if (String(tag).toLowerCase() === 'iframe') { e.setAttribute('allow', 'autoplay; fullscreen; encrypted-media; picture-in-picture'); e.setAttribute('tabindex', '-1'); }
+      return e;
+    };
+    try { twp = new Twitch.Player('tw-host', opts); } finally { document.createElement = origCreate; }
     lockFrames();
+    let soundTried = false;
     const P = Twitch.Player;
     twp.addEventListener(P.READY, () => {
       lockFrames();
-      try { twp.setVolume(store.get('volume', 1)); twp.setMuted(false); } catch (e) { /* ignore */ }
-      applyQuality();
+      try { twp.setVolume(store.get('volume', 1)); twp.play(); } catch (e) { /* ignore */ }
       armGateHint(it);
     });
     twp.addEventListener(P.PLAYING, () => {
@@ -1268,7 +1305,9 @@
       setPlayerMsg('');
       $('play-btn').innerHTML = ICON.pause;
       try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ }
-      applyQuality(); setTimeout(applyQuality, 1500); setTimeout(applyQuality, 4000);
+      // Quality goes up to 1080p after the first seconds, so the stream starts fast.
+      setTimeout(applyQuality, 2000); setTimeout(applyQuality, 5000);
+      if (!soundTried) { soundTried = true; turnSoundOn(); }
       showUI();
     });
     twp.addEventListener(P.PAUSE, () => {
@@ -1279,6 +1318,26 @@
     twp.addEventListener(P.ENDED, () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1); showUI(); clearTimeout(uiTimer); });
     twp.addEventListener(P.OFFLINE, () => { if (!it.vod) { setPlayerMsg(it.name + ' is offline right now.'); showUI(); } });
     twp.addEventListener(P.ONLINE, () => setPlayerMsg(''));
+  }
+
+  // Unmute after the muted start. If the browser refuses (it pauses the video), go back to muted playback
+  // and ask for one press of the volume button, which counts as permission.
+  let needsSoundTap = false;
+  function turnSoundOn() {
+    if (!twp) return;
+    const p = twp;
+    try { p.setVolume(store.get('volume', 1)); p.setMuted(false); } catch (e) { return; }
+    setTimeout(() => {
+      if (p !== twp) return;
+      let paused = false, muted = false;
+      try { paused = p.isPaused(); muted = p.getMuted(); } catch (e) { /* ignore */ }
+      if (paused || muted) {
+        try { p.setMuted(true); p.play(); } catch (e) { /* ignore */ }
+        needsSoundTap = true;
+        toast('Select the volume button for sound', 3500);
+        focusEl($('vup-btn'));
+      } else needsSoundTap = false;
+    }, 900);
   }
 
   // Pick the Twitch stream closest to the chosen quality without going over (1080p by default).
@@ -1339,6 +1398,7 @@
   }
   function volume(d) {
     if (!twp) return;
+    if (needsSoundTap) { needsSoundTap = false; try { twp.setMuted(false); twp.play(); } catch (e) { /* ignore */ } toast('Sound on', 1200); return; }
     try {
       twp.setMuted(false);
       const v = Math.max(0, Math.min(1, Math.round((twp.getVolume() + d) * 10) / 10));
@@ -1405,6 +1465,7 @@
   }
 
   // ================= start =================
+  setTimeout(() => { loadTwitchJS().catch(() => {}); }, 1500); // ready before the first stream is opened
   buildKeyboard();
   setAccountIcon();
   refreshSuggest();
