@@ -1,0 +1,1295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0e0e10">
+<title>StreamLens</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  [hidden]{display:none!important}
+  html,body{height:100%;background:#000;color:#efeff1;overflow:hidden;
+    font-family:Inter,Roboto,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+    -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  #app{position:relative;width:100%;height:100%;max-width:600px;max-height:600px;margin:0 auto;overflow:hidden;background:#0e0e10}
+  .screen{position:absolute;inset:0;display:flex;flex-direction:column}
+  svg{display:block;width:24px;height:24px;flex:none}
+  button{font:inherit;color:inherit;background:none;border:0;border-radius:12px;cursor:pointer;outline:none}
+  button:focus{outline:3px solid #fff;outline-offset:2px}
+
+  /* header */
+  .header{flex:none;display:flex;align-items:center;gap:6px;height:60px;padding:0 10px 0 14px}
+  .logo{display:flex;align-items:center;gap:9px;font-size:22px;font-weight:800;letter-spacing:-.4px;margin-right:auto}
+  .logo svg{width:30px;height:30px}
+  .icon-btn{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;flex:none}
+  .icon-btn:focus{background:#efeff1;color:#0e0e10;outline:none}
+  .icon-btn img{width:34px;height:34px;border-radius:50%;object-fit:cover}
+  .h-title{flex:1;min-width:0;font-size:20px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:4px}
+  .pill{flex:1;min-width:0;height:44px;display:flex;align-items:center;gap:10px;padding:0 16px;background:#1f1f23;
+    border:1px solid #3a3a3d;border-radius:22px;font-size:18px;text-align:left}
+  .pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* lists */
+  .feed{flex:1;min-height:0;overflow-y:auto;padding:2px 14px 16px;display:flex;flex-direction:column;gap:14px;scrollbar-width:none}
+  .feed::-webkit-scrollbar{display:none}
+  .section{flex:none;display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:#adadb8;padding:10px 4px 0}
+  .section .dot{width:9px;height:9px;border-radius:50%;background:#eb0400}
+  .section .count{color:#7a7a85;font-weight:600}
+
+  .card{flex:none;display:block;width:100%;text-align:left;border-radius:14px;padding:0}
+  .card:focus{outline:3px solid #fff;outline-offset:4px;background:#1f1f23}
+  .thumb{position:relative;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#26262c}
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .tag{position:absolute;padding:2px 7px;font-size:13px;font-weight:700;border-radius:5px;line-height:1.35}
+  .tag.live{left:8px;top:8px;background:#eb0400;color:#fff;letter-spacing:.4px}
+  .tag.viewers{left:8px;bottom:8px;background:rgba(0,0,0,.8);color:#fff;font-weight:600}
+  .tag.dur{right:8px;bottom:8px;background:rgba(0,0,0,.8);color:#fff;font-weight:600}
+  .tag.pf{right:8px;top:8px}
+  .pf.tw{background:#9147ff;color:#fff}
+  .pf.kk{background:#53fc18;color:#0b0b0b}
+  .watched{position:absolute;left:0;bottom:0;height:4px;background:#9147ff}
+  .info{display:flex;gap:12px;padding:10px 4px 4px}
+  .avatar{flex:none;width:42px;height:42px;border-radius:50%;overflow:hidden;background:#3a3a3d;display:grid;place-items:center;font-size:18px;font-weight:700;color:#fff}
+  .avatar img{width:100%;height:100%;object-fit:cover}
+  .avatar.on{box-shadow:0 0 0 2.5px #0e0e10,0 0 0 5px #eb0400}
+  .text{flex:1;min-width:0}
+  .t1{font-size:18px;line-height:1.3;font-weight:600;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .t2{margin-top:3px;font-size:15px;color:#adadb8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .t3{margin-top:1px;font-size:14px;color:#7a7a85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .row{flex:none;display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:8px;border-radius:12px}
+  .row:focus{outline:3px solid #fff;outline-offset:2px;background:#1f1f23}
+  .row .name{font-size:18px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .text{display:flex;flex-direction:column;justify-content:center}
+  .row .side{flex:none;font-size:14px;color:#adadb8}
+  .vrow{flex:none;display:flex;gap:12px;width:100%;text-align:left;padding:6px;border-radius:12px}
+  .vrow:focus{outline:3px solid #fff;outline-offset:2px;background:#1f1f23}
+  .vrow .thumb{width:210px;flex:none}
+  .vrow .t1{-webkit-line-clamp:3;font-size:17px}
+
+  .big-btn{flex:none;height:56px;border-radius:14px;font-size:18px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 18px}
+  .big-btn.tw{background:#9147ff;color:#fff}
+  .big-btn.kk{background:#53fc18;color:#0b0b0b}
+  .big-btn.grey{background:#2f2f35}
+  .big-btn:focus{outline:3px solid #fff;outline-offset:3px}
+  .notice{padding:26px 18px;text-align:center;font-size:17px;line-height:1.45;color:#c8c8d0;background:#18181b;border-radius:14px}
+  .notice b{display:block;font-size:20px;color:#fff;margin-bottom:6px}
+  .skeleton .thumb,.skeleton .avatar{background:#1f1f23}
+  .skeleton .line{height:15px;border-radius:6px;background:#1f1f23;margin-top:6px}
+
+  /* channel header */
+  .ch-head{flex:none;display:flex;align-items:center;gap:14px;padding:6px 4px 2px}
+  .ch-head .avatar{width:64px;height:64px;font-size:26px}
+  .ch-name{font-size:23px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ch-sub{font-size:15px;color:#adadb8;margin-top:2px}
+  .btn-row{flex:none;display:flex;gap:10px}
+  .btn-row .big-btn{flex:1}
+
+  /* search */
+  #screen-search{padding-bottom:12px}
+  .search-top{flex:none;display:flex;align-items:center;gap:6px;height:64px;padding:0 14px 0 6px}
+  #q{flex:1;min-width:0;height:46px;padding:0 18px;font:inherit;font-size:21px;color:#fff;background:#1f1f23;border:1px solid #3a3a3d;
+    border-radius:23px;outline:none;-webkit-user-select:text;user-select:text}
+  #q:focus{border-color:#fff}
+  #q::placeholder{color:#7a7a85}
+  .suggest{flex:1;min-height:0;overflow:hidden;padding:0 14px;display:flex;flex-direction:column;gap:2px}
+  .sug{flex:none;display:flex;align-items:center;gap:12px;height:42px;padding:0 10px;font-size:17px;text-align:left;border-radius:10px}
+  .sug img,.sug .mini{width:28px;height:28px;border-radius:50%;flex:none;object-fit:cover;background:#3a3a3d}
+  .sug svg{color:#adadb8;width:22px;height:22px}
+  .sug .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+  .sug .lv{flex:none;font-size:12px;font-weight:800;color:#fff;background:#eb0400;border-radius:4px;padding:1px 5px}
+  .sug:focus{background:#efeff1;color:#0e0e10;outline:none}
+  .sug:focus svg{color:#0e0e10}
+  .msg{flex:none;min-height:20px;padding:0 14px 6px;font-size:15px;color:#ff8a80;text-align:center}
+  .keyboard{flex:none;display:grid;grid-template-columns:repeat(10,1fr);gap:6px;padding:0 14px}
+  .key{height:48px;padding:0;font-size:23px;background:#26262c;border-radius:10px;display:grid;place-items:center}
+  .key:focus{background:#efeff1;color:#0e0e10;outline:none}
+  .key.fn{font-size:17px;color:#ddd}
+  .key.fn:focus{color:#0e0e10}
+  .key.go{background:#9147ff;color:#fff;font-weight:700;font-size:18px}
+  .key.go:focus{background:#fff;color:#0e0e10}
+
+  /* login */
+  .login{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:0 24px 20px;text-align:center}
+  .login .step{font-size:18px;color:#c8c8d0;line-height:1.4}
+  .login .url{font-size:28px;font-weight:800;color:#fff}
+  .login .code{font-size:46px;font-weight:800;letter-spacing:8px;color:#bf94ff;font-variant-numeric:tabular-nums;padding:6px 18px;
+    border:2px dashed #5c3c99;border-radius:16px}
+  .login .wait{font-size:15px;color:#7a7a85}
+
+  /* player */
+  #screen-player{background:#000}
+  .video-wrap{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);aspect-ratio:16/9;background:#000}
+  #pl-box,#pl-box iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+  .ui{position:absolute;inset:0;transition:opacity .35s,visibility 0s}
+  .ui.off{opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s}
+  .ui-top{position:absolute;left:0;right:0;top:0;padding:14px 18px 0;display:flex;gap:12px;align-items:flex-start}
+  .ui-top .avatar{width:44px;height:44px}
+  #p-title{font-size:18px;font-weight:600;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  #p-sub{margin-top:3px;font-size:15px;color:#adadb8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #p-sub .lv{color:#ff4f4d;font-weight:800}
+  .ui-mid{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;justify-content:center;align-items:center;gap:44px;pointer-events:none}
+  .ui-mid button{pointer-events:auto}
+  .round{width:60px;height:60px;border-radius:50%;background:rgba(0,0,0,.55);display:grid;place-items:center;color:#fff}
+  .round svg{width:34px;height:34px}
+  .round.big{width:80px;height:80px}
+  .round.big svg{width:46px;height:46px}
+  .round:focus,.ctl:focus{background:#efeff1;color:#0e0e10;outline:none}
+  .ui-bottom{position:absolute;left:0;right:0;bottom:0;padding:0 14px 14px}
+  .time-row{display:flex;justify-content:space-between;font-size:14px;color:#ddd;font-variant-numeric:tabular-nums;padding:0 2px 6px}
+  #q-now{color:#adadb8}
+  .bar{position:relative;height:4px;background:rgba(255,255,255,.3);border-radius:2px;margin-bottom:12px}
+  #p-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#9147ff;border-radius:2px}
+  #p-dot{position:absolute;top:50%;width:13px;height:13px;margin-left:-6px;transform:translateY(-50%);background:#bf94ff;border-radius:50%;left:0}
+  .ctl-row{display:flex;gap:8px}
+  .ctl{flex:1;min-width:0;height:54px;border-radius:12px;background:rgba(31,31,35,.9);display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px;font-weight:600}
+  .ctl svg{width:26px;height:26px}
+  .ctl.q{flex:1.4;font-size:16px;font-weight:800}
+  #player-msg{position:absolute;left:30px;right:30px;top:50%;transform:translateY(-50%);padding:14px 16px;font-size:18px;line-height:1.35;
+    text-align:center;background:rgba(24,24,27,.95);border-radius:14px;pointer-events:none}
+
+  #toast{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);max-width:90%;padding:11px 18px;font-size:16px;color:#0e0e10;
+    background:#efeff1;border-radius:10px;pointer-events:none;z-index:9;text-align:center}
+  #app.in-player #toast{bottom:auto;top:96px}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- HOME -->
+  <section id="screen-home" class="screen" aria-label="Home">
+    <div class="header">
+      <div class="logo" id="logo"></div>
+      <button class="icon-btn" id="home-search" type="button" aria-label="Search"></button>
+      <button class="icon-btn" id="home-account" type="button" aria-label="Account"></button>
+    </div>
+    <div class="feed" id="home-feed"></div>
+  </section>
+
+  <!-- SEARCH -->
+  <section id="screen-search" class="screen" aria-label="Search" hidden>
+    <div class="search-top">
+      <button class="icon-btn" id="search-back" type="button" aria-label="Back"></button>
+      <input id="q" type="text" placeholder="Search channels" autocomplete="off" autocapitalize="off"
+             autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="50" tabindex="-1">
+    </div>
+    <div class="suggest" id="suggest"></div>
+    <div class="msg" id="search-msg" role="status"></div>
+    <div class="keyboard" id="keyboard" role="group" aria-label="Keyboard"></div>
+  </section>
+
+  <!-- RESULTS -->
+  <section id="screen-results" class="screen" aria-label="Results" hidden>
+    <div class="header">
+      <button class="icon-btn" id="results-back" type="button" aria-label="Back"></button>
+      <button class="pill" id="results-query" type="button"></button>
+    </div>
+    <div class="feed" id="results-feed"></div>
+  </section>
+
+  <!-- CHANNEL -->
+  <section id="screen-channel" class="screen" aria-label="Channel" hidden>
+    <div class="header">
+      <button class="icon-btn" id="channel-back" type="button" aria-label="Back"></button>
+      <div class="h-title" id="channel-title"></div>
+    </div>
+    <div class="feed" id="channel-feed"></div>
+  </section>
+
+  <!-- ACCOUNT -->
+  <section id="screen-account" class="screen" aria-label="Account" hidden>
+    <div class="header">
+      <button class="icon-btn" id="account-back" type="button" aria-label="Back"></button>
+      <div class="h-title">Accounts</div>
+    </div>
+    <div class="feed" id="account-feed"></div>
+  </section>
+
+  <!-- LOGIN (Twitch device code) -->
+  <section id="screen-login" class="screen" aria-label="Sign in" hidden>
+    <div class="header">
+      <button class="icon-btn" id="login-back" type="button" aria-label="Back"></button>
+      <div class="h-title">Sign in with Twitch</div>
+    </div>
+    <div class="login" id="login-box"></div>
+  </section>
+
+  <!-- PLAYER -->
+  <section id="screen-player" class="screen" aria-label="Player" hidden>
+    <div class="video-wrap"><div id="pl-box"></div></div>
+    <div class="ui" id="ui">
+      <div class="ui-top">
+        <div class="avatar" id="p-avatar"></div>
+        <div class="text"><div id="p-title"></div><div id="p-sub"></div></div>
+      </div>
+      <div class="ui-mid">
+        <button class="round" id="rew-btn" type="button" aria-label="Back 10 seconds"></button>
+        <button class="round big" id="play-btn" type="button" aria-label="Play or pause"></button>
+        <button class="round" id="fwd-btn" type="button" aria-label="Forward 10 seconds"></button>
+      </div>
+      <div class="ui-bottom">
+        <div class="time-row"><span id="t-cur"></span><span id="q-now"></span><span id="t-dur"></span></div>
+        <div class="bar" id="p-bar"><div id="p-fill"></div><div id="p-dot"></div></div>
+        <div class="ctl-row">
+          <button class="ctl" id="back-btn" type="button" aria-label="Back"></button>
+          <button class="ctl" id="vdown-btn" type="button" aria-label="Volume down"></button>
+          <button class="ctl" id="vup-btn" type="button" aria-label="Volume up"></button>
+          <button class="ctl q" id="q-btn" type="button" aria-label="Video quality"></button>
+        </div>
+      </div>
+    </div>
+    <div id="player-msg" hidden></div>
+  </section>
+
+  <div id="toast" role="status" hidden></div>
+</div>
+
+<script src="config.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const CFG = Object.assign({ twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
+  const $ = (id) => document.getElementById(id);
+  const qInput = $('q');
+
+  // ================= icons =================
+  const S = (inner, vb) => '<svg viewBox="' + (vb || '0 0 24 24') + '" aria-hidden="true">' + inner + '</svg>';
+  const st = 'fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"';
+  const ICON = {
+    logo: S('<rect x="2" y="5" width="28" height="22" rx="7" fill="#9147ff"/><circle cx="16" cy="16" r="6.5" fill="none" stroke="#fff" stroke-width="2.2"/><path d="M14.3 13v6l5-3z" fill="#fff"/><circle cx="25.5" cy="9.5" r="2.4" fill="#53fc18"/>', '0 0 32 32'),
+    search: S('<circle cx="10.5" cy="10.5" r="6.5" ' + st + '/><path d="M15.5 15.5L21 21" ' + st + '/>'),
+    back: S('<path d="M15 5l-7 7 7 7" ' + st + '/>'),
+    user: S('<circle cx="12" cy="8.5" r="4" ' + st + '/><path d="M4.5 20a7.5 7.5 0 0 1 15 0" ' + st + '/>'),
+    play: S('<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>'),
+    pause: S('<path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z" fill="currentColor"/>'),
+    rew: S('<path d="M12 5a7.5 7.5 0 1 1-7 4.8" ' + st + '/><path d="M12 1.8v6.4L8 5z" fill="currentColor"/><text x="12.2" y="16" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" font-family="Arial">10</text>'),
+    fwd: S('<path d="M12 5a7.5 7.5 0 1 0 7 4.8" ' + st + '/><path d="M12 1.8v6.4L16 5z" fill="currentColor"/><text x="11.8" y="16" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" font-family="Arial">10</text>'),
+    volDown: S('<path d="M3.5 9h4l5-4v14l-5-4h-4z" fill="currentColor"/><path d="M16 9.5a3.5 3.5 0 0 1 0 5" ' + st + '/>'),
+    volUp: S('<path d="M3.5 9h4l5-4v14l-5-4h-4z" fill="currentColor"/><path d="M16 9a4.5 4.5 0 0 1 0 6M18.6 6.4a8 8 0 0 1 0 11.2" ' + st + '/>'),
+    star: S('<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z" ' + st + '/>'),
+    starOn: S('<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'),
+    tv: S('<rect x="3" y="5" width="18" height="12" rx="2.5" ' + st + '/><path d="M8.5 20.5h7" ' + st + '/>'),
+    pen: S('<path d="M4 20l1.2-4.6L15.8 4.8a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L8.6 18.8z" ' + st + '/>'),
+    bksp: S('<path d="M8.5 5.5H20v13H8.5L3 12z" ' + st + '/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5" ' + st + '/>'),
+    clear: S('<path d="M6 6l12 12M18 6L6 18" ' + st + '/>'),
+    clock: S('<circle cx="12" cy="12" r="8.5" ' + st + '/><path d="M12 7.5V12l3 2" ' + st + '/>'),
+    refresh: S('<path d="M19 12a7 7 0 1 1-2.1-5" ' + st + '/><path d="M19 4.5V9h-4.5" ' + st + '/>')
+  };
+  const setIcon = (id, name) => { $(id).innerHTML = ICON[name]; };
+  $('logo').innerHTML = ICON.logo + '<span>StreamLens</span>';
+  setIcon('home-search', 'search'); setIcon('home-account', 'user');
+  ['search-back', 'results-back', 'channel-back', 'account-back', 'login-back', 'back-btn'].forEach((id) => setIcon(id, 'back'));
+  setIcon('rew-btn', 'rew'); setIcon('play-btn', 'pause'); setIcon('fwd-btn', 'fwd');
+  setIcon('vdown-btn', 'volDown'); setIcon('vup-btn', 'volUp');
+
+  // ================= helpers =================
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('streamlens.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('streamlens.' + k, JSON.stringify(v)); } catch (e) { /* full or blocked */ } },
+    del(k) { try { localStorage.removeItem('streamlens.' + k); } catch (e) { /* ignore */ } }
+  };
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const img = (src) => { const i = el('img'); i.src = src; i.alt = ''; i.loading = 'lazy'; i.decoding = 'async'; return i; };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function fmtTime(t) {
+    t = Math.max(0, Math.floor(t || 0));
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+  }
+  function twDur(s) { // "3h2m1s"
+    const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(s || '');
+    return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0;
+  }
+  function compact(n) {
+    n = Number(n);
+    if (!isFinite(n)) return '';
+    const f = (v, u) => (v < 10 ? v.toFixed(1).replace(/\.0$/, '') : Math.floor(v)) + u;
+    if (n >= 1e6) return f(n / 1e6, 'M');
+    if (n >= 1e3) return f(n / 1e3, 'K');
+    return String(n);
+  }
+  function ago(iso) {
+    const s = (Date.now() - Date.parse(iso)) / 1000;
+    if (!isFinite(s)) return '';
+    const units = [[31536000, 'year'], [2592000, 'month'], [604800, 'week'], [86400, 'day'], [3600, 'hour'], [60, 'minute']];
+    for (const [sec, name] of units) if (s >= sec) { const n = Math.floor(s / sec); return n + ' ' + name + (n > 1 ? 's' : '') + ' ago'; }
+    return 'just now';
+  }
+  function uptime(iso) {
+    const s = (Date.now() - Date.parse(iso)) / 1000;
+    if (!isFinite(s) || s < 0) return '';
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return h ? h + 'h ' + m + 'm' : m + 'm';
+  }
+  let toastTimer = null;
+  function toast(text, ms) {
+    const t = $('toast'); t.textContent = text; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms || 2000);
+  }
+  function focusEl(e) { if (!e) return; e.focus({ preventScroll: true }); e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  function avatarEl(url, name, live) {
+    const a = el('div', 'avatar' + (live ? ' on' : ''));
+    if (url) a.appendChild(img(url)); else a.textContent = (name || '?').trim().charAt(0).toUpperCase();
+    return a;
+  }
+
+  // ================= Twitch auth (device code, stays signed in) =================
+  const TW_ID = String(CFG.twitchClientId || '').trim();
+  const twReady = () => TW_ID && !/PASTE/i.test(TW_ID);
+  let auth = store.get('twitchAuth', null); // { access, refresh, exp, user:{id,login,name,avatar} }
+  let refreshing = null;
+
+  async function twToken(body) {
+    let r;
+    try {
+      r = await fetch('https://id.twitch.tv/oauth2/token', {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(Object.assign({ client_id: TW_ID }, body))
+      });
+    } catch (e) { const er = new Error('network'); er.reason = 'network'; throw er; }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { const er = new Error(d.message || 'HTTP ' + r.status); er.status = r.status; er.reason = d.message || ''; throw er; }
+    return d;
+  }
+  function saveTokens(d) {
+    auth = Object.assign({}, auth, {
+      access: d.access_token, refresh: d.refresh_token || (auth && auth.refresh),
+      exp: Date.now() + (Number(d.expires_in) || 14000) * 1000
+    });
+    store.set('twitchAuth', auth);
+  }
+  function refreshAuth() {
+    if (!auth || !auth.refresh) return Promise.reject(Object.assign(new Error('signed out'), { reason: 'signedout' }));
+    if (!refreshing) {
+      refreshing = twToken({ grant_type: 'refresh_token', refresh_token: auth.refresh })
+        .then(saveTokens)
+        .catch((e) => {
+          if (e.status === 400 || e.status === 401) signOut(true); // refresh token expired: sign in again
+          throw e;
+        })
+        .finally(() => { refreshing = null; });
+    }
+    return refreshing;
+  }
+  function signOut(expired) {
+    auth = null; store.del('twitchAuth');
+    if (expired) toast('Your Twitch sign-in expired. Sign in again.', 3500);
+  }
+
+  async function helix(path, params, retried) {
+    if (!twReady()) throw Object.assign(new Error('no client id'), { reason: 'noclient' });
+    if (!auth) throw Object.assign(new Error('signed out'), { reason: 'signedout' });
+    if (Date.now() > auth.exp - 60000) await refreshAuth();
+    const qs = new URLSearchParams();
+    Object.entries(params || {}).forEach(([k, v]) => { (Array.isArray(v) ? v : [v]).forEach((x) => qs.append(k, x)); });
+    let r;
+    try {
+      r = await fetch('https://api.twitch.tv/helix/' + path + '?' + qs, { headers: { 'Client-Id': TW_ID, Authorization: 'Bearer ' + auth.access } });
+    } catch (e) { throw Object.assign(new Error('network'), { reason: 'network' }); }
+    if (r.status === 401 && !retried) { await refreshAuth(); return helix(path, params, true); }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(d.message || 'HTTP ' + r.status), { status: r.status });
+    return d;
+  }
+  function explain(e) {
+    if (e.reason === 'network') return 'No internet connection.';
+    if (e.reason === 'noclient') return 'Add your Twitch Client ID to config.js (see README).';
+    if (e.reason === 'signedout') return 'Sign in with Twitch to see your channels.';
+    if (e.status === 429) return 'Twitch says slow down. Try again in a minute.';
+    return 'Something went wrong: ' + e.message;
+  }
+
+  // Device code sign-in: show a code, the person enters it on twitch.tv/activate from their phone.
+  let loginRun = 0;
+  async function startLogin() {
+    const run = ++loginRun;
+    const box = $('login-box');
+    box.textContent = '';
+    box.appendChild(el('div', 'step', 'Getting a code…'));
+    go('login');
+    if (!twReady()) { box.textContent = ''; box.appendChild(el('div', 'step', 'Add your Twitch Client ID to config.js first (see README).')); return; }
+    let dev;
+    try {
+      const r = await fetch('https://id.twitch.tv/oauth2/device', {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: TW_ID, scopes: 'user:read:follows' })
+      });
+      dev = await r.json();
+      if (!r.ok) throw new Error(dev.message || 'HTTP ' + r.status);
+    } catch (e) {
+      box.textContent = '';
+      box.appendChild(el('div', 'step', 'Could not reach Twitch: ' + e.message));
+      const b = el('button', 'big-btn tw', 'Try again'); b.type = 'button'; b.addEventListener('click', startLogin);
+      box.appendChild(b); focusEl(b);
+      return;
+    }
+    if (run !== loginRun) return;
+    box.textContent = '';
+    box.appendChild(el('div', 'step', 'On your phone, open'));
+    box.appendChild(el('div', 'url', (dev.verification_uri || 'https://www.twitch.tv/activate').replace(/^https?:\/\/(www\.)?/, '')));
+    box.appendChild(el('div', 'step', 'and enter this code:'));
+    box.appendChild(el('div', 'code', dev.user_code));
+    const wait = el('div', 'wait', 'Waiting for you to approve…');
+    box.appendChild(wait);
+    const cancel = el('button', 'big-btn grey', 'Cancel'); cancel.type = 'button';
+    cancel.addEventListener('click', () => { loginRun++; history.back(); });
+    box.appendChild(cancel); focusEl(cancel);
+
+    const until = Date.now() + (Number(dev.expires_in) || 1800) * 1000;
+    let interval = Math.max(2, Number(dev.interval) || 5) * 1000;
+    while (run === loginRun && Date.now() < until) {
+      await sleep(interval);
+      if (run !== loginRun) return;
+      try {
+        const d = await twToken({ scopes: 'user:read:follows', device_code: dev.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' });
+        saveTokens(d);
+        const me = await helix('users', {});
+        const u = (me.data || [])[0] || {};
+        auth.user = { id: u.id, login: u.login, name: u.display_name || u.login, avatar: u.profile_image_url || '' };
+        store.set('twitchAuth', auth);
+        toast('Signed in as ' + auth.user.name, 2500);
+        setAccountIcon();
+        homeStamp = 0;
+        loginRun++;
+        if (view === 'login') history.back();
+        return;
+      } catch (e) {
+        const m = String(e.reason || e.message || '');
+        if (/authorization_pending/i.test(m)) continue;
+        if (/slow_down/i.test(m)) { interval += 5000; continue; }
+        if (e.reason === 'network') { wait.textContent = 'Connection lost, still trying…'; continue; }
+        wait.textContent = 'Sign-in failed (' + m + '). Go back and try again.';
+        return;
+      }
+    }
+    if (run === loginRun) wait.textContent = 'The code expired. Go back and try again.';
+  }
+
+  function setAccountIcon() {
+    const b = $('home-account');
+    if (auth && auth.user && auth.user.avatar) { b.textContent = ''; b.appendChild(img(auth.user.avatar)); }
+    else setIcon('home-account', 'user');
+  }
+
+  // ================= Twitch data =================
+  const avatarCache = {};
+  async function twAvatars(ids) {
+    const need = [...new Set(ids.filter((id) => id && !(id in avatarCache)))];
+    for (let i = 0; i < need.length; i += 100) {
+      try {
+        const d = await helix('users', { id: need.slice(i, i + 100) });
+        (d.data || []).forEach((u) => { avatarCache[u.id] = u.profile_image_url || ''; });
+      } catch (e) { /* optional */ }
+    }
+  }
+  const twThumb = (u, w, h) => (u || '').replace('{width}', w).replace('{height}', h).replace('%{width}', w).replace('%{height}', h);
+  function streamToItem(s) {
+    return {
+      pf: 'tw', live: true, id: s.user_id, login: s.user_login, name: s.user_name || s.user_login,
+      title: s.title || '', game: s.game_name || '', viewers: s.viewer_count, started: s.started_at,
+      thumb: twThumb(s.thumbnail_url, 640, 360) + '?t=' + Math.floor(Date.now() / 120000)
+    };
+  }
+  async function twFollowedLive() {
+    const d = await helix('streams/followed', { user_id: auth.user.id, first: 100 });
+    return (d.data || []).map(streamToItem);
+  }
+  async function twFollowedAll() {
+    let out = [], cursor = null;
+    for (let i = 0; i < 3; i++) {
+      const p = { user_id: auth.user.id, first: 100 }; if (cursor) p.after = cursor;
+      const d = await helix('channels/followed', p);
+      out = out.concat((d.data || []).map((c) => ({ pf: 'tw', id: c.broadcaster_id, login: c.broadcaster_login, name: c.broadcaster_name || c.broadcaster_login })));
+      cursor = d.pagination && d.pagination.cursor;
+      if (!cursor) break;
+    }
+    return out;
+  }
+  async function twTopLive() {
+    const p = { first: 12 }; if (CFG.language) p.language = CFG.language;
+    const d = await helix('streams', p);
+    return (d.data || []).map(streamToItem);
+  }
+  async function twSearch(q, first) {
+    const d = await helix('search/channels', { query: q, first: first || 20 });
+    return (d.data || []).map((c) => ({
+      pf: 'tw', id: c.id, login: c.broadcaster_login, name: c.display_name || c.broadcaster_login,
+      live: !!c.is_live, game: c.game_name || '', title: c.title || '', avatar: c.thumbnail_url || ''
+    }));
+  }
+  async function twChannelLive(id) {
+    const d = await helix('streams', { user_id: id });
+    const s = (d.data || [])[0];
+    return s ? streamToItem(s) : null;
+  }
+  async function twVods(id) {
+    const d = await helix('videos', { user_id: id, type: 'archive', first: 20 });
+    return (d.data || []).map((v) => ({
+      pf: 'tw', vod: true, vid: v.id, id, login: v.user_login, name: v.user_name, title: v.title || 'Past broadcast',
+      seconds: twDur(v.duration), views: v.view_count, created: v.created_at,
+      thumb: v.thumbnail_url ? twThumb(v.thumbnail_url, 640, 360) : ''
+    }));
+  }
+  async function twUserByLogin(login) {
+    const d = await helix('users', { login });
+    const u = (d.data || [])[0];
+    return u ? { pf: 'tw', id: u.id, login: u.login, name: u.display_name || u.login, avatar: u.profile_image_url || '', desc: u.description || '' } : null;
+  }
+
+  // ================= Kick (favorites + official player) =================
+  const kickSlug = (s) => String(s || '').trim().toLowerCase().replace(/^https?:\/\/(www\.)?kick\.com\//, '').replace(/[^a-z0-9_-]/g, '');
+  function kickFavs() {
+    let list = store.get('kickFavs', null);
+    if (!list) { list = (CFG.kickChannels || []).map(kickSlug).filter(Boolean); store.set('kickFavs', list); }
+    return list;
+  }
+  const isKickFav = (slug) => kickFavs().includes(slug);
+  function toggleKickFav(slug) {
+    let list = kickFavs();
+    const was = list.includes(slug);
+    list = was ? list.filter((s) => s !== slug) : list.concat(slug);
+    store.set('kickFavs', list);
+    homeStamp = 0;
+    return !was;
+  }
+  // Live status uses Kick's website data. Kick sometimes blocks this from other sites; then the status shows as unknown.
+  const kickCache = {};
+  async function kickInfo(slug) {
+    const c = kickCache[slug];
+    if (c && Date.now() - c.t < 90000) return c.d;
+    let d = null;
+    try {
+      const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 6000);
+      const r = await fetch('https://kick.com/api/v2/channels/' + encodeURIComponent(slug), { signal: ctl.signal, credentials: 'omit' });
+      clearTimeout(to);
+      if (r.ok) {
+        const j = await r.json();
+        const ls = j.livestream;
+        d = {
+          known: true, live: !!(ls && ls.is_live !== false), name: (j.user && j.user.username) || slug,
+          avatar: (j.user && j.user.profile_pic) || '', title: ls ? ls.session_title || '' : '',
+          viewers: ls ? ls.viewer_count : null, game: ls && ls.categories && ls.categories[0] ? ls.categories[0].name : '',
+          thumb: ls && ls.thumbnail ? (ls.thumbnail.url || ls.thumbnail.src || '') : '', started: ls ? ls.start_time || ls.created_at : ''
+        };
+      } else if (r.status === 404) d = { known: true, missing: true, live: false, name: slug };
+    } catch (e) { /* blocked or offline */ }
+    if (!d) d = { known: false, live: false, name: slug };
+    kickCache[slug] = { t: Date.now(), d };
+    return d;
+  }
+  function kickItem(slug, info) {
+    return Object.assign({ pf: 'kk', login: slug, name: slug }, info || {}, { pf: 'kk', login: slug });
+  }
+
+  // ================= rendering =================
+  function liveCard(it, onPick) {
+    const b = el('button', 'card'); b.type = 'button';
+    const th = el('div', 'thumb');
+    if (it.thumb) th.appendChild(img(it.thumb));
+    th.appendChild(el('span', 'tag live', 'LIVE'));
+    if (it.viewers != null) th.appendChild(el('span', 'tag viewers', compact(it.viewers) + ' viewers'));
+    th.appendChild(el('span', 'tag pf ' + it.pf, it.pf === 'tw' ? 'Twitch' : 'Kick'));
+    const info = el('div', 'info');
+    info.appendChild(avatarEl(it.avatar || avatarCache[it.id], it.name, false));
+    const t = el('div', 'text');
+    t.appendChild(el('div', 't1', it.title || it.name));
+    t.appendChild(el('div', 't2', it.name + (it.game ? ' · ' + it.game : '')));
+    if (it.started) t.appendChild(el('div', 't3', 'Live for ' + uptime(it.started)));
+    info.appendChild(t);
+    b.append(th, info);
+    b.addEventListener('click', () => onPick(it));
+    return b;
+  }
+  function channelRow(it, side, onPick) {
+    const b = el('button', 'row'); b.type = 'button';
+    b.appendChild(avatarEl(it.avatar || avatarCache[it.id], it.name, it.live));
+    const t = el('div', 'text');
+    t.appendChild(el('div', 'name', it.name));
+    const sub = it.live ? (it.game || 'Live') : (it.pf === 'kk' ? 'Kick' : 'Twitch');
+    t.appendChild(el('div', 't2', it.live && it.title ? 'Live · ' + it.title : sub));
+    b.appendChild(t);
+    if (side) b.appendChild(el('div', 'side', side));
+    b.addEventListener('click', () => onPick(it));
+    return b;
+  }
+  function vodRow(v, onPick) {
+    const b = el('button', 'vrow'); b.type = 'button';
+    const th = el('div', 'thumb');
+    if (v.thumb) th.appendChild(img(v.thumb));
+    if (v.seconds) th.appendChild(el('span', 'tag dur', fmtTime(v.seconds)));
+    const pos = getPos(v.vid);
+    if (pos && v.seconds) { const w = el('div', 'watched'); w.style.width = Math.min(100, (pos / v.seconds) * 100) + '%'; th.appendChild(w); }
+    const t = el('div', 'text');
+    t.appendChild(el('div', 't1', v.title));
+    t.appendChild(el('div', 't2', [v.views != null ? compact(v.views) + ' views' : '', v.created ? ago(v.created) : ''].filter(Boolean).join(' · ')));
+    b.append(th, t);
+    b.addEventListener('click', () => onPick(v));
+    return b;
+  }
+  function section(box, text, count, live) {
+    const s = el('div', 'section');
+    if (live) s.appendChild(el('span', 'dot'));
+    s.appendChild(el('span', null, text));
+    if (count != null) s.appendChild(el('span', 'count', String(count)));
+    box.appendChild(s);
+  }
+  function notice(box, title, text) {
+    const n = el('div', 'notice');
+    if (title) n.appendChild(el('b', null, title));
+    if (text) n.appendChild(document.createTextNode(text));
+    box.appendChild(n);
+    return n;
+  }
+  function bigButton(box, cls, label, icon, onClick) {
+    const b = el('button', 'big-btn ' + cls); b.type = 'button';
+    if (icon) b.innerHTML = ICON[icon];
+    b.appendChild(el('span', null, label));
+    b.addEventListener('click', onClick);
+    box.appendChild(b);
+    return b;
+  }
+  function skeletons(box, n) {
+    box.textContent = '';
+    for (let i = 0; i < n; i++) {
+      const c = el('div', 'card skeleton');
+      c.innerHTML = '<div class="thumb"></div><div class="info"><div class="avatar"></div><div class="text"><div class="line" style="width:85%"></div><div class="line" style="width:50%"></div></div></div>';
+      box.appendChild(c);
+    }
+  }
+
+  // ================= screens + Back =================
+  const VIEWS = ['home', 'search', 'results', 'channel', 'account', 'login', 'player'];
+  const lastFocus = {};
+  const stack = ['home'];
+  let view = 'home';
+  history.replaceState({ d: 0, v: 'home' }, '');
+
+  function show(v) {
+    const prev = $('screen-' + view);
+    if (prev.contains(document.activeElement)) lastFocus[view] = document.activeElement;
+    if (view === 'player' && v !== 'player') leavePlayer();
+    if (view === 'login' && v !== 'login') loginRun++;
+    VIEWS.forEach((n) => { $('screen-' + n).hidden = n !== v; });
+    view = v;
+    $('app').classList.toggle('in-player', v === 'player');
+    if (v === 'home' && Date.now() - homeStamp > 120000) loadHome();
+  }
+  function go(v) {
+    if (v === view) return;
+    const idx = stack.lastIndexOf(v);
+    if (idx >= 0) { history.go(idx - (stack.length - 1)); return; } // glasses keep at most 5 history steps
+    stack.push(v);
+    history.pushState({ d: stack.length - 1, v }, '');
+    show(v);
+    restoreFocus();
+  }
+  window.addEventListener('popstate', (e) => {
+    const s = e.state || { d: 0, v: 'home' };
+    stack.length = s.d + 1; stack[s.d] = s.v;
+    let v = s.v;
+    if (v === 'player' && !current) v = 'home';
+    if (v === 'login') v = 'home';
+    show(v);
+    if (v === 'account') renderAccount();
+    restoreFocus();
+  });
+  function restoreFocus() {
+    const f = lastFocus[view];
+    if (f && f.isConnected && $('screen-' + view).contains(f)) focusEl(f); else defaultFocus();
+  }
+  function defaultFocus() {
+    const first = (box) => box.querySelector('button');
+    if (view === 'home') focusEl(first($('home-feed')) || $('home-search'));
+    else if (view === 'search') focusEl(qInput.value.trim() ? keyEl('GO') : keyEl('a'));
+    else if (view === 'results') focusEl(first($('results-feed')) || $('results-back'));
+    else if (view === 'channel') focusEl(first($('channel-feed')) || $('channel-back'));
+    else if (view === 'account') focusEl(first($('account-feed')) || $('account-back'));
+    else if (view === 'login') focusEl(first($('login-box')) || $('login-back'));
+    else focusEl(visible($('play-btn')) ? $('play-btn') : $('back-btn'));
+  }
+  const visible = (b) => b && b.getClientRects().length > 0 && !b.hidden;
+
+  // ================= D-pad navigation =================
+  function navigables() {
+    return Array.from($('screen-' + view).querySelectorAll('button')).filter((b) => !b.disabled && b.getClientRects().length);
+  }
+  function moveFocus(key) {
+    const list = navigables();
+    if (!list.length) return;
+    const cur = document.activeElement;
+    if (!list.includes(cur)) { defaultFocus(); return; }
+    const r = cur.getBoundingClientRect();
+    const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+    const horiz = key === 'ArrowLeft' || key === 'ArrowRight';
+    const sign = key === 'ArrowRight' || key === 'ArrowDown' ? 1 : -1;
+    let best = null, bestScore = Infinity;
+    for (const b of list) {
+      if (b === cur) continue;
+      const q = b.getBoundingClientRect();
+      const bx = (q.left + q.right) / 2, by = (q.top + q.bottom) / 2;
+      let score;
+      if (horiz) {
+        if (sign * (bx - cx) <= 2) continue;
+        const overlap = Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top);
+        if (overlap < Math.min(r.height, q.height) * 0.5) continue;
+        score = Math.abs(bx - cx);
+      } else {
+        if (sign * (by - cy) <= 2) continue;
+        const d = sign > 0 ? q.top - r.bottom : r.top - q.bottom;
+        if (d < -6) continue;
+        const gap = Math.max(0, q.left - r.right, r.left - q.right);
+        score = d + gap * 2 + Math.abs(bx - cx) * 0.05;
+      }
+      if (score < bestScore) { bestScore = score; best = b; }
+    }
+    if (best) focusEl(best);
+  }
+
+  const NAV_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' '];
+  document.addEventListener('keydown', (e) => {
+    const k = e.key;
+    if (view === 'player') {
+      if (uiHidden && NAV_KEYS.includes(k)) { e.preventDefault(); showUI(); return; } // first press only wakes the controls
+      showUI();
+    }
+    if (k.startsWith('Arrow')) { e.preventDefault(); moveFocus(k); return; }
+    if (e.target === qInput) {
+      if (k === 'Enter') { e.preventDefault(); runSearch(qInput.value); }
+      else if (k === 'Escape') { e.preventDefault(); focusEl(keyEl('GO')); }
+      return;
+    }
+    if (k === 'Escape' || (k === 'Backspace' && view !== 'search')) {
+      if (stack.length > 1) { e.preventDefault(); history.back(); }
+      return;
+    }
+    if (view === 'search' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (k === 'Backspace') { e.preventDefault(); pressKey('BKSP'); }
+      else if (k === ' ') { e.preventDefault(); pressKey('SPACE'); }
+      else if (k.length === 1) { e.preventDefault(); pressKey(k.toLowerCase()); }
+    }
+  }, true);
+  window.addEventListener('blur', () => {
+    setTimeout(() => { const a = document.activeElement; if (a && a.tagName === 'IFRAME') { a.blur(); defaultFocus(); } }, 0);
+  });
+
+  // ================= HOME =================
+  let homeStamp = 0, homeSeq = 0;
+  async function loadHome() {
+    const box = $('home-feed'), seq = ++homeSeq;
+    homeStamp = Date.now();
+    const hadFocus = $('screen-home').contains(document.activeElement) && document.activeElement !== $('home-search');
+    if (!box.children.length) skeletons(box, 2);
+    const signedIn = !!(twReady() && auth && auth.user);
+    const favs = kickFavs();
+    const [live, all, top, kicks] = await Promise.allSettled([
+      signedIn ? twFollowedLive() : Promise.resolve([]),
+      signedIn ? twFollowedAll() : Promise.resolve([]),
+      signedIn ? twTopLive() : Promise.resolve([]),
+      Promise.all(favs.map((s) => kickInfo(s).then((i) => kickItem(s, i))))
+    ]);
+    if (seq !== homeSeq) return;
+    const twLive = live.status === 'fulfilled' ? live.value : [];
+    const twAll = all.status === 'fulfilled' ? all.value : [];
+    const twTop = top.status === 'fulfilled' ? top.value : [];
+    const kk = kicks.status === 'fulfilled' ? kicks.value : [];
+    const liveIds = new Set(twLive.map((s) => s.id));
+    await twAvatars(twLive.map((s) => s.id).concat(twAll.slice(0, 100).map((c) => c.id), twTop.map((s) => s.id)));
+    if (seq !== homeSeq) return;
+
+    box.textContent = '';
+    // 1) Followed channels that are live, most viewers first
+    const liveAll = twLive.concat(kk.filter((k) => k.live)).sort((a, b) => (b.viewers || 0) - (a.viewers || 0));
+    section(box, 'Live now', liveAll.length, true);
+    if (liveAll.length) liveAll.forEach((it) => box.appendChild(liveCard(it, playLive)));
+    else if (signedIn || favs.length) notice(box, null, 'None of your channels are live right now.');
+
+    if (!twReady()) notice(box, 'Twitch is not set up yet', 'Add your Twitch Client ID to config.js (see README).');
+    else if (!auth) {
+      const n = notice(box, 'Sign in with Twitch', 'See the channels you follow, live first.');
+      n.appendChild(el('div', null, ' '));
+      bigButton(box, 'tw', 'Sign in with Twitch', 'user', startLogin);
+    } else if (live.status === 'rejected') notice(box, 'Could not load Twitch', explain(live.reason));
+
+    // 2) Kick favorites that are not live
+    const kkOff = kk.filter((k) => !k.live);
+    if (kkOff.length) {
+      section(box, 'Kick favorites', kkOff.length);
+      kkOff.forEach((k) => box.appendChild(channelRow(k, k.known ? 'Offline' : 'Watch', openChannel)));
+    }
+    // 3) Followed Twitch channels that are offline
+    const off = twAll.filter((c) => !liveIds.has(c.id)).sort((a, b) => a.name.localeCompare(b.name));
+    if (off.length) {
+      section(box, 'Following', off.length);
+      off.forEach((c) => box.appendChild(channelRow(c, 'Offline', openChannel)));
+    }
+    // 4) Popular on Twitch
+    const pop = twTop.filter((s) => !liveIds.has(s.id)).slice(0, 8);
+    if (pop.length) {
+      section(box, 'Popular on Twitch');
+      pop.forEach((it) => box.appendChild(liveCard(it, playLive)));
+    }
+    if (!favs.length && !twReady()) notice(box, 'Kick', 'Search a Kick channel name and add it to your favorites.');
+    if (view === 'home' && (hadFocus || !$('screen-home').contains(document.activeElement) || document.activeElement === $('home-search'))) defaultFocus();
+  }
+  $('home-search').addEventListener('click', () => { qInput.value = ''; refreshSuggest(); setMsg(''); go('search'); });
+  $('home-account').addEventListener('click', () => { renderAccount(); go('account'); });
+
+  // ================= SEARCH =================
+  const ROWS = ['1234567890', 'azertyuiop', 'qsdfghjklm', ['w', 'x', 'c', 'v', 'b', 'n', '_', '-', '.', 'BKSP']];
+  const keyEl = (k) => $('keyboard').querySelector('[data-k="' + k + '"]');
+  function buildKeyboard() {
+    const kb = $('keyboard');
+    const rows = ROWS.map((r) => Array.from(r).map((k) => ({ k, span: 1 })));
+    rows.push([{ k: 'HW', span: 1 }, { k: 'CLEAR', span: 1 }, { k: 'SPACE', span: 4 }, { k: 'GO', span: 4 }]);
+    const icons = { BKSP: 'bksp', HW: 'pen', CLEAR: 'clear' };
+    const labels = { SPACE: 'space', GO: 'Search' };
+    const aria = { BKSP: 'Delete', HW: 'Handwriting', CLEAR: 'Clear', SPACE: 'Space', GO: 'Search' };
+    rows.forEach((r) => r.forEach(({ k, span }) => {
+      const b = el('button', 'key' + (icons[k] || labels[k] ? ' fn' : '') + (k === 'GO' ? ' go' : '')); b.type = 'button';
+      b.dataset.k = k;
+      if (icons[k]) b.innerHTML = ICON[icons[k]]; else b.textContent = labels[k] || k;
+      if (aria[k]) b.setAttribute('aria-label', aria[k]);
+      if (span > 1) b.style.gridColumn = 'span ' + span;
+      b.addEventListener('click', () => pressKey(k));
+      kb.appendChild(b);
+    }));
+  }
+  function pressKey(k) {
+    let v = qInput.value;
+    switch (k) {
+      case 'BKSP': v = v.slice(0, -1); break;
+      case 'SPACE': if (v && !v.endsWith(' ')) v += ' '; break;
+      case 'CLEAR': v = ''; break;
+      case 'HW': qInput.focus(); return;
+      case 'GO': runSearch(v); return;
+      default: if (v.length < 50) v += k;
+    }
+    qInput.value = v;
+    setMsg('');
+    refreshSuggest();
+  }
+  function setMsg(t) { $('search-msg').textContent = t || ''; }
+  qInput.addEventListener('input', () => refreshSuggest());
+  qInput.addEventListener('change', () => { refreshSuggest(); focusEl(keyEl('GO')); });
+
+  let sugTimer = null, sugReq = 0;
+  function refreshSuggest() {
+    clearTimeout(sugTimer);
+    const q = qInput.value.trim();
+    if (!q) { renderSuggest(store.get('recents', []).slice(0, 5).map((s) => ({ recent: s })), true); return; }
+    sugTimer = setTimeout(async () => {
+      const id = ++sugReq;
+      let list = [];
+      if (twReady() && auth) { try { list = await twSearch(q, 5); } catch (e) { /* ignore */ } }
+      if (id === sugReq && qInput.value.trim() === q) renderSuggest(list.slice(0, 4).concat([{ kick: kickSlug(q) }]).filter((x) => !('kick' in x) || x.kick), false);
+    }, 300);
+  }
+  function renderSuggest(list) {
+    const box = $('suggest');
+    const had = box.contains(document.activeElement);
+    box.textContent = '';
+    list.forEach((s) => {
+      const b = el('button', 'sug'); b.type = 'button';
+      if (s.recent) {
+        b.innerHTML = ICON.clock; b.appendChild(el('span', 'nm', s.recent));
+        b.addEventListener('click', () => { qInput.value = s.recent; runSearch(s.recent); });
+      } else if (s.kick) {
+        const m = el('span', 'mini'); m.style.background = '#53fc18'; b.appendChild(m);
+        b.appendChild(el('span', 'nm', 'Kick: ' + s.kick));
+        b.addEventListener('click', () => openChannel(kickItem(s.kick)));
+      } else {
+        if (s.avatar) b.appendChild(img(s.avatar)); else b.appendChild(el('span', 'mini'));
+        b.appendChild(el('span', 'nm', s.name + (s.game ? ' · ' + s.game : '')));
+        if (s.live) b.appendChild(el('span', 'lv', 'LIVE'));
+        b.addEventListener('click', () => openChannel(s));
+      }
+      box.appendChild(b);
+    });
+    if (had) focusEl(box.querySelector('button') || keyEl('a'));
+  }
+  function remember(q) {
+    const list = store.get('recents', []).filter((x) => x.toLowerCase() !== q.toLowerCase());
+    list.unshift(q); store.set('recents', list.slice(0, 10));
+  }
+  $('search-back').addEventListener('click', () => history.back());
+
+  // ================= RESULTS =================
+  let lastQuery = '';
+  async function runSearch(raw) {
+    const q = String(raw || '').trim();
+    if (!q) { setMsg('Type a channel name.'); focusEl(keyEl('a')); return; }
+    lastQuery = q; remember(q);
+    const box = $('results-feed');
+    $('results-query').innerHTML = ICON.search; $('results-query').appendChild(el('span', null, q));
+    lastFocus.results = null;
+    skeletons(box, 1);
+    go('results');
+    let tw = [], err = null;
+    if (twReady() && auth) { try { tw = await twSearch(q, 20); } catch (e) { err = e; } }
+    if (lastQuery !== q) return;
+    await twAvatars(tw.map((c) => c.id));
+    box.textContent = '';
+    const liveFirst = tw.slice().sort((a, b) => Number(b.live) - Number(a.live));
+    section(box, 'Twitch', liveFirst.length || null);
+    if (liveFirst.length) liveFirst.forEach((c) => box.appendChild(channelRow(c, c.live ? '' : 'Offline', openChannel)));
+    else if (err) notice(box, null, explain(err));
+    else if (!twReady() || !auth) notice(box, null, explain({ reason: twReady() ? 'signedout' : 'noclient' }));
+    else notice(box, null, 'No Twitch channel found.');
+    const slug = kickSlug(q);
+    if (slug) {
+      section(box, 'Kick');
+      box.appendChild(channelRow(kickItem(slug), isKickFav(slug) ? '★' : '', openChannel));
+    }
+    if (view === 'results') defaultFocus();
+  }
+  $('results-back').addEventListener('click', () => history.back());
+  $('results-query').addEventListener('click', () => { qInput.value = lastQuery; refreshSuggest(); go('search'); });
+
+  // ================= CHANNEL =================
+  let chSeq = 0;
+  async function openChannel(it) {
+    const seq = ++chSeq;
+    const box = $('channel-feed');
+    $('channel-title').textContent = it.name || it.login;
+    lastFocus.channel = null;
+    skeletons(box, 1);
+    go('channel');
+    if (it.pf === 'kk') return renderKickChannel(it, seq);
+    let user = null, live = null, vods = [], err = null;
+    try {
+      [user, live, vods] = await Promise.all([
+        it.id ? Promise.resolve({ pf: 'tw', id: it.id, login: it.login, name: it.name, avatar: it.avatar || avatarCache[it.id] }) : twUserByLogin(it.login),
+        it.id ? twChannelLive(it.id) : Promise.resolve(null),
+        it.id ? twVods(it.id) : Promise.resolve([])
+      ]);
+      if (user && !it.id) { [live, vods] = await Promise.all([twChannelLive(user.id), twVods(user.id)]); }
+      if (user && !user.avatar) { await twAvatars([user.id]); user.avatar = avatarCache[user.id]; }
+    } catch (e) { err = e; }
+    if (seq !== chSeq) return;
+    box.textContent = '';
+    if (err || !user) { notice(box, 'Could not open this channel', err ? explain(err) : 'Channel not found.'); return defaultFocus(); }
+    const head = el('div', 'ch-head');
+    head.appendChild(avatarEl(user.avatar, user.name, !!live));
+    const t = el('div', 'text');
+    t.appendChild(el('div', 'ch-name', user.name));
+    t.appendChild(el('div', 'ch-sub', live ? 'Live · ' + compact(live.viewers) + ' viewers' : 'Offline · Twitch'));
+    head.appendChild(t);
+    box.appendChild(head);
+    if (live) { live.avatar = user.avatar; box.appendChild(liveCard(live, playLive)); }
+    else bigButton(box, 'grey', 'Open the live player anyway', 'tv', () => playLive({ pf: 'tw', live: true, login: user.login, name: user.name, id: user.id, avatar: user.avatar, title: user.name }));
+    section(box, 'Past broadcasts', vods.length || null);
+    if (vods.length) vods.forEach((v) => { v.avatar = user.avatar; box.appendChild(vodRow(v, playVod)); });
+    else notice(box, null, 'No past broadcasts available.');
+    if (view === 'channel') defaultFocus();
+  }
+  async function renderKickChannel(it, seq) {
+    const info = await kickInfo(it.login);
+    if (seq !== chSeq) return;
+    const box = $('channel-feed');
+    box.textContent = '';
+    const k = kickItem(it.login, info);
+    const head = el('div', 'ch-head');
+    head.appendChild(avatarEl(k.avatar, k.name, k.live));
+    const t = el('div', 'text');
+    t.appendChild(el('div', 'ch-name', k.name));
+    t.appendChild(el('div', 'ch-sub', !info.known ? 'Kick · live status unavailable' : info.missing ? 'Kick · channel not found' : k.live ? 'Live · ' + compact(k.viewers) + ' viewers' : 'Offline · Kick'));
+    head.appendChild(t);
+    box.appendChild(head);
+    if (k.live) box.appendChild(liveCard(k, playLive));
+    const row = el('div', 'btn-row');
+    if (!k.live) bigButton(row, 'kk', 'Watch on Kick', 'tv', () => playLive(k));
+    const fav = bigButton(row, 'grey', isKickFav(k.login) ? 'Favorite' : 'Add to favorites', isKickFav(k.login) ? 'starOn' : 'star', () => {
+      const on = toggleKickFav(k.login);
+      fav.innerHTML = ICON[on ? 'starOn' : 'star']; fav.appendChild(el('span', null, on ? 'Favorite' : 'Add to favorites'));
+      toast(on ? 'Added to your Kick favorites' : 'Removed from favorites', 1500);
+    });
+    box.appendChild(row);
+    notice(box, null, 'Kick past broadcasts can’t be listed here: Kick doesn’t offer them to outside apps.');
+    if (view === 'channel') defaultFocus();
+  }
+  $('channel-back').addEventListener('click', () => history.back());
+
+  // ================= ACCOUNT =================
+  function renderAccount() {
+    const box = $('account-feed'); box.textContent = '';
+    section(box, 'Twitch');
+    if (!twReady()) notice(box, null, 'Add your Twitch Client ID to config.js (see README).');
+    else if (auth && auth.user) {
+      box.appendChild(channelRow({ pf: 'tw', name: auth.user.name, avatar: auth.user.avatar }, 'Signed in', () => {}));
+      bigButton(box, 'grey', 'Sign out', null, () => { signOut(); setAccountIcon(); homeStamp = 0; renderAccount(); focusEl($('account-feed').querySelector('button')); toast('Signed out', 1500); });
+    } else bigButton(box, 'tw', 'Sign in with Twitch', 'user', startLogin);
+    section(box, 'Kick favorites', kickFavs().length || null);
+    const favs = kickFavs();
+    if (!favs.length) notice(box, null, 'Search a Kick channel name, open it, then choose Add to favorites.');
+    favs.forEach((s) => box.appendChild(channelRow(kickItem(s), 'Open', openChannel)));
+    section(box, 'Player');
+    bigButton(box, 'grey', 'Default quality: ' + QUALITY_LABEL[qPref], null, function () {
+      qPref = Q_ORDER[(Q_ORDER.indexOf(qPref) + 1) % Q_ORDER.length]; store.set('quality', qPref);
+      this.querySelector('span').textContent = 'Default quality: ' + QUALITY_LABEL[qPref];
+    });
+  }
+  $('account-back').addEventListener('click', () => history.back());
+  $('login-back').addEventListener('click', () => history.back());
+
+  // ================= PLAYER =================
+  const Q_ORDER = ['1080', '720', '480', 'auto'];
+  const QUALITY_LABEL = { '1080': '1080p', '720': '720p', '480': '480p', auto: 'Auto' };
+  let qPref = String(store.get('quality', CFG.quality || '1080'));
+  if (!Q_ORDER.includes(qPref)) qPref = '1080';
+
+  let current = null, twp = null, twLoaded = null, uiTimer = null, uiHidden = false, tick = 0, qApplied = false;
+
+  function loadTwitchJS() {
+    if (window.Twitch && window.Twitch.Player) return Promise.resolve();
+    if (!twLoaded) {
+      twLoaded = new Promise((res, rej) => {
+        const s = document.createElement('script');
+        s.src = 'https://player.twitch.tv/js/embed/v1.js';
+        s.onload = () => res();
+        s.onerror = () => { twLoaded = null; rej(new Error('Could not load the Twitch player.')); };
+        document.head.appendChild(s);
+      });
+    }
+    return twLoaded;
+  }
+  function setPlayerMsg(t) { const m = $('player-msg'); m.textContent = t || ''; m.hidden = !t; }
+  function isPlaying() { try { return !!twp && !twp.isPaused(); } catch (e) { return false; } }
+  function showUI() {
+    uiHidden = false; $('ui').classList.remove('off');
+    clearTimeout(uiTimer);
+    if (current && (current.pf === 'kk' || isPlaying())) uiTimer = setTimeout(hideUI, 3500);
+  }
+  function hideUI() {
+    if (view !== 'player' || !current) return;
+    if (current.pf === 'tw' && !isPlaying()) return;
+    uiHidden = true; $('ui').classList.add('off');
+  }
+  function lockFrames() {
+    $('pl-box').querySelectorAll('iframe').forEach((f) => {
+      f.setAttribute('tabindex', '-1');
+      f.setAttribute('allow', 'autoplay; fullscreen; encrypted-media');
+    });
+  }
+
+  function setupPlayerUI(it) {
+    current = it;
+    const vod = !!it.vod, kick = it.pf === 'kk';
+    const av = $('p-avatar'); av.className = 'avatar'; av.textContent = '';
+    const a = it.avatar || avatarCache[it.id];
+    if (a) av.appendChild(img(a)); else av.textContent = (it.name || '?').charAt(0).toUpperCase();
+    $('p-title').textContent = it.title || it.name;
+    const sub = $('p-sub'); sub.textContent = '';
+    if (vod) sub.textContent = it.name + (it.created ? ' · ' + ago(it.created) : '');
+    else {
+      sub.appendChild(el('span', 'lv', 'LIVE'));
+      sub.appendChild(document.createTextNode(' ' + it.name + (it.viewers != null ? ' · ' + compact(it.viewers) + ' viewers' : '') + (it.game ? ' · ' + it.game : '')));
+    }
+    $('rew-btn').hidden = !vod; $('fwd-btn').hidden = !vod;
+    $('play-btn').hidden = kick;
+    $('p-bar').style.visibility = vod ? 'visible' : 'hidden';
+    $('t-cur').textContent = vod ? '0:00' : ''; $('t-dur').textContent = vod ? fmtTime(it.seconds) : '';
+    $('vdown-btn').hidden = kick; $('vup-btn').hidden = kick; $('q-btn').hidden = kick;
+    $('q-now').textContent = kick ? 'Kick player · quality set automatically' : '';
+    $('q-btn').textContent = QUALITY_LABEL[qPref];
+    $('play-btn').innerHTML = ICON.pause;
+    updateProgress(0, it.seconds || 0);
+    setPlayerMsg('');
+    setMediaSession(it);
+  }
+
+  async function playLive(it) { await startPlayer(it); }
+  async function playVod(v) { await startPlayer(v); }
+
+  async function startPlayer(it) {
+    destroyPlayer();
+    setupPlayerUI(it);
+    lastFocus.player = null;
+    go('player');
+    showUI();
+    defaultFocus();
+    const box = $('pl-box');
+    if (it.pf === 'kk') {
+      const f = document.createElement('iframe');
+      f.src = 'https://player.kick.com/' + encodeURIComponent(it.login) + '?autoplay=true&muted=false';
+      f.setAttribute('allow', 'autoplay; fullscreen; encrypted-media');
+      f.setAttribute('allowfullscreen', '');
+      f.setAttribute('tabindex', '-1');
+      f.setAttribute('scrolling', 'no');
+      box.appendChild(f);
+      return;
+    }
+    setPlayerMsg('Loading…');
+    try { await loadTwitchJS(); } catch (e) { setPlayerMsg(e.message); return; }
+    if (current !== it) return;
+    const host = el('div'); host.id = 'tw-host'; host.style.cssText = 'position:absolute;inset:0';
+    box.appendChild(host);
+    const opts = { width: '100%', height: '100%', parent: [location.hostname], autoplay: true, muted: false };
+    if (it.vod) {
+      opts.video = 'v' + it.vid;
+      const pos = getPos(it.vid);
+      if (pos > 5) { opts.time = Math.floor(pos / 3600) + 'h' + Math.floor((pos % 3600) / 60) + 'm' + (pos % 60) + 's'; toast('Resuming at ' + fmtTime(pos)); }
+    } else opts.channel = it.login;
+    qApplied = false;
+    twp = new Twitch.Player('tw-host', opts);
+    lockFrames();
+    const P = Twitch.Player;
+    twp.addEventListener(P.READY, () => {
+      lockFrames();
+      try { twp.setVolume(store.get('volume', 1)); twp.setMuted(false); } catch (e) { /* ignore */ }
+      applyQuality();
+    });
+    twp.addEventListener(P.PLAYING, () => {
+      setPlayerMsg('');
+      $('play-btn').innerHTML = ICON.pause;
+      try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ }
+      applyQuality(); setTimeout(applyQuality, 1500); setTimeout(applyQuality, 4000);
+      showUI();
+    });
+    twp.addEventListener(P.PAUSE, () => {
+      $('play-btn').innerHTML = ICON.play;
+      try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ }
+      showUI(); clearTimeout(uiTimer);
+    });
+    twp.addEventListener(P.ENDED, () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1); showUI(); clearTimeout(uiTimer); });
+    twp.addEventListener(P.OFFLINE, () => { if (!it.vod) { setPlayerMsg(it.name + ' is offline right now.'); showUI(); } });
+    twp.addEventListener(P.ONLINE, () => setPlayerMsg(''));
+  }
+
+  // Pick the Twitch stream closest to the chosen quality without going over (1080p by default).
+  function qualities() { try { return twp.getQualities() || []; } catch (e) { return []; } }
+  const qHeight = (q) => { const m = /(\d{3,4})p/.exec((q.name || '') + ' ' + (q.group || '')); return m ? +m[1] : (/chunked|source/i.test(q.group || q.name) ? 1080 : 0); };
+  function applyQuality(force) {
+    if (!twp || (qApplied && !force)) return;
+    const list = qualities().filter((q) => q.group && q.group !== 'audio_only');
+    if (!list.length) return;
+    let pick;
+    if (qPref === 'auto') pick = list.find((q) => /auto/i.test(q.group)) || null;
+    else {
+      const target = +qPref;
+      const sorted = list.filter((q) => qHeight(q) > 0).sort((a, b) => qHeight(b) - qHeight(a));
+      pick = sorted.find((q) => qHeight(q) <= target) || sorted[sorted.length - 1];
+    }
+    if (pick) { try { twp.setQuality(pick.group); qApplied = true; } catch (e) { /* ignore */ } }
+  }
+  function showActualQuality() {
+    if (!twp || !current || current.pf !== 'tw') return;
+    let g = ''; try { g = twp.getQuality(); } catch (e) { /* ignore */ }
+    const q = qualities().find((x) => x.group === g);
+    $('q-now').textContent = q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : '';
+  }
+  $('q-btn').addEventListener('click', () => {
+    qPref = Q_ORDER[(Q_ORDER.indexOf(qPref) + 1) % Q_ORDER.length];
+    store.set('quality', qPref);
+    $('q-btn').textContent = QUALITY_LABEL[qPref];
+    applyQuality(true);
+    toast('Quality: ' + QUALITY_LABEL[qPref], 1400);
+  });
+
+  function destroyPlayer() {
+    if (twp && current && current.vod) { try { savePos(current.vid, twp.getCurrentTime(), twp.getDuration()); } catch (e) { /* ignore */ } }
+    try { if (twp) twp.pause(); } catch (e) { /* ignore */ }
+    twp = null;
+    $('pl-box').textContent = '';
+  }
+  function leavePlayer() {
+    clearTimeout(uiTimer); uiHidden = false; $('ui').classList.remove('off');
+    destroyPlayer();
+    current = null;
+  }
+  function updateProgress(cur, dur) {
+    if (!current || !current.vod) return;
+    $('t-cur').textContent = fmtTime(cur); $('t-dur').textContent = fmtTime(dur);
+    const pct = dur ? Math.min(100, (cur / dur) * 100) : 0;
+    $('p-fill').style.width = pct + '%'; $('p-dot').style.left = pct + '%';
+  }
+  function seek(d) {
+    if (!twp || !current || !current.vod) return;
+    try {
+      const dur = twp.getDuration() || current.seconds || Infinity;
+      const t = Math.max(0, Math.min(dur - 1, twp.getCurrentTime() + d));
+      twp.seek(t); updateProgress(t, dur);
+    } catch (e) { /* ignore */ }
+  }
+  function volume(d) {
+    if (!twp) return;
+    try {
+      twp.setMuted(false);
+      const v = Math.max(0, Math.min(1, Math.round((twp.getVolume() + d) * 10) / 10));
+      twp.setVolume(v); store.set('volume', v);
+      toast('Volume ' + Math.round(v * 100) + '%', 1200);
+    } catch (e) { /* ignore */ }
+  }
+  $('play-btn').addEventListener('click', () => { if (!twp) return; try { if (twp.isPaused()) { twp.setMuted(false); twp.play(); } else twp.pause(); } catch (e) { /* ignore */ } });
+  $('rew-btn').addEventListener('click', () => seek(-10));
+  $('fwd-btn').addEventListener('click', () => seek(10));
+  $('vdown-btn').addEventListener('click', () => volume(-0.1));
+  $('vup-btn').addEventListener('click', () => volume(0.1));
+  $('back-btn').addEventListener('click', () => history.back());
+
+  // VOD resume positions
+  function savePos(id, t, dur) {
+    const pos = store.get('pos', {});
+    if (dur && t > dur - 30) delete pos[id]; else pos[id] = Math.floor(t);
+    const keys = Object.keys(pos); if (keys.length > 150) keys.slice(0, keys.length - 150).forEach((k) => delete pos[k]);
+    store.set('pos', pos);
+  }
+  const getPos = (id) => store.get('pos', {})[id] || 0;
+
+  setInterval(() => {
+    if (view !== 'player' || !twp || !current) return;
+    try {
+      if (current.vod) {
+        const t = twp.getCurrentTime(), d = twp.getDuration() || current.seconds;
+        updateProgress(t, d);
+        if (++tick % 10 === 0 && isPlaying()) savePos(current.vid, t, d);
+      }
+      showActualQuality();
+    } catch (e) { /* ignore */ }
+  }, 500);
+
+  // Keep playing when the display is switched off (middle-finger double tap).
+  let wasPlaying = false;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      wasPlaying = view === 'player' && isPlaying();
+      if (!wasPlaying) return;
+      [400, 1500, 4000].forEach((ms) => setTimeout(() => {
+        try { if (wasPlaying && view === 'player' && twp && twp.isPaused()) twp.play(); } catch (e) { /* ignore */ }
+      }, ms));
+    } else {
+      wasPlaying = false;
+      if (view === 'player') showUI();
+    }
+  });
+  function setMediaSession(it) {
+    if (!('mediaSession' in navigator) || !it) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: it.title || it.name, artist: it.name, album: it.pf === 'kk' ? 'Kick' : 'Twitch',
+        artwork: it.thumb ? [{ src: it.thumb, sizes: '640x360', type: 'image/jpeg' }] : []
+      });
+      const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch (e) { /* unsupported */ } };
+      h('play', () => { try { twp && twp.play(); } catch (e) { /* ignore */ } });
+      h('pause', () => { wasPlaying = false; try { twp && twp.pause(); } catch (e) { /* ignore */ } });
+      h('seekbackward', () => seek(-10));
+      h('seekforward', () => seek(10));
+    } catch (e) { /* ignore */ }
+  }
+
+  // ================= start =================
+  buildKeyboard();
+  setAccountIcon();
+  refreshSuggest();
+  loadHome();
+  defaultFocus();
+  // Keep the sign-in fresh in the background so it never expires while the app is open.
+  setInterval(() => { if (auth && Date.now() > auth.exp - 15 * 60000) refreshAuth().catch(() => {}); }, 5 * 60000);
+  // Refresh the home screen every 2 minutes while it is visible.
+  setInterval(() => { if (view === 'home' && document.visibilityState === 'visible') loadHome(); }, 120000);
+})();
+</script>
+</body>
+</html>
