@@ -14,10 +14,10 @@ A live-streaming app for the 600×600 display on the glasses, steered with the N
 
 ## 1. Put the app on GitHub Pages
 
-1. On github.com, create a **new public repository** named `stream-webapp`.
+1. On github.com, create a **new public repository** named `streamv`.
 2. **Add file → Upload files**: upload `index.html`, `config.js`, `manifest.webmanifest` and `README.md`. **Commit changes**.
 3. **Settings → Pages → Deploy from a branch → main → /(root) → Save**.
-4. The app will be at `https://justpassitman.github.io/stream-webapp/`.
+4. The app will be at `https://justpassitman.github.io/streamv/`.
 
 ## 2. Create a free Twitch app (gives you a Client ID)
 
@@ -25,8 +25,8 @@ Twitch requires two-factor authentication on your account to do this (Twitch set
 
 1. Go to https://dev.twitch.tv/console and sign in with your Twitch account.
 2. Click **Register Your Application**.
-   - **Name:** anything unique, e.g. `StreamLens-justpassitman`
-   - **OAuth Redirect URLs:** `https://justpassitman.github.io/stream-webapp/`
+   - **Name:** anything unique, e.g. `streamv-justpassitman`
+   - **OAuth Redirect URLs:** `https://justpassitman.github.io/streamv/`
    - **Category:** Website Integration
    - **Client Type:** **Public**
 3. Click **Create**, then **Manage** next to the app, and copy the **Client ID**.
@@ -39,7 +39,7 @@ You can also list Kick channels there to start with, e.g. `kickChannels: ["xqc",
 ## 4. Add it to the glasses and sign in
 
 1. Meta AI app → **App Settings → Apps → Web Apps → Connect Web App** → paste
-   `https://justpassitman.github.io/stream-webapp/` → **Save**.
+   `https://justpassitman.github.io/streamv/` → **Save**.
 2. Open StreamLens on the glasses and select **Sign in with Twitch**.
 3. On your phone, open **twitch.tv/activate**, enter the code shown on the glasses, and approve.
 4. Done. The glasses stay signed in. If you don't open the app for 30 days, Twitch asks you to sign in again.

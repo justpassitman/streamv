@@ -2,7 +2,7 @@
 window.STREAMLENS_CONFIG = {
   // Your Twitch app's Client ID, between the quotes (see README, step 2).
   // A Client ID is public by design: it's safe in a public repository.
-  twitchClientId: "PASTE_YOUR_TWITCH_CLIENT_ID",
+  twitchClientId: "tgbm0xol7zd5hvbpghwfbg7w1d9cir",
 
   // Kick channels to start with in your favorites (you can add more on the glasses).
   // Example: ["xqc", "amouranth"]
