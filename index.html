@@ -277,7 +277,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-05 IVS player';
+  const APP_VERSION = '2026-12-05 IVS player 2';
   const CFG = Object.assign({ advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1714,6 +1714,20 @@
       h('seekforward', () => seek(10));
     } catch (e) { /* ignore */ }
   }
+
+  // ================= self-update =================
+  // The glasses keep an old copy of the app for a while. If a newer version is online, reload it once.
+  (async () => {
+    try {
+      const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+      const live = (await r.json()).version;
+      if (live && live !== APP_VERSION && sessionStorage.getItem('sl-upd') !== live) {
+        sessionStorage.setItem('sl-upd', live);
+        const u = new URL(location.href); u.searchParams.set('v', live.replace(/\W+/g, '-'));
+        location.replace(u.toString());
+      }
+    } catch (e) { /* offline: keep this copy */ }
+  })();
 
   // ================= start =================
   setTimeout(() => { if (CFG.advancedPlayer) loadTwitchJS().catch(() => {}); else loadIvs().catch(() => loadHls().catch(() => {})); }, 1200); // ready before the first stream is opened
