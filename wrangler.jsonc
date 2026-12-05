@@ -1,0 +1,8 @@
+{
+  // Cloudflare Worker settings for the StreamLens stream proxy (worker.js).
+  // The name must match the project name in Cloudflare.
+  "name": "streamv",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true
+}
