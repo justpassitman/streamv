@@ -803,16 +803,16 @@
   // ================= Twitch player buttons (18+ warning, "Start watching") =================
   // Hands the glasses' swipes and pinches to the Twitch player itself so its own buttons can be pressed.
   let touching = false, gateTimer = null;
-  function startTouch() {
+  function startTouch(msg, ms) {
     const f = $('pl-box').querySelector('iframe');
-    if (!f) return;
+    if (!f || touching) return;
     touching = true;
     $('app').classList.add('touching');
     clearTimeout(uiTimer);
     f.removeAttribute('tabindex');
     f.focus();
     try { f.contentWindow.focus(); } catch (e) { /* cross-origin */ }
-    toast('Swipe and pinch to use the Twitch player. It comes back by itself once the video plays.', 4500);
+    toast(typeof msg === 'string' ? msg : 'Swipe and pinch to use the player. The controls come back once the video plays.', ms || 4500);
   }
   function stopTouch() {
     if (!touching) return;
@@ -828,11 +828,10 @@
     clearTimeout(gateTimer);
     gateTimer = setTimeout(() => {
       if (view !== 'player' || current !== it || isPlaying() || touching) return;
-      setPlayerMsg('If Twitch asks you to confirm (18+ warning), select the hand button below, then press Start watching.');
-      showUI(); clearTimeout(uiTimer);
-      focusEl($('touch-btn'));
-      setTimeout(() => { if (!touching) setPlayerMsg(''); }, 9000);
-    }, 5000);
+      // The glasses only let a video start from a pinch inside the player, so the next pinch goes there.
+      setPlayerMsg('');
+      startTouch('Pinch to start the stream (or press Start watching on an 18+ warning)', 6000);
+    }, 3500);
   }
 
   // ================= HOME =================
@@ -1187,6 +1186,7 @@
   let qPref = String(store.get('quality', CFG.quality || '1080'));
   if (!Q_ORDER.includes(qPref)) qPref = '1080';
 
+  let twEvent = '';
   let current = null, twp = null, twLoaded = null, uiTimer = null, uiHidden = false, tick = 0, qApplied = false;
 
   function loadTwitchJS() {
@@ -1204,14 +1204,21 @@
   }
   function setPlayerMsg(t) { const m = $('player-msg'); m.textContent = t || ''; m.hidden = !t; }
   function isPlaying() { try { return !!twp && !twp.isPaused(); } catch (e) { return false; } }
+  let lastCtl = null;
   function showUI() {
+    const wasHidden = uiHidden;
     uiHidden = false; $('ui').classList.remove('off');
+    // Hidden controls lose focus; put it back where it was.
+    if (wasHidden && view === 'player' && !touching && !$('screen-player').contains(document.activeElement)) {
+      focusEl(lastCtl && lastCtl.isConnected && visible(lastCtl) ? lastCtl : (visible($('play-btn')) ? $('play-btn') : $('back-btn')));
+    }
     clearTimeout(uiTimer);
     if (current && (current.pf === 'kk' || isPlaying())) uiTimer = setTimeout(hideUI, 3500);
   }
   function hideUI() {
     if (view !== 'player' || !current) return;
     if (current.pf === 'tw' && !isPlaying()) return;
+    if ($('screen-player').contains(document.activeElement)) lastCtl = document.activeElement;
     uiHidden = true; $('ui').classList.add('off');
   }
   function lockFrames() {
@@ -1267,6 +1274,11 @@
       f.setAttribute('tabindex', '-1');
       f.setAttribute('scrolling', 'no');
       box.appendChild(f);
+      setTimeout(() => {
+        if (current !== it || view !== 'player') return;
+        startTouch('Pinch to start the stream. Swipe back to leave.', 5000);
+        setTimeout(() => { if (current === it) stopTouch(); }, 15000);
+      }, 1200);
       return;
     }
     setPlayerMsg('Loading…');
@@ -1293,12 +1305,15 @@
     lockFrames();
     let soundTried = false;
     const P = Twitch.Player;
+    twEvent = 'loading';
     twp.addEventListener(P.READY, () => {
+      twEvent = 'ready, waiting to start';
       lockFrames();
       try { twp.setVolume(store.get('volume', 1)); twp.play(); } catch (e) { /* ignore */ }
       armGateHint(it);
     });
     twp.addEventListener(P.PLAYING, () => {
+      twEvent = '';
       clearTimeout(gateTimer);
       stopTouch();
       setPlayerMsg('');
@@ -1310,6 +1325,7 @@
       showUI();
     });
     twp.addEventListener(P.PAUSE, () => {
+      twEvent = 'paused';
       $('play-btn').innerHTML = ICON.play;
       try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ }
       showUI(); clearTimeout(uiTimer);
@@ -1359,7 +1375,9 @@
     if (!twp || !current || current.pf !== 'tw') return;
     let g = ''; try { g = twp.getQuality(); } catch (e) { /* ignore */ }
     const q = qualities().find((x) => x.group === g);
-    $('q-now').textContent = q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : '';
+    let state = '';
+    try { state = twp.isPaused() ? 'paused' : 'playing'; } catch (e) { state = 'loading'; }
+    $('q-now').textContent = state !== 'playing' ? 'Player: ' + (twEvent || state) : (q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : 'Playing');
   }
   $('q-btn').addEventListener('click', () => {
     qPref = Q_ORDER[(Q_ORDER.indexOf(qPref) + 1) % Q_ORDER.length];
@@ -1411,7 +1429,7 @@
   $('vdown-btn').addEventListener('click', () => volume(-0.1));
   $('vup-btn').addEventListener('click', () => volume(0.1));
   $('back-btn').addEventListener('click', () => history.back());
-  $('touch-btn').addEventListener('click', startTouch);
+  $('touch-btn').addEventListener('click', () => startTouch());
 
   // VOD resume positions
   function savePos(id, t, dur) {

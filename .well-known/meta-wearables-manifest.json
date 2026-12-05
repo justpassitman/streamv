@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "name": "StreamLens",
+  "description": "Twitch and Kick for Meta Ray-Ban Display",
+  "appearance": {
+    "theme_color": "#B48CFF",
+    "icon_background": {
+      "colors": [
+        "#1E1233",
+        "#06040A"
+      ],
+      "stops": [
+        0.0,
+        1.0
+      ]
+    },
+    "inner_glow_color": "#53FC18",
+    "icon": {
+      "src": "../icon.svg",
+      "type": "monochrome"
+    }
+  }
+}
