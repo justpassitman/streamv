@@ -1,0 +1,100 @@
+// StreamLens stream proxy — a Cloudflare Worker (free plan is enough).
+// Fetches the stream address for Twitch (live + VODs) and Kick, and serves the video playlists with
+// the headers a web page needs. Video segments are loaded straight from Twitch/Kick's servers unless
+// the app asks for them through the proxy too.
+//
+// Endpoints:
+//   /twitch/live/<channel>.m3u8    /twitch/vod/<id>.m3u8    /kick/<channel>.m3u8
+//   /p?u=<playlist url>   (playlists, rewritten)          /s?u=<segment url>  (segments, passed through)
+// Add ?seg=1 to an endpoint to route video segments through the proxy as well.
+
+const TW_CLIENT = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
+const ALLOWED_HOSTS = [/\.ttvnw\.net$/, /\.live-video\.net$/, /\.cloudfront\.net$/, /(^|\.)kick\.com$/, /\.twitch\.tv$/, /\.akamaized\.net$/];
+const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+
+export default {
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (req.method === 'OPTIONS') return new Response(null, { headers: cors() });
+    try {
+      let m;
+      const seg = url.searchParams.get('seg') === '1';
+      if ((m = url.pathname.match(/^\/twitch\/live\/([a-z0-9_]{2,40})\.m3u8$/i))) return playlist(await twitchUrl(m[1].toLowerCase(), false), url.origin, seg);
+      if ((m = url.pathname.match(/^\/twitch\/vod\/(\d{3,20})\.m3u8$/))) return playlist(await twitchUrl(m[1], true), url.origin, seg);
+      if ((m = url.pathname.match(/^\/kick\/([a-z0-9_-]{2,40})\.m3u8$/i))) return playlist(await kickUrl(m[1].toLowerCase()), url.origin, seg);
+      if (url.pathname === '/p') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return playlist(u, url.origin, seg); }
+      if (url.pathname === '/s') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return segment(u, req); }
+      if (url.pathname === '/') return text('StreamLens proxy is running');
+      return text('Not found', 404);
+    } catch (e) {
+      return text(String((e && e.message) || e), 502);
+    }
+  }
+};
+
+function cors() {
+  return { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': '*', 'Access-Control-Expose-Headers': '*' };
+}
+function text(t, status) { return new Response(t, { status: status || 200, headers: Object.assign({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }, cors()) }); }
+function allowed(u) {
+  try { const h = new URL(u).hostname; return ALLOWED_HOSTS.some((re) => re.test(h)); } catch (e) { return false; }
+}
+
+async function twitchUrl(id, vod) {
+  const query = 'query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $vodID: ID!, $isVod: Boolean!, $playerType: String!) {' +
+    ' streamPlaybackAccessToken(channelName: $login, params: {platform: "web", playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isLive) { value signature __typename }' +
+    ' videoPlaybackAccessToken(id: $vodID, params: {platform: "web", playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isVod) { value signature __typename } }';
+  const r = await fetch('https://gql.twitch.tv/gql', {
+    method: 'POST',
+    headers: { 'Client-ID': TW_CLIENT, 'Content-Type': 'text/plain;charset=UTF-8', 'User-Agent': UA },
+    body: JSON.stringify({ operationName: 'PlaybackAccessToken_Template', query,
+      variables: { isLive: !vod, login: vod ? '' : id, isVod: vod, vodID: vod ? id : '', playerType: 'site' } })
+  });
+  if (!r.ok) throw new Error('Twitch token request failed (' + r.status + ')');
+  const j = await r.json();
+  const t = j && j.data && (vod ? j.data.videoPlaybackAccessToken : j.data.streamPlaybackAccessToken);
+  if (!t || !t.value) throw new Error(vod ? 'VOD not available' : 'Channel offline');
+  const q = new URLSearchParams({ sig: t.signature, token: t.value, allow_source: 'true', allow_audio_only: 'true', fast_bread: 'true',
+    p: String(Math.floor(Math.random() * 999999)), player_backend: 'mediaplayer', playlist_include_framerate: 'true', supported_codecs: 'avc1' });
+  return vod ? 'https://usher.ttvnw.net/vod/' + id + '.m3u8?' + q : 'https://usher.ttvnw.net/api/channel/hls/' + id + '.m3u8?' + q;
+}
+
+async function kickUrl(slug) {
+  const r = await fetch('https://kick.com/api/v2/channels/' + slug, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+  if (!r.ok) throw new Error('Kick channel request failed (' + r.status + ')');
+  const j = await r.json();
+  if (!j.playback_url) throw new Error('Channel offline');
+  return j.playback_url;
+}
+
+// Fetch a playlist and rewrite every address in it: nested playlists go through this proxy,
+// video segments go straight to the CDN (or through /s when seg=1).
+async function playlist(u, origin, seg) {
+  const r = await fetch(u, { headers: { 'User-Agent': UA } });
+  if (!r.ok) throw new Error('Playlist request failed (' + r.status + ')');
+  const body = await r.text();
+  if (!body.startsWith('#EXTM3U')) throw new Error('Not a playlist');
+  const base = r.url || u;
+  const wrap = (raw) => {
+    const abs = new URL(raw, base).href;
+    if (/\.m3u8(\?|$)/i.test(abs)) return origin + '/p?u=' + encodeURIComponent(abs) + (seg ? '&seg=1' : '');
+    return seg ? origin + '/s?u=' + encodeURIComponent(abs) : abs;
+  };
+  const out = body.split('\n').map((line) => {
+    const l = line.trim();
+    if (!l) return line;
+    if (l.startsWith('#')) return line.replace(/URI="([^"]+)"/g, (_, x) => 'URI="' + wrap(x) + '"');
+    return wrap(l);
+  }).join('\n');
+  return new Response(out, { headers: Object.assign({ 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' }, cors()) });
+}
+
+async function segment(u, req) {
+  const h = { 'User-Agent': UA };
+  const range = req.headers.get('Range'); if (range) h.Range = range;
+  const r = await fetch(u, { headers: h });
+  const headers = new Headers(cors());
+  ['Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges'].forEach((k) => { const v = r.headers.get(k); if (v) headers.set(k, v); });
+  headers.set('Cache-Control', 'no-store');
+  return new Response(r.body, { status: r.status, headers });
+}

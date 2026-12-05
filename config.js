@@ -8,6 +8,13 @@ window.STREAMLENS_CONFIG = {
   // Example: ["xqc", "amouranth"]
   kickChannels: [],
 
+  // Your stream proxy (Cloudflare Worker) address, e.g. "https://streamv-proxy.yourname.workers.dev".
+  // Needed for direct video: Twitch and Kick block these requests from web pages without it (see README).
+  streamProxy: "",
+
+  // true: video segments also go through the proxy (try this if streams start but stay black).
+  proxySegments: false,
+
   // false (recommended): Twitch's own player loads directly, fastest start on the glasses.
   // true: StreamLens controls Twitch's player itself (volume, 1080p button, resume), but needs Twitch's
   // control script, which may not load on the glasses.

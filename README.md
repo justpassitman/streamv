@@ -46,6 +46,20 @@ You can also list Kick channels there to start with, e.g. `kickChannels: ["xqc",
 3. On your phone, open **twitch.tv/activate**, enter the code shown on the glasses, and approve.
 4. Done. The glasses stay signed in. If you don't open the app for 30 days, Twitch asks you to sign in again.
 
+## Stream proxy (needed for direct video)
+
+Twitch and Kick refuse stream requests that come straight from a web page, so StreamLens uses a tiny
+free proxy, like most third-party stream apps do. It runs on Cloudflare Workers (free plan).
+
+1. Sign up at https://dash.cloudflare.com (free) and open **Workers & Pages**.
+2. **Create → Create Worker** → name it `streamv-proxy` → **Deploy**.
+3. Click **Edit code**, delete everything, paste the whole content of `worker.js` from this repository, and click **Deploy**.
+4. Copy the worker's address (like `https://streamv-proxy.yourname.workers.dev`) and open it: it should say
+   "StreamLens proxy is running".
+5. In `config.js`, set `streamProxy: "https://streamv-proxy.yourname.workers.dev"` and commit.
+
+If streams start but stay black, set `proxySegments: true` in `config.js`.
+
 ## Good to know
 
 - **Kick:** Kick's official API needs a secret key that can't live on a public website, and it has no way to list
