@@ -7,6 +7,9 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>StreamLens</title>
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://gql.twitch.tv" crossorigin>
+<link rel="preconnect" href="https://usher.ttvnw.net" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://player.twitch.tv">
 <link rel="preconnect" href="https://usher.ttvnw.net" crossorigin>
 <link rel="icon" href="logo.svg" type="image/svg+xml">
@@ -154,6 +157,7 @@
   .ctl{flex:1;min-width:0;height:54px;border-radius:12px;background:rgba(31,31,35,.9);display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px;font-weight:600}
   .ctl svg{width:26px;height:26px}
   .ctl.q{flex:1.4;font-size:16px;font-weight:800}
+  #pl-box video{position:absolute;inset:0;width:100%;height:100%;background:#000;object-fit:contain}
   #fav-btn.on{color:#ffd23f}
   #fav-btn.on:focus{color:#0e0e10}
   #player-msg{position:absolute;left:30px;right:30px;top:50%;transform:translateY(-50%);padding:14px 16px;font-size:18px;line-height:1.35;
@@ -267,11 +271,12 @@
   <div id="toast" role="status" hidden></div>
 </div>
 
-<script src="config.js"></script>
+<script src="config.js?v=20261205"></script>
 <script>
 (() => {
   'use strict';
 
+  const APP_VERSION = '2026-12-05 direct video';
   const CFG = Object.assign({ advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -595,7 +600,8 @@
           known: true, live: !!(ls && ls.is_live !== false), name: (j.user && j.user.username) || slug,
           avatar: (j.user && j.user.profile_pic) || '', title: ls ? ls.session_title || '' : '',
           viewers: ls ? ls.viewer_count : null, game: ls && ls.categories && ls.categories[0] ? ls.categories[0].name : '',
-          thumb: ls && ls.thumbnail ? (ls.thumbnail.url || ls.thumbnail.src || '') : '', started: ls ? ls.start_time || ls.created_at : ''
+          thumb: ls && ls.thumbnail ? (ls.thumbnail.url || ls.thumbnail.src || '') : '', started: ls ? ls.start_time || ls.created_at : '',
+          hls: j.playback_url || ''
         };
       } else if (r.status === 404) d = { known: true, missing: true, live: false, name: slug };
     } catch (e) { /* blocked or offline */ }
@@ -1172,6 +1178,7 @@
     if (!favs.length) notice(box, null, 'Search a Kick channel name, open it, then choose Add to favorites.');
     favs.forEach((s) => box.appendChild(channelRow(kickItem(s), 'Open', openChannel)));
     section(box, 'Player');
+    box.appendChild(el('div', 't3', 'App version: ' + APP_VERSION));
     bigButton(box, 'grey', 'Default quality: ' + QUALITY_LABEL[qPref], null, function () {
       qPref = Q_ORDER[(Q_ORDER.indexOf(qPref) + 1) % Q_ORDER.length]; store.set('quality', qPref);
       this.querySelector('span').textContent = 'Default quality: ' + QUALITY_LABEL[qPref];
@@ -1213,11 +1220,11 @@
       focusEl(lastCtl && lastCtl.isConnected && visible(lastCtl) ? lastCtl : (visible($('play-btn')) ? $('play-btn') : $('back-btn')));
     }
     clearTimeout(uiTimer);
-    if (current && (current.pf === 'kk' || !CFG.advancedPlayer || isPlaying())) uiTimer = setTimeout(hideUI, 3500);
+    if (current && (isPlaying() || (!twp && (current.pf === 'kk' || !CFG.advancedPlayer)))) uiTimer = setTimeout(hideUI, 3500);
   }
   function hideUI() {
     if (view !== 'player' || !current) return;
-    if (current.pf === 'tw' && CFG.advancedPlayer && !isPlaying()) return;
+    if (twp && !isPlaying()) return;
     if ($('screen-player').contains(document.activeElement)) lastCtl = document.activeElement;
     uiHidden = true; $('ui').classList.add('off');
   }
@@ -1259,6 +1266,117 @@
   async function playLive(it) { await startPlayer(it); }
   async function playVod(v) { await startPlayer(v); }
 
+
+  // ================= Direct stream video (fast path) =================
+  // Plays the stream's own video in a plain <video> element instead of loading Twitch's whole player page.
+  // Same route as tools like Streamlink: Twitch's public playback token, then the HLS video. Not an official
+  // Twitch method, so if it fails for any reason the app falls back to Twitch's player automatically.
+  const TW_WEB_CLIENT = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
+  const HLS_SRC = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.light.min.js';
+  let hlsLoaded = null, hls = null;
+  function loadHls() {
+    if (window.Hls) return Promise.resolve();
+    if (!hlsLoaded) {
+      hlsLoaded = new Promise((res, rej) => {
+        const sc = document.createElement('script'); sc.src = HLS_SRC; sc.async = true;
+        sc.onload = () => res(); sc.onerror = () => { hlsLoaded = null; rej(new Error('player library')); };
+        document.head.appendChild(sc);
+      });
+    }
+    return hlsLoaded;
+  }
+  async function fetchT(url, opts, ms) {
+    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), ms || 6000);
+    try { return await fetch(url, Object.assign({ signal: ctl.signal, credentials: 'omit' }, opts || {})); } finally { clearTimeout(to); }
+  }
+  async function twitchHlsUrl(it) {
+    const query = 'query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $vodID: ID!, $isVod: Boolean!, $playerType: String!) {' +
+      ' streamPlaybackAccessToken(channelName: $login, params: {platform: "web", playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isLive) { value signature __typename }' +
+      ' videoPlaybackAccessToken(id: $vodID, params: {platform: "web", playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isVod) { value signature __typename } }';
+    const vars = { isLive: !it.vod, login: it.vod ? '' : it.login, isVod: !!it.vod, vodID: it.vod ? String(it.vid) : '', playerType: 'embed' };
+    const r = await fetchT('https://gql.twitch.tv/gql', { method: 'POST', headers: { 'Client-ID': TW_WEB_CLIENT }, body: JSON.stringify({ operationName: 'PlaybackAccessToken_Template', query, variables: vars }) }, 5000);
+    if (!r.ok) throw new Error('token ' + r.status);
+    const j = await r.json();
+    const t = j && j.data && (it.vod ? j.data.videoPlaybackAccessToken : j.data.streamPlaybackAccessToken);
+    if (!t || !t.value) throw new Error('offline or blocked');
+    const q = new URLSearchParams({ sig: t.signature, token: t.value, allow_source: 'true', allow_audio_only: 'true', fast_bread: 'true',
+      p: String(Math.floor(Math.random() * 999999)), player_backend: 'mediaplayer', playlist_include_framerate: 'true', supported_codecs: 'avc1', cdm: 'wv' });
+    return it.vod ? 'https://usher.ttvnw.net/vod/' + encodeURIComponent(it.vid) + '.m3u8?' + q
+                  : 'https://usher.ttvnw.net/api/channel/hls/' + encodeURIComponent(it.login) + '.m3u8?' + q;
+  }
+
+  // Wraps the <video> so the existing controls (play/pause, volume, seek, resume, status) work unchanged.
+  function videoAdapter(v) {
+    return {
+      isPaused: () => v.paused, play: () => { const p = v.play(); if (p && p.catch) p.catch(onPlayBlocked); }, pause: () => v.pause(),
+      getCurrentTime: () => v.currentTime || 0, getDuration: () => (isFinite(v.duration) ? v.duration : 0), seek: (t) => { v.currentTime = t; },
+      setVolume: (x) => { v.volume = Math.max(0, Math.min(1, x)); }, getVolume: () => v.volume, setMuted: (m) => { v.muted = !!m; }, getMuted: () => v.muted,
+      getQualities: () => (hls ? hls.levels.map((l, i) => ({ name: (l.height ? l.height + 'p' : 'Source') + (l.frameRate > 40 ? '60' : ''), group: String(i) })) : []),
+      getQuality: () => (hls ? String(hls.currentLevel) : ''), setQuality: (g) => { if (hls) hls.currentLevel = g === 'auto' ? -1 : +g; }
+    };
+  }
+  function onPlayBlocked() {
+    // The glasses refused sound: play muted and ask for one press of Vol+.
+    const v = $('pl-box').querySelector('video'); if (!v) return;
+    v.muted = true; v.play().catch(() => {});
+    needsSoundTap = true;
+    toast('Select Vol+ for sound', 3500); showUI(); focusEl($('vup-btn'));
+  }
+
+  async function fastPlay(it) {
+    let url;
+    if (it.pf === 'kk') {
+      const info = await kickInfo(it.login);
+      if (!info.hls) throw new Error('no kick stream');
+      url = info.hls;
+    } else url = await twitchHlsUrl(it);
+    if (current !== it) return true;
+    const v = document.createElement('video');
+    v.setAttribute('playsinline', ''); v.autoplay = true; v.preload = 'auto'; v.tabIndex = -1;
+    v.volume = store.get('volume', 1);
+    const box = $('pl-box'); box.textContent = ''; box.appendChild(v);
+    const useHls = true; // hls.js picks the best stream for the screen size; the browser's own HLS is a backup
+    let started = false;
+    const failed = new Promise((_, rej) => {
+      v.addEventListener('error', () => { if (!started) rej(new Error('video error')); });
+      setTimeout(() => { if (!started) rej(new Error('timeout')); }, 12000);
+    });
+    const ok = new Promise((res) => v.addEventListener('playing', () => { started = true; res(); }, { once: true }));
+    if (useHls) {
+      try { await loadHls(); } catch (e) { if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = url; } else throw e; }
+      if (window.Hls && window.Hls.isSupported()) {
+        hls = new Hls({ capLevelToPlayerSize: true, startLevel: -1, maxBufferLength: 12, backBufferLength: 10,
+                        liveSyncDurationCount: 3, enableWorker: true, abrEwmaDefaultEstimate: 1500000 });
+        hls.on(Hls.Events.ERROR, (_, d) => {
+          if (!d.fatal) return;
+          if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); } catch (e) { /* ignore */ } }
+          else if (started && d.type === Hls.ErrorTypes.NETWORK_ERROR) { try { hls.startLoad(); } catch (e) { /* ignore */ } }
+          else if (!started) v.dispatchEvent(new Event('error'));
+        });
+        hls.loadSource(url); hls.attachMedia(v);
+      } else if (v.canPlayType('application/vnd.apple.mpegurl')) v.src = url;
+      else throw new Error('no hls support');
+    } else v.src = url;
+    if (it.vod) { const pos = getPos(it.vid); if (pos > 5) { v.addEventListener('loadedmetadata', () => { v.currentTime = pos; }, { once: true }); toast('Resuming at ' + fmtTime(pos)); } }
+    twp = videoAdapter(v);
+    const pr = v.play(); if (pr && pr.catch) pr.catch((e) => { if (e && e.name === 'NotAllowedError') onPlayBlocked(); });
+    v.addEventListener('playing', () => { twEvent = ''; setPlayerMsg(''); $('play-btn').innerHTML = ICON.pause; try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ } showUI(); });
+    v.addEventListener('pause', () => { twEvent = 'paused'; $('play-btn').innerHTML = ICON.play; try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ } showUI(); clearTimeout(uiTimer); });
+    v.addEventListener('waiting', () => { twEvent = 'buffering'; });
+    v.addEventListener('ended', () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1); showUI(); clearTimeout(uiTimer); });
+    await Promise.race([ok, failed]);
+    return true;
+  }
+  function setControls(full, it) {
+    const vod = !!it.vod;
+    $('rew-btn').hidden = !(full && vod); $('fwd-btn').hidden = !(full && vod);
+    $('play-btn').hidden = !full; $('vdown-btn').hidden = !full; $('vup-btn').hidden = !full;
+    $('q-btn').hidden = true;
+    $('touch-btn').hidden = full; // the hand is only needed for Twitch's/Kick's own player
+    $('p-bar').style.visibility = full && vod ? 'visible' : 'hidden';
+    $('t-cur').textContent = full && vod ? '0:00' : ''; $('t-dur').textContent = full && vod ? fmtTime(it.seconds) : '';
+  }
+
   async function startPlayer(it) {
     destroyPlayer();
     setupPlayerUI(it);
@@ -1283,11 +1401,13 @@
         setTimeout(() => { if (current === it) stopTouch(); }, 15000);
       }, 600);
     }
-    if (it.pf === 'kk') {
-      directPlayer('https://player.kick.com/' + encodeURIComponent(it.login) + '?autoplay=true&muted=false');
-      return;
-    }
-    if (!CFG.advancedPlayer) {
+    function embedFallback() {
+      if (current !== it) return;
+      if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } hls = null; }
+      twp = null; box.textContent = '';
+      setControls(false, it);
+      $('q-now').textContent = it.pf === 'kk' ? 'Kick player' : 'Twitch player';
+      if (it.pf === 'kk') { directPlayer('https://player.kick.com/' + encodeURIComponent(it.login) + '?autoplay=true&muted=false'); return; }
       const p = new URLSearchParams({ parent: location.hostname, autoplay: 'true', muted: 'false' });
       if (it.vod) {
         p.set('video', 'v' + it.vid);
@@ -1295,6 +1415,16 @@
         if (pos > 5) p.set('time', Math.floor(pos / 3600) + 'h' + Math.floor((pos % 3600) / 60) + 'm' + (pos % 60) + 's');
       } else p.set('channel', it.login);
       directPlayer('https://player.twitch.tv/?' + p);
+    }
+    if (!CFG.advancedPlayer) {
+      setControls(true, it);
+      twEvent = 'starting';
+      $('q-now').textContent = 'Starting…';
+      try { await fastPlay(it); } catch (e) { embedFallback(); }
+      return;
+    }
+    if (it.pf === 'kk') {
+      directPlayer('https://player.kick.com/' + encodeURIComponent(it.login) + '?autoplay=true&muted=false');
       return;
     }
     setPlayerMsg('Loading…');
@@ -1388,7 +1518,7 @@
     if (pick) { try { twp.setQuality(pick.group); qApplied = true; } catch (e) { /* ignore */ } }
   }
   function showActualQuality() {
-    if (!twp || !current || current.pf !== 'tw') return;
+    if (!twp || !current) return;
     let g = ''; try { g = twp.getQuality(); } catch (e) { /* ignore */ }
     const q = qualities().find((x) => x.group === g);
     let state = '';
@@ -1406,6 +1536,8 @@
   function destroyPlayer() {
     if (twp && current && current.vod) { try { savePos(current.vid, twp.getCurrentTime(), twp.getDuration()); } catch (e) { /* ignore */ } }
     try { if (twp) twp.pause(); } catch (e) { /* ignore */ }
+    if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } hls = null; }
+    const vv = $('pl-box').querySelector('video'); if (vv) { try { vv.removeAttribute('src'); vv.load(); } catch (e) { /* ignore */ } }
     twp = null;
     $('pl-box').textContent = '';
   }
@@ -1498,7 +1630,7 @@
   }
 
   // ================= start =================
-  if (CFG.advancedPlayer) setTimeout(() => { loadTwitchJS().catch(() => {}); }, 1500); // ready before the first stream is opened
+  setTimeout(() => { (CFG.advancedPlayer ? loadTwitchJS() : loadHls()).catch(() => {}); }, 1200); // ready before the first stream is opened
   buildKeyboard();
   setAccountIcon();
   refreshSuggest();
