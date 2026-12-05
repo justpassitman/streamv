@@ -8,7 +8,12 @@ window.STREAMLENS_CONFIG = {
   // Example: ["xqc", "amouranth"]
   kickChannels: [],
 
-  // Starting video quality: "1080", "720", "480" or "auto".
+  // false (recommended): Twitch's own player loads directly, fastest start on the glasses.
+  // true: StreamLens controls Twitch's player itself (volume, 1080p button, resume), but needs Twitch's
+  // control script, which may not load on the glasses.
+  advancedPlayer: false,
+
+  // Starting video quality (only with advancedPlayer: true): "1080", "720", "480" or "auto".
   quality: "1080",
 
   // Language for the "Popular on Twitch" list, e.g. "fr", "en". Leave "" for all languages.

@@ -272,7 +272,7 @@
 (() => {
   'use strict';
 
-  const CFG = Object.assign({ twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
+  const CFG = Object.assign({ advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
 
@@ -1213,11 +1213,11 @@
       focusEl(lastCtl && lastCtl.isConnected && visible(lastCtl) ? lastCtl : (visible($('play-btn')) ? $('play-btn') : $('back-btn')));
     }
     clearTimeout(uiTimer);
-    if (current && (current.pf === 'kk' || isPlaying())) uiTimer = setTimeout(hideUI, 3500);
+    if (current && (current.pf === 'kk' || !CFG.advancedPlayer || isPlaying())) uiTimer = setTimeout(hideUI, 3500);
   }
   function hideUI() {
     if (view !== 'player' || !current) return;
-    if (current.pf === 'tw' && !isPlaying()) return;
+    if (current.pf === 'tw' && CFG.advancedPlayer && !isPlaying()) return;
     if ($('screen-player').contains(document.activeElement)) lastCtl = document.activeElement;
     uiHidden = true; $('ui').classList.add('off');
   }
@@ -1230,7 +1230,8 @@
 
   function setupPlayerUI(it) {
     current = it;
-    const vod = !!it.vod, kick = it.pf === 'kk';
+    // Direct player (default): the Twitch/Kick player page itself, no remote control. Fastest start on the glasses.
+    const vod = !!it.vod, kick = it.pf === 'kk' || !CFG.advancedPlayer;
     const av = $('p-avatar'); av.className = 'avatar'; av.textContent = '';
     const a = it.avatar || avatarCache[it.id];
     if (a) av.appendChild(img(a)); else av.textContent = (it.name || '?').charAt(0).toUpperCase();
@@ -1246,7 +1247,7 @@
     $('p-bar').style.visibility = vod ? 'visible' : 'hidden';
     $('t-cur').textContent = vod ? '0:00' : ''; $('t-dur').textContent = vod ? fmtTime(it.seconds) : '';
     $('vdown-btn').hidden = kick; $('vup-btn').hidden = kick; $('q-btn').hidden = kick;
-    $('q-now').textContent = kick ? 'Kick player · quality set automatically' : '';
+    $('q-now').textContent = it.pf === 'kk' ? 'Kick player · quality set automatically' : (kick ? 'Pinch the video for Twitch’s quality and volume' : '');
     $('q-btn').textContent = QUALITY_LABEL[qPref];
     $('play-btn').innerHTML = ICON.pause;
     updateProgress(0, it.seconds || 0);
@@ -1266,19 +1267,34 @@
     showUI();
     defaultFocus();
     const box = $('pl-box');
-    if (it.pf === 'kk') {
+    // Load the platform's own player page straight into the frame, with autoplay allowed before it loads.
+    function directPlayer(src) {
       const f = document.createElement('iframe');
-      f.src = 'https://player.kick.com/' + encodeURIComponent(it.login) + '?autoplay=true&muted=false';
-      f.setAttribute('allow', 'autoplay; fullscreen; encrypted-media');
+      f.setAttribute('allow', 'autoplay; fullscreen; encrypted-media; picture-in-picture');
       f.setAttribute('allowfullscreen', '');
       f.setAttribute('tabindex', '-1');
       f.setAttribute('scrolling', 'no');
+      f.src = src;
       box.appendChild(f);
+      // Pinches go into the player right away, so one pinch starts it if the glasses didn't autoplay.
       setTimeout(() => {
         if (current !== it || view !== 'player') return;
-        startTouch('Pinch to start the stream. Swipe back to leave.', 5000);
+        startTouch('Pinch to start the stream if it doesn’t start by itself', 4500);
         setTimeout(() => { if (current === it) stopTouch(); }, 15000);
-      }, 1200);
+      }, 600);
+    }
+    if (it.pf === 'kk') {
+      directPlayer('https://player.kick.com/' + encodeURIComponent(it.login) + '?autoplay=true&muted=false');
+      return;
+    }
+    if (!CFG.advancedPlayer) {
+      const p = new URLSearchParams({ parent: location.hostname, autoplay: 'true', muted: 'false' });
+      if (it.vod) {
+        p.set('video', 'v' + it.vid);
+        const pos = getPos(it.vid);
+        if (pos > 5) p.set('time', Math.floor(pos / 3600) + 'h' + Math.floor((pos % 3600) / 60) + 'm' + (pos % 60) + 's');
+      } else p.set('channel', it.login);
+      directPlayer('https://player.twitch.tv/?' + p);
       return;
     }
     setPlayerMsg('Loading…');
@@ -1482,7 +1498,7 @@
   }
 
   // ================= start =================
-  setTimeout(() => { loadTwitchJS().catch(() => {}); }, 1500); // ready before the first stream is opened
+  if (CFG.advancedPlayer) setTimeout(() => { loadTwitchJS().catch(() => {}); }, 1500); // ready before the first stream is opened
   buildKeyboard();
   setAccountIcon();
   refreshSuggest();
