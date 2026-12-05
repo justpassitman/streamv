@@ -35,6 +35,7 @@ async function handle(req) {
       if ((m = url.pathname.match(/^\/kick\/([a-z0-9_-]{2,40})\.m3u8$/i))) return await playlist(await kickUrl(m[1].toLowerCase()), url.origin, seg);
       if (url.pathname === '/p') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return await playlist(u, url.origin, seg); }
       if (url.pathname === '/s') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return await segment(u, req); }
+      if (url.pathname === '/debug/live') return text(await liveNow());
       if (url.pathname === '/') return text('StreamLens proxy is running');
       return text('Not found', 404);
     } catch (e) {
@@ -71,6 +72,14 @@ async function twitchUrl(id, vod) {
   return vod ? 'https://usher.ttvnw.net/vod/' + id + '.m3u8?' + q : 'https://usher.ttvnw.net/api/channel/hls/' + id + '.m3u8?' + q;
 }
 
+// Test helper: a few channels that are live right now.
+async function liveNow() {
+  const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST', headers: { 'Client-ID': TW_CLIENT, 'User-Agent': UA },
+    body: JSON.stringify({ query: 'query { streams(first: 5) { edges { node { broadcaster { login } viewersCount } } } }' }) });
+  const j = await r.json();
+  return ((j.data && j.data.streams && j.data.streams.edges) || []).map((e) => e.node.broadcaster.login + ' ' + e.node.viewersCount).join('\n') || JSON.stringify(j).slice(0, 300);
+}
+
 async function kickUrl(slug) {
   const r = await fetch('https://kick.com/api/v2/channels/' + slug, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
   if (!r.ok) throw new Error('Kick channel request failed (' + r.status + ')');
@@ -83,7 +92,10 @@ async function kickUrl(slug) {
 // video segments go straight to the CDN (or through /s when seg=1).
 async function playlist(u, origin, seg) {
   const r = await fetch(u, { headers: { 'User-Agent': UA } });
-  if (r.status === 404 || r.status === 403) throw new Error(/usher\.ttvnw\.net/.test(u) ? 'Channel offline' : 'Playlist expired (' + r.status + ')');
+  if (r.status === 404 || r.status === 403) {
+    const why = (await r.text().catch(() => '')).slice(0, 160);
+    throw new Error(/usher\.ttvnw\.net/.test(u) ? (r.status === 404 ? 'Channel offline' : 'Twitch refused the stream') + ' (' + r.status + (why ? ': ' + why : '') + ')' : 'Playlist expired (' + r.status + ')');
+  }
   if (!r.ok) throw new Error('Playlist request failed (' + r.status + ')');
   const body = await r.text();
   if (!body.startsWith('#EXTM3U')) throw new Error('Not a playlist');
