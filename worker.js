@@ -27,7 +27,8 @@ export default {
       if (url.pathname === '/') return text('StreamLens proxy is running');
       return text('Not found', 404);
     } catch (e) {
-      return text(String((e && e.message) || e), 502);
+      // ?debug=1 shows the error with status 200 (handy for checking from a browser)
+      return text(String((e && e.message) || e), url.searchParams.get('debug') === '1' ? 200 : 502);
     }
   }
 };
