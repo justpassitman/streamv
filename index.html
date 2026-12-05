@@ -164,6 +164,9 @@
   .ui.loading .ui-mid{visibility:hidden}
   #pl-box video{position:absolute;inset:0;width:100%;height:100%;background:#000;object-fit:contain}
   #fav-btn.on{color:#ffd23f}
+  #audio-btn.on{color:#bf94ff}
+  #audio-btn.on:focus{color:#0e0e10}
+  #app.audio-mode #pl-box video{visibility:hidden}
   #fav-btn.on:focus{color:#0e0e10}
   #player-msg{position:absolute;left:30px;right:30px;top:50%;transform:translateY(-50%);padding:14px 16px;font-size:18px;line-height:1.35;
     text-align:center;background:rgba(24,24,27,.95);border-radius:14px;pointer-events:none}
@@ -265,6 +268,7 @@
           <button class="ctl" id="vdown-btn" type="button" aria-label="Volume down"></button>
           <button class="ctl" id="vup-btn" type="button" aria-label="Volume up"></button>
           <button class="ctl" id="touch-btn" type="button" aria-label="Use the Twitch player buttons"></button>
+          <button class="ctl" id="audio-btn" type="button" aria-label="Audio only"></button>
           <button class="ctl" id="fav-btn" type="button" aria-label="Favorite"></button>
           <button class="ctl q" id="q-btn" type="button" aria-label="Video quality"></button>
         </div>
@@ -281,7 +285,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-05 smooth';
+  const APP_VERSION = '2026-12-05 audio';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -300,6 +304,7 @@
     fwd: S('<path d="M12 5a7.5 7.5 0 1 0 7 4.8" ' + st + '/><path d="M12 1.8v6.4L16 5z" fill="currentColor"/><text x="11.8" y="16" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" font-family="Arial">10</text>'),
     volDown: S('<path d="M3.5 9h4l5-4v14l-5-4h-4z" fill="currentColor"/><path d="M16 9.5a3.5 3.5 0 0 1 0 5" ' + st + '/>'),
     volUp: S('<path d="M3.5 9h4l5-4v14l-5-4h-4z" fill="currentColor"/><path d="M16 9a4.5 4.5 0 0 1 0 6M18.6 6.4a8 8 0 0 1 0 11.2" ' + st + '/>'),
+    headphones: S('<path d="M4 15.5V12a8 8 0 0 1 16 0v3.5" ' + st + '/><rect x="3" y="13.5" width="4.6" height="7" rx="1.6" fill="currentColor"/><rect x="16.4" y="13.5" width="4.6" height="7" rx="1.6" fill="currentColor"/>'),
     star: S('<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z" ' + st + '/>'),
     starOn: S('<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'),
     hand: S('<path d="M9 11.5V5.2a1.6 1.6 0 0 1 3.2 0v5.3M12.2 10.2V4a1.6 1.6 0 0 1 3.2 0v6.5M15.4 10.5V6a1.6 1.6 0 0 1 3.2 0v7.5c0 4-2.6 7-6.4 7-2.6 0-4-1.3-5.6-3.6L4 13.3a1.6 1.6 0 0 1 2.6-1.9L9 14" ' + st + '/>'),
@@ -1166,6 +1171,22 @@
     toast(on ? '★ ' + it.name + ' added to Favorites' : it.name + ' removed from Favorites', 1600);
   });
 
+  // Audio-only button in the player's bottom bar
+  function setAudioBtn() {
+    const on = audioOnly();
+    $('audio-btn').innerHTML = ICON.headphones;
+    $('audio-btn').classList.toggle('on', on);
+    $('audio-btn').setAttribute('aria-label', on ? 'Turn video back on' : 'Audio only');
+    $('app').classList.toggle('audio-mode', on);
+  }
+  $('audio-btn').addEventListener('click', () => {
+    const on = !audioOnly();
+    store.set('audioOnly', on);
+    setAudioBtn();
+    toast(on ? 'Audio only: screen off, sound on' : 'Video back on', 1800);
+    if (current && twp) { const it = current; current = null; startPlayer(it).then(() => focusEl($('audio-btn'))); }
+  });
+
   // ================= ACCOUNT =================
   function renderAccount() {
     const box = $('account-feed'); box.textContent = '';
@@ -1398,6 +1419,27 @@
   }
 
   let lastReason = '';
+  // Audio-only: Twitch offers a sound-only version of each stream (~160 kbit/s instead of ~1-3 Mbit/s).
+  // Playing it means no video is downloaded or decoded, and the screen stays black (= see-through).
+  const audioOnly = () => !!store.get('audioOnly', false);
+  let audioLabel = '';
+  async function audioVariant(master) {
+    const r = await fetchT(master, {}, 10000);
+    if (!r.ok) throw new Error('playlist ' + r.status);
+    const lines = (await r.text()).split('\n').map((l) => l.trim());
+    let pick = null, lowest = null, lowBw = Infinity;
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i].startsWith('#EXT-X-STREAM-INF')) continue;
+      const inf = lines[i], uri = lines[i + 1]; if (!uri || uri.startsWith('#')) continue;
+      const abs = new URL(uri, r.url || master).href;
+      const bw = +((/BANDWIDTH=(\d+)/.exec(inf) || [])[1] || 0);
+      const isAudio = /audio_only/i.test(inf + ' ' + (lines[i - 1] || '')) || (!/RESOLUTION=/.test(inf) && /mp4a/i.test(inf) && !/avc1|hvc1|hev1|av01/i.test(inf));
+      if (isAudio) { pick = abs; break; }
+      if (bw && bw < lowBw) { lowBw = bw; lowest = abs; }
+    }
+    return { url: pick || lowest || master, pure: !!pick };
+  }
+
   async function fastPlay(it, attempt) {
     let url;
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
@@ -1413,6 +1455,11 @@
       if (!info.hls) { lastReason = 'Kick blocked the request (needs the stream proxy)'; throw new Error('no kick stream'); }
       url = info.hls;
     } else { try { url = await twitchHlsUrl(it); } catch (e) { lastReason = 'Twitch blocked the request (needs the stream proxy)'; throw e; } }
+    const audioMode = audioOnly();
+    let pureAudio = false;
+    if (audioMode) {
+      try { const a = await audioVariant(url); url = a.url; pureAudio = a.pure; } catch (e) { /* play the normal stream with the picture hidden */ }
+    }
     if (current !== it) return true;
     const v = document.createElement('video');
     v.setAttribute('playsinline', ''); v.autoplay = true; v.preload = 'auto'; v.tabIndex = -1;
@@ -1425,6 +1472,7 @@
     const ok = new Promise((res) => v.addEventListener('playing', () => { started = true; res(); }, { once: true }));
     let engine = 'hls';
     try {
+      if (audioMode) throw new Error('audio mode uses the light player');
       await loadIvs();
       if (window.IVSPlayer && IVSPlayer.isPlayerSupported) {
         ivs = IVSPlayer.create({ wasmWorker: IVS_BASE + 'amazon-ivs-wasmworker.min.js', wasmBinary: IVS_BASE + 'amazon-ivs-wasmworker.min.wasm' });
@@ -1474,7 +1522,8 @@
       const pr = v.play(); if (pr && pr.catch) pr.catch((e) => { if (e && e.name === 'NotAllowedError') onPlayBlocked(); });
     }
     if (it.vod) { const pos = getPos(it.vid); if (pos > 5) { v.addEventListener('loadedmetadata', () => { try { twp.seek(pos); } catch (e) { v.currentTime = pos; } }, { once: true }); toast('Resuming at ' + fmtTime(pos)); } }
-    v.addEventListener('playing', () => { setLoading(false); });
+    v.addEventListener('playing', () => { setLoading(false); if (audioMode) twEvent = ''; });
+    audioLabel = audioMode ? (pureAudio ? 'Audio only' : 'Audio only (video hidden)') : '';
     v.addEventListener('playing', () => { if (boost.gain && boost.ctx && boost.ctx.state !== 'running' && !needsSoundTap) { needsSoundTap = true; toast('Select Vol+ for sound', 3500); focusEl($('vup-btn')); } twEvent = ''; setPlayerMsg(''); $('play-btn').innerHTML = ICON.pause; try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ } showUI(); });
     v.addEventListener('pause', () => { if (!started) return; /* ignore pauses while the stream is still loading */ twEvent = 'paused'; setLoading(false); $('play-btn').innerHTML = ICON.play; try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ } showUI(); clearTimeout(uiTimer); });
     v.addEventListener('waiting', () => {
@@ -1491,6 +1540,8 @@
     $('play-btn').hidden = !full; $('vdown-btn').hidden = !full; $('vup-btn').hidden = !full;
     $('q-btn').hidden = true;
     $('touch-btn').hidden = full; // the hand is only needed for Twitch's/Kick's own player
+    $('audio-btn').hidden = !full;
+    setAudioBtn();
     $('p-bar').style.visibility = full && vod ? 'visible' : 'hidden';
     $('t-cur').textContent = full && vod ? '0:00' : ''; $('t-dur').textContent = full && vod ? fmtTime(it.seconds) : '';
   }
@@ -1664,7 +1715,7 @@
     const q = qualities().find((x) => x.group === g);
     let state = '';
     try { state = twp.isPaused() ? 'paused' : 'playing'; } catch (e) { state = 'loading'; }
-    $('q-now').textContent = state !== 'playing' ? 'Player: ' + (twEvent || state) : (q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : 'Playing');
+    $('q-now').textContent = state !== 'playing' ? 'Player: ' + (twEvent || state) : audioLabel ? audioLabel : (q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : 'Playing');
   }
   $('q-btn').addEventListener('click', () => {
     if ($('q-btn').dataset.mode === 'old') { $('q-btn').dataset.mode = ''; setPlayerMsg(''); retryIt = null; if (oldPlayer) oldPlayer(); return; }
