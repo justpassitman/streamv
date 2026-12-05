@@ -9,6 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://gql.twitch.tv" crossorigin>
 <link rel="preconnect" href="https://usher.ttvnw.net" crossorigin>
+<link rel="preconnect" href="https://player.live-video.net" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://player.twitch.tv">
 <link rel="preconnect" href="https://usher.ttvnw.net" crossorigin>
@@ -276,7 +277,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-05 direct video';
+  const APP_VERSION = '2026-12-05 IVS player';
   const CFG = Object.assign({ advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1305,20 +1306,81 @@
                   : 'https://usher.ttvnw.net/api/channel/hls/' + encodeURIComponent(it.login) + '.m3u8?' + q;
   }
 
+  // Amazon IVS player: the engine Twitch and Kick streams are built on. Loaded from Amazon's CDN.
+  const IVS_BASE = 'https://player.live-video.net/1.58.0/';
+  let ivsLoaded = null, ivs = null;
+  function loadIvs() {
+    if (window.IVSPlayer) return Promise.resolve();
+    if (!ivsLoaded) {
+      ivsLoaded = new Promise((res, rej) => {
+        const sc = document.createElement('script'); sc.src = IVS_BASE + 'amazon-ivs-player.min.js'; sc.async = true;
+        sc.onload = () => res(); sc.onerror = () => { ivsLoaded = null; rej(new Error('ivs')); };
+        document.head.appendChild(sc);
+      });
+    }
+    return ivsLoaded;
+  }
+
+  // Volume boost up to 200% with a compressor, so streams are louder on the glasses' speakers without distorting.
+  const boost = { ctx: null, gain: null, el: null };
+  function setupBoost(v) {
+    boost.gain = null; boost.el = v;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!boost.ctx) boost.ctx = new AC();
+      const src = boost.ctx.createMediaElementSource(v);
+      const gain = boost.ctx.createGain();
+      const comp = boost.ctx.createDynamicsCompressor();
+      comp.threshold.value = -20; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.2;
+      gain.gain.value = store.get('gain', 1.6);
+      src.connect(gain); gain.connect(comp); comp.connect(boost.ctx.destination);
+      boost.gain = gain;
+      v.volume = 1;
+      if (boost.ctx.state === 'suspended') boost.ctx.resume().catch(() => {});
+    } catch (e) { boost.gain = null; }
+  }
+  document.addEventListener('keydown', () => { if (boost.ctx && boost.ctx.state === 'suspended') boost.ctx.resume().catch(() => {}); }, true);
+  const boostVol = {
+    get: (v) => (boost.gain ? boost.gain.gain.value / 2 : v.volume), // 0..1 on the controls = 0..200%
+    set: (v, x) => { x = Math.max(0, Math.min(1, x)); if (boost.gain) { boost.gain.gain.value = x * 2; store.set('gain', x * 2); } else v.volume = x; }
+  };
+
   // Wraps the <video> so the existing controls (play/pause, volume, seek, resume, status) work unchanged.
   function videoAdapter(v) {
     return {
       isPaused: () => v.paused, play: () => { const p = v.play(); if (p && p.catch) p.catch(onPlayBlocked); }, pause: () => v.pause(),
       getCurrentTime: () => v.currentTime || 0, getDuration: () => (isFinite(v.duration) ? v.duration : 0), seek: (t) => { v.currentTime = t; },
-      setVolume: (x) => { v.volume = Math.max(0, Math.min(1, x)); }, getVolume: () => v.volume, setMuted: (m) => { v.muted = !!m; }, getMuted: () => v.muted,
+      setVolume: (x) => boostVol.set(v, x), getVolume: () => boostVol.get(v), setMuted: (m) => { v.muted = !!m; }, getMuted: () => v.muted,
       getQualities: () => (hls ? hls.levels.map((l, i) => ({ name: (l.height ? l.height + 'p' : 'Source') + (l.frameRate > 40 ? '60' : ''), group: String(i) })) : []),
       getQuality: () => (hls ? String(hls.currentLevel) : ''), setQuality: (g) => { if (hls) hls.currentLevel = g === 'auto' ? -1 : +g; }
     };
   }
+  function ivsAdapter(p, v) {
+    const name = (q) => (q ? (q.height ? q.height + 'p' + (q.framerate > 40 ? '60' : '') : q.name) : '');
+    return {
+      isPaused: () => p.isPaused(), play: () => { try { p.play(); } catch (e) { onPlayBlocked(); } }, pause: () => p.pause(),
+      getCurrentTime: () => p.getPosition() || 0, getDuration: () => { const d = p.getDuration(); return isFinite(d) ? d : 0; }, seek: (t) => p.seekTo(t),
+      setVolume: (x) => boostVol.set(v, x), getVolume: () => boostVol.get(v), setMuted: (m) => p.setMuted(!!m), getMuted: () => p.isMuted(),
+      getQualities: () => (p.getQualities() || []).map((q) => ({ name: name(q), group: q.name })),
+      getQuality: () => { const q = p.getQuality(); return q ? q.name : ''; },
+      setQuality: (g) => { if (g === 'auto') p.setAutoQualityMode(true); }
+    };
+  }
+  // Best quality for the 600×600 screen: let IVS adapt, but never above 720p (sharp on the screen, light on the connection).
+  function capIvsQuality(p) {
+    try {
+      const qs = (p.getQualities() || []).filter((q) => q.height).sort((a, b) => b.height - a.height);
+      const top = qs.find((q) => q.height <= 720) || qs[qs.length - 1];
+      p.setAutoQualityMode(true);
+      if (top && p.setAutoMaxQuality) p.setAutoMaxQuality(top);
+    } catch (e) { /* ignore */ }
+  }
+
   function onPlayBlocked() {
     // The glasses refused sound: play muted and ask for one press of Vol+.
     const v = $('pl-box').querySelector('video'); if (!v) return;
-    v.muted = true; v.play().catch(() => {});
+    if (ivs) { try { ivs.setMuted(true); ivs.play(); } catch (e) { /* ignore */ } } else { v.muted = true; v.play().catch(() => {}); }
     needsSoundTap = true;
     toast('Select Vol+ for sound', 3500); showUI(); focusEl($('vup-btn'));
   }
@@ -1333,16 +1395,33 @@
     if (current !== it) return true;
     const v = document.createElement('video');
     v.setAttribute('playsinline', ''); v.autoplay = true; v.preload = 'auto'; v.tabIndex = -1;
-    v.volume = store.get('volume', 1);
     const box = $('pl-box'); box.textContent = ''; box.appendChild(v);
-    const useHls = true; // hls.js picks the best stream for the screen size; the browser's own HLS is a backup
     let started = false;
     const failed = new Promise((_, rej) => {
       v.addEventListener('error', () => { if (!started) rej(new Error('video error')); });
       setTimeout(() => { if (!started) rej(new Error('timeout')); }, 12000);
     });
     const ok = new Promise((res) => v.addEventListener('playing', () => { started = true; res(); }, { once: true }));
-    if (useHls) {
+    let engine = 'hls';
+    try {
+      await loadIvs();
+      if (window.IVSPlayer && IVSPlayer.isPlayerSupported) {
+        ivs = IVSPlayer.create({ wasmWorker: IVS_BASE + 'amazon-ivs-wasmworker.min.js', wasmBinary: IVS_BASE + 'amazon-ivs-wasmworker.min.wasm' });
+        engine = 'ivs';
+      }
+    } catch (e) { ivs = null; engine = 'hls'; }
+    if (engine === 'ivs') {
+      const PE = IVSPlayer.PlayerEventType, PS = IVSPlayer.PlayerState;
+      ivs.attachHTMLVideoElement(v);
+      setupBoost(v);
+      ivs.addEventListener(PS.READY, () => capIvsQuality(ivs));
+      ivs.addEventListener(PS.BUFFERING, () => { twEvent = 'buffering'; });
+      ivs.addEventListener(PE.ERROR, () => { if (!started) v.dispatchEvent(new Event('error')); });
+      ivs.setAutoplay(true);
+      ivs.load(url);
+      twp = ivsAdapter(ivs, v);
+      try { ivs.play(); } catch (e) { onPlayBlocked(); }
+    } else {
       try { await loadHls(); } catch (e) { if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = url; } else throw e; }
       if (window.Hls && window.Hls.isSupported()) {
         hls = new Hls({ capLevelToPlayerSize: true, startLevel: -1, maxBufferLength: 12, backBufferLength: 10,
@@ -1354,13 +1433,14 @@
           else if (!started) v.dispatchEvent(new Event('error'));
         });
         hls.loadSource(url); hls.attachMedia(v);
+        setupBoost(v);
       } else if (v.canPlayType('application/vnd.apple.mpegurl')) v.src = url;
       else throw new Error('no hls support');
-    } else v.src = url;
-    if (it.vod) { const pos = getPos(it.vid); if (pos > 5) { v.addEventListener('loadedmetadata', () => { v.currentTime = pos; }, { once: true }); toast('Resuming at ' + fmtTime(pos)); } }
-    twp = videoAdapter(v);
-    const pr = v.play(); if (pr && pr.catch) pr.catch((e) => { if (e && e.name === 'NotAllowedError') onPlayBlocked(); });
-    v.addEventListener('playing', () => { twEvent = ''; setPlayerMsg(''); $('play-btn').innerHTML = ICON.pause; try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ } showUI(); });
+      twp = videoAdapter(v);
+      const pr = v.play(); if (pr && pr.catch) pr.catch((e) => { if (e && e.name === 'NotAllowedError') onPlayBlocked(); });
+    }
+    if (it.vod) { const pos = getPos(it.vid); if (pos > 5) { v.addEventListener('loadedmetadata', () => { try { twp.seek(pos); } catch (e) { v.currentTime = pos; } }, { once: true }); toast('Resuming at ' + fmtTime(pos)); } }
+    v.addEventListener('playing', () => { if (boost.gain && boost.ctx && boost.ctx.state !== 'running' && !needsSoundTap) { needsSoundTap = true; toast('Select Vol+ for sound', 3500); focusEl($('vup-btn')); } twEvent = ''; setPlayerMsg(''); $('play-btn').innerHTML = ICON.pause; try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ } showUI(); });
     v.addEventListener('pause', () => { twEvent = 'paused'; $('play-btn').innerHTML = ICON.play; try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ } showUI(); clearTimeout(uiTimer); });
     v.addEventListener('waiting', () => { twEvent = 'buffering'; });
     v.addEventListener('ended', () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1); showUI(); clearTimeout(uiTimer); });
@@ -1378,6 +1458,8 @@
   }
 
   async function startPlayer(it) {
+    // Start the audio engine during the pinch itself, so the browser lets it play sound.
+    try { const AC = window.AudioContext || window.webkitAudioContext; if (AC && !boost.ctx) boost.ctx = new AC(); if (boost.ctx) boost.ctx.resume().catch(() => {}); } catch (e) { /* ignore */ }
     destroyPlayer();
     setupPlayerUI(it);
     lastFocus.player = null;
@@ -1404,6 +1486,7 @@
     function embedFallback() {
       if (current !== it) return;
       if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } hls = null; }
+      if (ivs) { try { ivs.delete(); } catch (e) { /* ignore */ } ivs = null; }
       twp = null; box.textContent = '';
       setControls(false, it);
       $('q-now').textContent = it.pf === 'kk' ? 'Kick player' : 'Twitch player';
@@ -1537,6 +1620,7 @@
     if (twp && current && current.vod) { try { savePos(current.vid, twp.getCurrentTime(), twp.getDuration()); } catch (e) { /* ignore */ } }
     try { if (twp) twp.pause(); } catch (e) { /* ignore */ }
     if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } hls = null; }
+    if (ivs) { try { ivs.delete(); } catch (e) { /* ignore */ } ivs = null; }
     const vv = $('pl-box').querySelector('video'); if (vv) { try { vv.removeAttribute('src'); vv.load(); } catch (e) { /* ignore */ } }
     twp = null;
     $('pl-box').textContent = '';
@@ -1563,12 +1647,14 @@
   }
   function volume(d) {
     if (!twp) return;
-    if (needsSoundTap) { needsSoundTap = false; try { twp.setMuted(false); twp.play(); } catch (e) { /* ignore */ } toast('Sound on', 1200); return; }
+    if (needsSoundTap) { needsSoundTap = false; try { if (boost.ctx) boost.ctx.resume(); twp.setMuted(false); twp.play(); } catch (e) { /* ignore */ } toast('Sound on', 1200); return; }
     try {
       twp.setMuted(false);
-      const v = Math.max(0, Math.min(1, Math.round((twp.getVolume() + d) * 10) / 10));
-      twp.setVolume(v); store.set('volume', v);
-      toast('Volume ' + Math.round(v * 100) + '%', 1200);
+      const boosted = !!boost.gain && $('pl-box').querySelector('video');
+      const step = boosted ? d / 2 : d;
+      const v = Math.max(0, Math.min(1, Math.round((twp.getVolume() + step) * 20) / 20));
+      twp.setVolume(v); if (!boosted) store.set('volume', v);
+      toast('Volume ' + Math.round(v * (boosted ? 200 : 100)) + '%', 1200);
     } catch (e) { /* ignore */ }
   }
   $('play-btn').addEventListener('click', () => { if (!twp) return; try { if (twp.isPaused()) { twp.setMuted(false); twp.play(); } else twp.pause(); } catch (e) { /* ignore */ } });
@@ -1630,7 +1716,7 @@
   }
 
   // ================= start =================
-  setTimeout(() => { (CFG.advancedPlayer ? loadTwitchJS() : loadHls()).catch(() => {}); }, 1200); // ready before the first stream is opened
+  setTimeout(() => { if (CFG.advancedPlayer) loadTwitchJS().catch(() => {}); else loadIvs().catch(() => loadHls().catch(() => {})); }, 1200); // ready before the first stream is opened
   buildKeyboard();
   setAccountIcon();
   refreshSuggest();
