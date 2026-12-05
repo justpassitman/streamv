@@ -1387,13 +1387,13 @@
   }
 
   let lastReason = '';
-  async function fastPlay(it) {
+  async function fastPlay(it, attempt) {
     let url;
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
     if (proxy) {
       // Through your own proxy (like your friend's server): it fetches the stream address for the app.
       url = proxy + (it.pf === 'kk' ? '/kick/' + encodeURIComponent(it.login) : it.vod ? '/twitch/vod/' + encodeURIComponent(it.vid) : '/twitch/live/' + encodeURIComponent(it.login)) +
-            '.m3u8' + (CFG.proxySegments ? '?seg=1' : '');
+            '.m3u8' + (CFG.proxySegments || attempt >= 2 ? '?seg=1' : ''); // retries send the video itself through the proxy too
       let r;
       try { r = await fetchT(url, {}, 10000); } catch (e) { lastReason = 'proxy unreachable'; throw e; }
       if (!r.ok) { lastReason = (await r.text().catch(() => '')).slice(0, 80) || ('proxy error ' + r.status); throw new Error(lastReason); }
@@ -1536,7 +1536,7 @@
       oldPlayer = embedFallback;
       lastReason = '';
       for (let attempt = 1; attempt <= 3; attempt++) {
-        try { await fastPlay(it); return; } catch (e) {
+        try { await fastPlay(it, attempt); return; } catch (e) {
           if (current !== it) return;
           if (hls) { try { hls.destroy(); } catch (x) { /* ignore */ } hls = null; }
           if (ivs) { try { ivs.delete(); } catch (x) { /* ignore */ } ivs = null; }
