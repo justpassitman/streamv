@@ -158,6 +158,10 @@
   .ctl{flex:1;min-width:0;height:54px;border-radius:12px;background:rgba(31,31,35,.9);display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px;font-weight:600}
   .ctl svg{width:26px;height:26px}
   .ctl.q{flex:1.4;font-size:16px;font-weight:800}
+  .spinner{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;
+    border:4px solid rgba(255,255,255,.18);border-top-color:#bf94ff;animation:spin .8s linear infinite;pointer-events:none}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .ui.loading .ui-mid{visibility:hidden}
   #pl-box video{position:absolute;inset:0;width:100%;height:100%;background:#000;object-fit:contain}
   #fav-btn.on{color:#ffd23f}
   #fav-btn.on:focus{color:#0e0e10}
@@ -242,7 +246,7 @@
 
   <!-- PLAYER -->
   <section id="screen-player" class="screen" aria-label="Player" hidden>
-    <div class="video-wrap"><div id="pl-box"></div></div>
+    <div class="video-wrap"><div id="pl-box"></div><div id="spinner" class="spinner" hidden></div></div>
     <div class="ui" id="ui">
       <div class="ui-top">
         <div class="avatar" id="p-avatar"></div>
@@ -277,7 +281,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-05 proxy on';
+  const APP_VERSION = '2026-12-05 smooth';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1370,12 +1374,19 @@
   // Best quality for the 600×600 screen: let IVS adapt, but never above 720p (sharp on the screen, light on the connection).
   function capIvsQuality(p) {
     try {
-      // Fast action: smooth 60 fps matters more than resolution. Best = 720p60, else the highest stream up to 720p.
+      // The video area on the lens is about 600x340: 360p matches it, 480p is the most worth sending
+      // over the glasses' slow link. IVS adapts below that when the connection dips.
       const qs = (p.getQualities() || []).filter((q) => q.height).sort((a, b) => (b.height - a.height) || ((b.framerate || 0) - (a.framerate || 0)));
-      const top = qs.find((q) => q.height <= 720 && (q.framerate || 0) > 40) || qs.find((q) => q.height <= 720) || qs[qs.length - 1];
+      const top = qs.find((q) => q.height <= 480) || qs[qs.length - 1];
       p.setAutoQualityMode(true);
       if (top && p.setAutoMaxQuality) p.setAutoMaxQuality(top);
     } catch (e) { /* ignore */ }
+  }
+
+  // Small spinner while the stream loads or buffers; the play button only shows once you can actually pause.
+  function setLoading(on) {
+    $('spinner').hidden = !on;
+    $('ui').classList.toggle('loading', !!on);
   }
 
   function onPlayBlocked() {
@@ -1428,23 +1439,26 @@
       ivs.addEventListener(PS.BUFFERING, () => { twEvent = 'buffering'; });
       ivs.addEventListener(PE.ERROR, () => { if (!started) v.dispatchEvent(new Event('error')); });
       ivs.setAutoplay(true);
-      try { ivs.setLiveLowLatencyEnabled(true); } catch (e) { /* older player */ }
-      try { ivs.setRebufferToLive(true); } catch (e) { /* older player */ }
+      // Smooth playback over low delay: a normal buffer rides out the glasses' connection dips.
+      try { ivs.setLiveLowLatencyEnabled(false); } catch (e) { /* older player */ }
+      try { ivs.setRebufferToLive(false); } catch (e) { /* older player */ }
       ivs.load(url);
       twp = ivsAdapter(ivs, v);
       try { ivs.play(); } catch (e) { onPlayBlocked(); }
     } else {
       try { await loadHls(); } catch (e) { if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = url; } else throw e; }
       if (window.Hls && window.Hls.isSupported()) {
-        hls = new Hls({ lowLatencyMode: true, liveSyncDurationCount: 2, liveMaxLatencyDurationCount: 6, maxLiveSyncPlaybackRate: 1.15,
-                        maxBufferLength: 8, backBufferLength: 6, startFragPrefetch: true, enableWorker: true,
-                        abrEwmaDefaultEstimate: 2500000, abrBandWidthUpFactor: 0.8, fragLoadingTimeOut: 8000, manifestLoadingTimeOut: 8000 });
+        hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: 4, liveMaxLatencyDurationCount: 14,
+                        maxBufferLength: 30, maxMaxBufferLength: 60, backBufferLength: 10, startFragPrefetch: true, enableWorker: true,
+                        abrEwmaDefaultEstimate: 700000, abrBandWidthFactor: 0.75, abrBandWidthUpFactor: 0.55,
+                        abrEwmaFastLive: 4, abrEwmaSlowLive: 12, fragLoadingTimeOut: 20000, manifestLoadingTimeOut: 15000,
+                        fragLoadingMaxRetry: 6, levelLoadingMaxRetry: 6 });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           const L = hls.levels.map((l, i) => ({ i, h: l.height || 0, f: l.frameRate || 0 }));
-          const cap = L.filter((l) => l.h && l.h <= 720).sort((a, b) => (b.h - a.h) || (b.f - a.f))[0];
-          if (cap) hls.autoLevelCapping = cap.i;
-          const quick = L.filter((l) => l.h && l.h <= 480).sort((a, b) => b.h - a.h)[0];
-          if (quick) hls.nextLevel = quick.i; // first frames at 480p, then it climbs to 720p60
+          const cap = L.filter((l) => l.h && l.h <= 480).sort((a, b) => (b.h - a.h) || (b.f - a.f))[0];
+          if (cap) hls.autoLevelCapping = cap.i; // never above 480p
+          const quick = L.filter((l) => l.h && l.h <= 360).sort((a, b) => b.h - a.h)[0];
+          if (quick) hls.startLevel = quick.i; // start at 360p, which matches the lens
         });
         hls.on(Hls.Events.ERROR, (_, d) => {
           if (!d.fatal) return;
@@ -1460,17 +1474,12 @@
       const pr = v.play(); if (pr && pr.catch) pr.catch((e) => { if (e && e.name === 'NotAllowedError') onPlayBlocked(); });
     }
     if (it.vod) { const pos = getPos(it.vid); if (pos > 5) { v.addEventListener('loadedmetadata', () => { try { twp.seek(pos); } catch (e) { v.currentTime = pos; } }, { once: true }); toast('Resuming at ' + fmtTime(pos)); } }
+    v.addEventListener('playing', () => { setLoading(false); });
     v.addEventListener('playing', () => { if (boost.gain && boost.ctx && boost.ctx.state !== 'running' && !needsSoundTap) { needsSoundTap = true; toast('Select Vol+ for sound', 3500); focusEl($('vup-btn')); } twEvent = ''; setPlayerMsg(''); $('play-btn').innerHTML = ICON.pause; try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ } showUI(); });
-    v.addEventListener('pause', () => { twEvent = 'paused'; $('play-btn').innerHTML = ICON.play; try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ } showUI(); clearTimeout(uiTimer); });
+    v.addEventListener('pause', () => { if (!started) return; /* ignore pauses while the stream is still loading */ twEvent = 'paused'; setLoading(false); $('play-btn').innerHTML = ICON.play; try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ } showUI(); clearTimeout(uiTimer); });
     v.addEventListener('waiting', () => {
       twEvent = 'buffering';
-      if (it.vod) return;
-      const at = v.currentTime;
-      setTimeout(() => {
-        if (twp && v.isConnected && !v.paused && v.readyState < 3 && v.currentTime === at) {
-          try { if (hls && hls.liveSyncPosition) v.currentTime = hls.liveSyncPosition; else if (ivs) ivs.seekTo(ivs.getDuration()); } catch (e) { /* ignore */ }
-        }
-      }, 3000);
+      setLoading(true);
     });
     v.addEventListener('ended', () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1); showUI(); clearTimeout(uiTimer); });
     await Promise.race([ok, failed]);
@@ -1532,6 +1541,7 @@
     if (!CFG.advancedPlayer) {
       setControls(true, it);
       twEvent = 'starting';
+      setLoading(true);
       $('q-now').textContent = 'Starting…';
       oldPlayer = embedFallback;
       lastReason = '';
@@ -1547,6 +1557,7 @@
       if (current !== it) return;
       $('pl-box').textContent = '';
       setPlayerMsg('The stream didn’t start: ' + (lastReason || 'unknown error') + '. Select ▶ to try again, or “Old player”.');
+      setLoading(false);
       $('q-now').textContent = 'Stream not started';
       $('q-btn').hidden = false; $('q-btn').textContent = 'Old player'; $('q-btn').dataset.mode = 'old';
       $('play-btn').innerHTML = ICON.play; retryIt = it;
@@ -1671,6 +1682,7 @@
     if (ivs) { try { ivs.delete(); } catch (e) { /* ignore */ } ivs = null; }
     const vv = $('pl-box').querySelector('video'); if (vv) { try { vv.removeAttribute('src'); vv.load(); } catch (e) { /* ignore */ } }
     twp = null;
+    setLoading(false);
     $('pl-box').textContent = '';
   }
   function leavePlayer() {
