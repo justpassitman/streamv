@@ -14,6 +14,17 @@ const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (
 
 export default {
   async fetch(req) {
+    const res = await handle(req);
+    // ?debug=1: show playlists as plain text, to check them from a browser
+    if (new URL(req.url).searchParams.get('debug') === '1' && /mpegurl/.test(res.headers.get('Content-Type') || '')) {
+      return new Response(await res.text(), { headers: Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, cors()) });
+    }
+    return res;
+  }
+};
+
+async function handle(req) {
+  {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors() });
     try {
@@ -31,7 +42,7 @@ export default {
       return text(String((e && e.message) || e), url.searchParams.get('debug') === '1' ? 200 : 502);
     }
   }
-};
+}
 
 function cors() {
   return { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': '*', 'Access-Control-Expose-Headers': '*' };
@@ -54,7 +65,7 @@ async function twitchUrl(id, vod) {
   if (!r.ok) throw new Error('Twitch token request failed (' + r.status + ')');
   const j = await r.json();
   const t = j && j.data && (vod ? j.data.videoPlaybackAccessToken : j.data.streamPlaybackAccessToken);
-  if (!t || !t.value) throw new Error(vod ? 'VOD not available' : 'Channel offline');
+  if (!t || !t.value) throw new Error((vod ? 'VOD not available' : 'Channel offline') + (j && j.errors ? ': ' + JSON.stringify(j.errors).slice(0, 200) : ''));
   const q = new URLSearchParams({ sig: t.signature, token: t.value, allow_source: 'true', allow_audio_only: 'true', fast_bread: 'true',
     p: String(Math.floor(Math.random() * 999999)), player_backend: 'mediaplayer', playlist_include_framerate: 'true', supported_codecs: 'avc1' });
   return vod ? 'https://usher.ttvnw.net/vod/' + id + '.m3u8?' + q : 'https://usher.ttvnw.net/api/channel/hls/' + id + '.m3u8?' + q;
