@@ -10,7 +10,7 @@ window.STREAMLENS_CONFIG = {
 
   // Your stream proxy (Cloudflare Worker) address, e.g. "https://streamv-proxy.yourname.workers.dev".
   // Needed for direct video: Twitch and Kick block these requests from web pages without it (see README).
-  streamProxy: "",
+  streamProxy: "https://streamv.sy91es.workers.dev",
 
   // true: video segments also go through the proxy (try this if streams start but stay black).
   proxySegments: false,

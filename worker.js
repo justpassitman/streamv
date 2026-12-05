@@ -94,7 +94,7 @@ async function playlist(u, origin, seg) {
   const r = await fetch(u, { headers: { 'User-Agent': UA } });
   if (r.status === 404 || r.status === 403) {
     const why = (await r.text().catch(() => '')).slice(0, 160);
-    throw new Error(/usher\.ttvnw\.net/.test(u) ? (r.status === 404 ? 'Channel offline' : 'Twitch refused the stream') + ' (' + r.status + (why ? ': ' + why : '') + ')' : 'Playlist expired (' + r.status + ')');
+    throw new Error(/usher\.ttvnw\.net|playback\.live-video\.net/.test(u) && !/\/v1\/playlist\//.test(u) ? (r.status === 404 ? 'Channel offline' : 'The stream was refused') + ' (' + r.status + (why ? ': ' + why.split('\n')[0] : '') + ')' : 'Playlist expired (' + r.status + ')');
   }
   if (!r.ok) throw new Error('Playlist request failed (' + r.status + ')');
   const body = await r.text();
