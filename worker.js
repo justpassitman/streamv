@@ -30,11 +30,11 @@ async function handle(req) {
     try {
       let m;
       const seg = url.searchParams.get('seg') === '1';
-      if ((m = url.pathname.match(/^\/twitch\/live\/([a-z0-9_]{2,40})\.m3u8$/i))) return playlist(await twitchUrl(m[1].toLowerCase(), false), url.origin, seg);
-      if ((m = url.pathname.match(/^\/twitch\/vod\/(\d{3,20})\.m3u8$/))) return playlist(await twitchUrl(m[1], true), url.origin, seg);
-      if ((m = url.pathname.match(/^\/kick\/([a-z0-9_-]{2,40})\.m3u8$/i))) return playlist(await kickUrl(m[1].toLowerCase()), url.origin, seg);
-      if (url.pathname === '/p') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return playlist(u, url.origin, seg); }
-      if (url.pathname === '/s') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return segment(u, req); }
+      if ((m = url.pathname.match(/^\/twitch\/live\/([a-z0-9_]{2,40})\.m3u8$/i))) return await playlist(await twitchUrl(m[1].toLowerCase(), false), url.origin, seg);
+      if ((m = url.pathname.match(/^\/twitch\/vod\/(\d{3,20})\.m3u8$/))) return await playlist(await twitchUrl(m[1], true), url.origin, seg);
+      if ((m = url.pathname.match(/^\/kick\/([a-z0-9_-]{2,40})\.m3u8$/i))) return await playlist(await kickUrl(m[1].toLowerCase()), url.origin, seg);
+      if (url.pathname === '/p') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return await playlist(u, url.origin, seg); }
+      if (url.pathname === '/s') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return await segment(u, req); }
       if (url.pathname === '/') return text('StreamLens proxy is running');
       return text('Not found', 404);
     } catch (e) {
@@ -83,6 +83,7 @@ async function kickUrl(slug) {
 // video segments go straight to the CDN (or through /s when seg=1).
 async function playlist(u, origin, seg) {
   const r = await fetch(u, { headers: { 'User-Agent': UA } });
+  if (r.status === 404 || r.status === 403) throw new Error(/usher\.ttvnw\.net/.test(u) ? 'Channel offline' : 'Playlist expired (' + r.status + ')');
   if (!r.ok) throw new Error('Playlist request failed (' + r.status + ')');
   const body = await r.text();
   if (!body.startsWith('#EXTM3U')) throw new Error('Not a playlist');
