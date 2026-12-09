@@ -285,7 +285,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-06 smooth long';
+  const APP_VERSION = '2026-12-09 fast start';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1404,6 +1404,48 @@
     } catch (e) { /* ignore */ }
   }
 
+  // ===== Quality ramp: start low so the picture appears fast, then climb to 480p (the most the lens can show) =====
+  // Steps up one level after a few seconds of smooth playback, only if the measured speed has room for it
+  // and enough video is buffered. A buffering pause steps down one level and waits before trying again.
+  const TOP_H = 480;
+  const ramp = { on: false, levels: [], idx: 0, good: 0 };
+  function rampLevels() {
+    let L = [];
+    if (ivs) L = (ivs.getQualities() || []).filter((q) => q.height).map((q) => ({ h: q.height, f: q.framerate || 0, b: q.bitrate || 0, q }));
+    else if (hls) L = hls.levels.map((l, i) => ({ h: l.height || 0, f: l.frameRate || 0, b: l.bitrate || 0, i })).filter((l) => l.h);
+    L = L.filter((l) => l.h <= TOP_H).sort((a, b) => (a.h - b.h) || (a.f - b.f));
+    const byH = []; L.forEach((l) => { if (!byH.length || byH[byH.length - 1].h !== l.h) byH.push(l); }); // one per height, lowest fps
+    return byH;
+  }
+  function rampSet(i) {
+    const l = ramp.levels[i]; if (!l) return;
+    ramp.idx = i; ramp.at = Date.now();
+    try { if (ivs) ivs.setQuality(l.q, true); else if (hls) { if (hls.currentLevel === -1 || hls.loadLevel === -1) hls.currentLevel = l.i; else hls.nextLevel = l.i; } } catch (e) { /* ignore */ }
+  }
+  function rampStart() {
+    ramp.levels = rampLevels(); ramp.good = 0;
+    if (!ramp.levels.length) { ramp.on = false; return; }
+    ramp.on = true;
+    // first level: the lowest real picture (160p) for an instant start
+    rampSet(0);
+  }
+  function rampStall() { if (!ramp.on || Date.now() - (ramp.at || 0) < 4000) return; // a short wait right after a switch isn't a real stall
+    if (ramp.idx > 0) rampSet(ramp.idx - 1); ramp.good = -16; }
+  function rampTick(v) {
+    if (!ramp.on || !v || v.paused || stallSince) return;
+    ramp.good += 2;
+    if (ramp.idx >= ramp.levels.length - 1) return;
+    const need = ramp.idx === 0 ? 3 : 8;
+    if (ramp.good < need) return;
+    let bw = 0, buf = 0;
+    try { bw = ivs ? ivs.getBandwidthEstimate() : hls ? hls.bandwidthEstimate : 0; } catch (e) { /* ignore */ }
+    try { buf = ivs ? ivs.getBufferDuration() : (v.buffered.length ? v.buffered.end(v.buffered.length - 1) - v.currentTime : 0); } catch (e) { /* ignore */ }
+    const next = ramp.levels[ramp.idx + 1];
+    const roomy = !bw || !next.b ? buf >= 5 : bw >= next.b * 1.5;
+    if (roomy && buf >= 3) { rampSet(ramp.idx + 1); ramp.good = 0; }
+  }
+  setInterval(() => { if (view === 'player' && twp && !reloading) rampTick($('pl-box').querySelector('video')); }, 2000);
+
   // Small spinner while the stream loads or buffers; the play button only shows once you can actually pause.
   function setLoading(on) {
     $('spinner').hidden = !on;
@@ -1483,32 +1525,32 @@
       const PE = IVSPlayer.PlayerEventType, PS = IVSPlayer.PlayerState;
       ivs.attachHTMLVideoElement(v);
       setupBoost(v);
-      ivs.addEventListener(PS.READY, () => capIvsQuality(ivs));
-      ivs.addEventListener(PS.BUFFERING, () => { twEvent = 'buffering'; if (!stallSince) stallSince = Date.now(); });
+      ivs.addEventListener(PS.READY, () => { if (!audioMode) rampStart(); else capIvsQuality(ivs); });
+      ivs.addEventListener(PS.BUFFERING, () => { twEvent = 'buffering'; if (started) rampStall(); if (!stallSince) stallSince = Date.now(); });
       ivs.addEventListener(PS.PLAYING, () => { stallSince = 0; });
       ivs.addEventListener(PE.ERROR, () => { if (!started) v.dispatchEvent(new Event('error')); });
       ivs.setAutoplay(true);
       // Smooth playback over low delay: a normal buffer rides out the glasses' connection dips.
       try { ivs.setLiveLowLatencyEnabled(false); } catch (e) { /* older player */ }
       try { ivs.setRebufferToLive(false); } catch (e) { /* older player */ }
-      try { if (ivs.setInitialBufferDuration) ivs.setInitialBufferDuration(2); } catch (e) { /* older player */ }
+      try { if (ivs.setInitialBufferDuration) ivs.setInitialBufferDuration(1); } catch (e) { /* older player */ }
       ivs.load(url);
       twp = ivsAdapter(ivs, v);
       try { ivs.play(); } catch (e) { onPlayBlocked(); }
     } else {
       try { await loadHls(); } catch (e) { if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = url; } else throw e; }
       if (window.Hls && window.Hls.isSupported()) {
-        hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: 4, liveMaxLatencyDurationCount: 12, maxLiveSyncPlaybackRate: 1.06, maxBufferSize: 25 * 1000 * 1000,
+        hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 12, maxLiveSyncPlaybackRate: 1.06, maxBufferSize: 25 * 1000 * 1000,
                         maxBufferLength: 24, maxMaxBufferLength: 40, backBufferLength: 6, startFragPrefetch: true, enableWorker: true,
-                        abrEwmaDefaultEstimate: 700000, abrBandWidthFactor: 0.75, abrBandWidthUpFactor: 0.55,
+                        abrEwmaDefaultEstimate: 300000, abrBandWidthFactor: 0.75, abrBandWidthUpFactor: 0.55,
                         abrEwmaFastLive: 4, abrEwmaSlowLive: 12, fragLoadingTimeOut: 20000, manifestLoadingTimeOut: 15000,
                         fragLoadingMaxRetry: 6, levelLoadingMaxRetry: 6 });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          const L = hls.levels.map((l, i) => ({ i, h: l.height || 0, f: l.frameRate || 0 }));
-          const cap = L.filter((l) => l.h && l.h <= 480).sort((a, b) => (b.h - a.h) || (b.f - a.f))[0];
-          if (cap) hls.autoLevelCapping = cap.i; // never above 480p
-          const quick = L.filter((l) => l.h && l.h <= 360).sort((a, b) => b.h - a.h)[0];
-          if (quick) hls.startLevel = quick.i; // start at 360p, which matches the lens
+          const L = hls.levels.map((l, i) => ({ i, h: l.height || 0 })).filter((l) => l.h).sort((a, b) => a.h - b.h);
+          if (audioMode || !L.length) return;
+          hls.startLevel = L[0].i; // lowest picture first, for a fast start
+          const top = L.filter((l) => l.h <= TOP_H).pop(); if (top) hls.autoLevelCapping = top.i;
+          rampStart();
         });
         hls.on(Hls.Events.ERROR, (_, d) => {
           if (!d.fatal) return;
@@ -1529,7 +1571,7 @@
     v.addEventListener('playing', () => { if (boost.gain && boost.ctx && boost.ctx.state !== 'running' && !needsSoundTap) { needsSoundTap = true; toast('Select Vol+ for sound', 3500); focusEl($('vup-btn')); } twEvent = ''; setPlayerMsg(''); $('play-btn').innerHTML = ICON.pause; try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ } showUI(); });
     v.addEventListener('pause', () => { if (!started) return; /* ignore pauses while the stream is still loading */ twEvent = 'paused'; setLoading(false); $('play-btn').innerHTML = ICON.play; try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ } showUI(); clearTimeout(uiTimer); });
     v.addEventListener('waiting', () => {
-      twEvent = 'buffering'; if (started && !stallSince) stallSince = Date.now();
+      twEvent = 'buffering'; if (started && !ivs) rampStall(); if (started && !stallSince) stallSince = Date.now();
       setLoading(true);
     });
     v.addEventListener('ended', () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1); showUI(); clearTimeout(uiTimer); });
@@ -1788,7 +1830,7 @@
   });
 
   function destroyPlayer() {
-    playingIt = null; stallSince = 0;
+    playingIt = null; stallSince = 0; ramp.on = false;
     if (twp && current && current.vod) { try { savePos(current.vid, twp.getCurrentTime(), twp.getDuration()); } catch (e) { /* ignore */ } }
     try { if (twp) twp.pause(); } catch (e) { /* ignore */ }
     if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } hls = null; }
