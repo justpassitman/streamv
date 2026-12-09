@@ -158,6 +158,8 @@
   .ctl{flex:1;min-width:0;height:54px;border-radius:12px;background:rgba(31,31,35,.9);display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px;font-weight:600}
   .ctl svg{width:26px;height:26px}
   .ctl.q{flex:1.4;font-size:16px;font-weight:800}
+  #net-dot{position:absolute;top:14px;right:14px;width:14px;height:14px;border-radius:50%;background:#666;z-index:30;pointer-events:none;transition:background .6s}
+  #net-dot.g{background:#2bd96b;box-shadow:0 0 8px #2bd96b}#net-dot.o{background:#ffa31a;box-shadow:0 0 8px #ffa31a}#net-dot.r{background:#ff3b3b;box-shadow:0 0 8px #ff3b3b}
   .spinner{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;
     border:4px solid rgba(255,255,255,.18);border-top-color:#bf94ff;animation:spin .8s linear infinite;pointer-events:none}
   @keyframes spin{to{transform:rotate(360deg)}}
@@ -250,6 +252,7 @@
   <!-- PLAYER -->
   <section id="screen-player" class="screen" aria-label="Player" hidden>
     <div class="video-wrap"><div id="pl-box"></div><div id="spinner" class="spinner" hidden></div></div>
+    <div id="net-dot" hidden></div>
     <div class="ui" id="ui">
       <div class="ui-top">
         <div class="avatar" id="p-avatar"></div>
@@ -285,7 +288,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-09 extra smooth';
+  const APP_VERSION = '2026-12-09 network dot';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1475,6 +1478,48 @@
     if (hls && smooth.top >= 0 && smooth.capUntil && Date.now() > smooth.capUntil) { smooth.capUntil = 0; try { hls.autoLevelCapping = smooth.top; } catch (e) { /* ignore */ } }
   }, 5000);
 
+  // ===== Network dot (top right of the player) =====
+  // The glasses get their data over a narrow link (Wi-Fi, or Bluetooth through the phone), often only
+  // 0.5–3 Mb/s. The dot compares the speed actually measured on the stream with what each quality needs:
+  //   green  = fast enough for the best quality for the lens (480p) with room to spare
+  //   orange = only lower qualities fit, but they play smoothly
+  //   red    = even the lowest quality can't keep up: expect pauses
+  // The measured speed is remembered, so the next stream starts with a realistic guess.
+  const net = { bw: 0, stalls: [] };
+  function netLevels() {
+    let L = [];
+    try {
+      if (hls) L = hls.levels.map((l) => ({ h: l.height || 0, b: l.bitrate || 0 }));
+      else if (ivs) L = (ivs.getQualities() || []).map((q) => ({ h: q.height || 0, b: q.bitrate || 0 }));
+    } catch (e) { /* ignore */ }
+    const vid = L.filter((l) => l.h && l.b);
+    const use = (audioLabel || !vid.length ? L.filter((l) => l.b) : vid.filter((l) => l.h <= TOP_H)).sort((a, b) => a.b - b.b);
+    return use.length ? { low: use[0].b, top: use[use.length - 1].b } : null;
+  }
+  function netStall() { net.stalls.push(Date.now()); }
+  function netTick() {
+    const dot = $('net-dot');
+    if (view !== 'player' || !twp || !current) { dot.hidden = true; return; }
+    let bw = 0;
+    try { bw = hls ? hls.bandwidthEstimate : ivs ? ivs.getBandwidthEstimate() : 0; } catch (e) { /* ignore */ }
+    const lv = netLevels();
+    dot.hidden = false;
+    if (!bw || !isFinite(bw) || !lv) { dot.className = ''; return; }
+    net.bw = net.bw ? net.bw * 0.7 + bw * 0.3 : bw;
+    store.set('netBw', Math.round(net.bw));
+    const now = Date.now();
+    net.stalls = net.stalls.filter((t) => now - t < 60000);
+    const recent = net.stalls.filter((t) => now - t < 20000).length;
+    let c;
+    if (net.bw >= lv.top * 1.5 && !net.stalls.length) c = 'g';
+    else if (net.bw >= lv.low * 1.3 && net.stalls.length < 3) c = 'o';
+    else c = 'r';
+    if (c === 'g' && recent) c = 'o';
+    dot.className = c;
+    dot.dataset.kbps = Math.round(net.bw / 1000);
+  }
+  setInterval(netTick, 1000);
+
   // Small spinner while the stream loads or buffers; the play button only shows once you can actually pause.
   function setLoading(on) {
     $('spinner').hidden = !on;
@@ -1555,7 +1600,7 @@
       ivs.attachHTMLVideoElement(v);
       setupBoost(v);
       ivs.addEventListener(PS.READY, () => { if (!audioMode) rampStart(); else capIvsQuality(ivs); });
-      ivs.addEventListener(PS.BUFFERING, () => { twEvent = 'buffering'; if (started) rampStall(); if (!stallSince) stallSince = Date.now(); });
+      ivs.addEventListener(PS.BUFFERING, () => { twEvent = 'buffering'; if (started) { rampStall(); netStall(); } if (!stallSince) stallSince = Date.now(); });
       ivs.addEventListener(PS.PLAYING, () => { stallSince = 0; });
       ivs.addEventListener(PE.ERROR, () => { if (!started) v.dispatchEvent(new Event('error')); });
       ivs.setAutoplay(true);
@@ -1574,7 +1619,7 @@
         hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: 5, liveMaxLatencyDurationCount: 40, maxLiveSyncPlaybackRate: 1,
                         maxBufferLength: 40, maxMaxBufferLength: 60, maxBufferSize: 30 * 1000 * 1000, backBufferLength: 8, maxBufferHole: 1,
                         startFragPrefetch: true, enableWorker: true, testBandwidth: true,
-                        abrEwmaDefaultEstimate: 400000, abrBandWidthFactor: 0.7, abrBandWidthUpFactor: 0.5,
+                        abrEwmaDefaultEstimate: Math.min(3000000, Math.max(250000, (store.get('netBw', 500000) || 500000) * 0.8)), abrBandWidthFactor: 0.7, abrBandWidthUpFactor: 0.5,
                         abrEwmaFastLive: 5, abrEwmaSlowLive: 15, fragLoadingTimeOut: 20000, manifestLoadingTimeOut: 15000,
                         fragLoadingMaxRetry: 8, levelLoadingMaxRetry: 8, fragLoadingRetryDelay: 500 });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -1605,6 +1650,7 @@
     v.addEventListener('waiting', () => {
       twEvent = 'buffering'; if (started && !stallSince) stallSince = Date.now();
       setLoading(true);
+      if (started) netStall();
       if (started && hls) smoothStall(v);
     });
     v.addEventListener('ended', () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1); showUI(); clearTimeout(uiTimer); });
@@ -1852,7 +1898,7 @@
     const q = qualities().find((x) => x.group === g);
     let state = '';
     try { state = twp.isPaused() ? 'paused' : 'playing'; } catch (e) { state = 'loading'; }
-    $('q-now').textContent = state !== 'playing' ? 'Player: ' + (twEvent || state) : audioLabel ? audioLabel : (q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : 'Playing');
+    $('q-now').textContent = state !== 'playing' ? 'Player: ' + (twEvent || state) : audioLabel ? audioLabel : (q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : 'Playing') + (net.bw ? ' · ' + (net.bw / 1e6).toFixed(1) + ' Mb/s' : '');
   }
   $('q-btn').addEventListener('click', () => {
     if ($('q-btn').dataset.mode === 'old') { $('q-btn').dataset.mode = ''; setPlayerMsg(''); retryIt = null; if (oldPlayer) oldPlayer(); return; }
@@ -1864,6 +1910,7 @@
   });
 
   function destroyPlayer() {
+    net.stalls = []; net.bw = 0; $('net-dot').hidden = true;
     playingIt = null; stallSince = 0; ramp.on = false; smooth.holding = false; smooth.capUntil = 0; smooth.top = -1;
     if (twp && current && current.vod) { try { savePos(current.vid, twp.getCurrentTime(), twp.getDuration()); } catch (e) { /* ignore */ } }
     try { if (twp) twp.pause(); } catch (e) { /* ignore */ }
