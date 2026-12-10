@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-10 k';
+const VERSION = '2026-12-10 m';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -95,6 +95,18 @@ async function mediaDuration(u) {
 
 // ---------- sessions ----------
 const sessions = new Map(); // key -> session
+// How long the two steps without a progress meter take on this Mac, measured each time (seconds)
+const TIMES_F = path.join(HOME, 'timings.json');
+const TIMES = Object.assign({ src: 1.2, first: 2.5 }, (() => { try { return JSON.parse(fs.readFileSync(TIMES_F, 'utf8')); } catch (e) { return {}; } })());
+function measured(k, sec) { if (!(sec > 0)) return; TIMES[k] = TIMES[k] * 0.6 + sec * 0.4; fs.writeFile(TIMES_F, JSON.stringify(TIMES), () => {}); }
+// live encoder progress from ffmpeg's -progress file: seconds of video encoded so far, and speed (x real time)
+function progressOf(s) {
+  try {
+    const t = fs.readFileSync(path.join(s.dir, 'progress.txt'), 'utf8');
+    const us = t.match(/out_time_us=(\d+)/g), sp = t.match(/speed=\s*([\d.]+)x/g);
+    return { enc: us ? +us[us.length - 1].slice(12) / 1e6 : 0, speed: sp ? parseFloat(sp[sp.length - 1].slice(6)) : 0 };
+  } catch (e) { return { enc: 0, speed: 0 }; }
+}
 let caff = null;
 function keepAwake() {
   const on = sessions.size > 0;
@@ -137,8 +149,10 @@ async function liveSession(pf, id, tierName) {
   s = { key, kind: 'live', dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now() };
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
+  s.phase = 'source'; const t0 = Date.now();
   const src = await sourceVariant('live', pf, id, tier);
-  s.ff = ffmpeg([...HW, '-live_start_index', '-3', '-i', src, ...mapArgs(tier, 2, true), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'),
+  measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding'; s.spawnedAt = Date.now();
+  s.ff = ffmpeg([...HW, '-live_start_index', '-3', '-i', src, ...mapArgs(tier, 2, true), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
     ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist'])], s);
   log('live', key, ENCODER);
   return s;
@@ -155,18 +169,21 @@ async function vodSession(pf, id, tierName) {
   s = { key, kind: 'vod', tier, dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now(), from: -1, wanted: 0 };
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
+  s.phase = 'source'; const t0 = Date.now();
   s.src = await sourceVariant('vod', pf, id, tier);
   s.dur = await mediaDuration(s.src);
+  measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding';
   s.count = Math.ceil(s.dur / SEG);
   log('vod', key, Math.round(s.dur / 60) + ' min', ENCODER);
   return s;
 }
 function vodEncodeFrom(s, k) {
   if (s.ff) { try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ } }
-  s.from = k; s.exited = undefined;
+  s.from = k; s.exited = undefined; s.spawnedAt = Date.now(); s.firstDone = false;
+  try { fs.unlinkSync(path.join(s.dir, 'progress.txt')); } catch (e) { /* none */ }
   const t0 = k * SEG;
   // read the source a bit faster than real time so a reserve builds up, without racing hours ahead
-  s.ff = ffmpeg([...HW, '-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...mapArgs(s.tier),
+  s.ff = ffmpeg([...HW, '-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...mapArgs(s.tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
     ...(s.tier.audio ? [] : ['-force_key_frames', `expr:gte(t,n_forced*${SEG})`]), '-output_ts_offset', String(t0),
     ...audioArgs(s.tier),
     ...hlsOut(s, ['-start_number', String(k), '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments',
@@ -187,12 +204,35 @@ function produced(s) { // highest piece index fully written
   } catch (e) { return -1; }
 }
 
+// ---------- progress for StreamLens's countdown ----------
+// Seconds until the piece the glasses wait for exists on this Mac: from the encoder's real progress
+// (video seconds encoded and speed); the two steps with no meter use the times measured on this Mac.
+function pieceCount(s) { try { return (fs.readFileSync(path.join(s.dir, 'enc.m3u8'), 'utf8').match(/\.m4s/g) || []).length; } catch (e) { return 0; } }
+function etaFor(s, k) {
+  if (!s) return { phase: 'starting', eta: TIMES.src + TIMES.first };
+  const since = (t) => (Date.now() - (t || Date.now())) / 1000;
+  if (s.phase === 'source') return { phase: 'source', eta: Math.max(0.2, TIMES.src - since(s.started)) + TIMES.first };
+  const p = progressOf(s);
+  if (s.kind === 'live') {
+    if (pieceCount(s) >= 1) return { phase: 'ready', eta: 0, speed: p.speed };
+    if (p.speed > 0 && p.enc > 0) return { phase: 'encoding', eta: Math.max(0, (SEG - p.enc) / p.speed), speed: p.speed, encoded: p.enc };
+    return { phase: 'encoder starting', eta: Math.max(0.2, TIMES.first - since(s.spawnedAt)) };
+  }
+  if (k == null || isNaN(k)) k = s.wanted || 0;
+  if (fs.existsSync(path.join(s.dir, 's' + k + '.m4s')) && produced(s) >= k) return { phase: 'ready', eta: 0, speed: p.speed };
+  if (!s.ff || k < s.from || k > Math.max(produced(s), s.from) + 3) return { phase: 'encoder starting', eta: TIMES.first };
+  if (p.speed > 0) return { phase: 'encoding', eta: Math.max(0, ((k + 1 - s.from) * SEG - p.enc) / p.speed), speed: p.speed, encoded: p.enc };
+  return { phase: 'encoder starting', eta: Math.max(0.2, TIMES.first - since(s.spawnedAt)) };
+}
+
 // ---------- HTTP ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFile(f, ms) { const end = Date.now() + ms; while (Date.now() < end) { if (fs.existsSync(f)) return true; await sleep(150); } return false; }
 function send(res, code, body, type) {
-  res.writeHead(code, { 'Content-Type': type || 'text/plain', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', 'Access-Control-Expose-Headers': '*' });
-  res.end(body);
+  const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
+  // the size up front lets the glasses show real download progress
+  res.writeHead(code, { 'Content-Type': type || 'text/plain', 'Content-Length': buf.length, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', 'Access-Control-Expose-Headers': '*' });
+  res.end(buf);
 }
 function master(kind, pf, id) {
   const tiers = ['lo', 'hi', 'max']; // lowest first
@@ -206,6 +246,10 @@ async function handle(req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   if (u.searchParams.get('k') !== CODE) return send(res, 403, 'wrong relay code');
   if (u.pathname === '/update') { updateWhenIdle(); return send(res, 200, sessions.size ? 'update after the current stream' : 'updating'); }
+  if (u.pathname === '/progress') {
+    const key = String(u.searchParams.get('p') || '');
+    return send(res, 200, JSON.stringify(etaFor(sessions.get(key), parseInt(u.searchParams.get('seg'), 10))), 'application/json');
+  }
   if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, v: VERSION, enc: ENCODER, speed: liveSpeed(), sessions: [...sessions.keys()] }), 'application/json');
   const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(max|hi|lo|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
@@ -222,6 +266,7 @@ async function handle(req, res) {
       // if it isn't ready within 8 s, say so and the player asks again
       const end = Date.now() + 8000;
       while (Date.now() < end) { try { const t = fs.readFileSync(f, 'utf8'); if ((t.match(/\.m4s/g) || []).length >= 1) break; } catch (e) { /* not yet */ } if (!s.ff && s.exited !== undefined) break; await sleep(150); }
+      if (!s.firstDone && pieceCount(s) >= 1) { s.firstDone = true; measured('first', (Date.now() - s.spawnedAt) / 1000); }
       if (!fs.existsSync(f)) return send(res, 503, 'stream not ready' + (s.err ? ': ' + s.err : ''));
       const body = fs.readFileSync(f, 'utf8').replace(/^(init\.mp4|s\d+\.m4s)$/gm, `$1?k=${CODE}`).replace(/URI="init\.mp4"/, `URI="init.mp4?k=${CODE}"`);
       return send(res, 200, body, 'application/vnd.apple.mpegurl');
@@ -260,6 +305,7 @@ async function handle(req, res) {
     await sleep(150);
   }
   if (!fs.existsSync(f)) return send(res, 503, 'piece not ready' + (s.err ? ': ' + s.err : ''));
+  if (!s.firstDone && k === s.from) { s.firstDone = true; measured('first', (Date.now() - s.spawnedAt) / 1000); }
   vodTrim(s, k);
   // racing too far ahead of the viewer: pause the encoder until it is needed again
   if (s.ff && produced(s) > k + 60) { try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ } s.ff = null; }

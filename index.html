@@ -305,7 +305,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 countdown';
+  const APP_VERSION = '2026-12-10 exact countdown';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1718,7 +1718,7 @@
     const was = !$('spinner').hidden;
     $('spinner').hidden = !on;
     $('ui').classList.toggle('loading', !!on);
-    if (!on) { $('load-msg').hidden = true; load.stage = ''; load.shown = null; }
+    if (!on) { $('load-msg').hidden = true; load.stage = ''; load.shown = null; rp.eta = null; }
     else { if (!was) { load.opStart = performance.now(); load.shown = null; } loadTick(); }
   }
   // ===== What the player is doing, under the loading circle =====
@@ -1745,7 +1745,12 @@
     const dur = net.fragDur || 2;
     // seconds of work left, from what is measured right now
     let rem;
-    if (load.phase === 'setup' || !pr) {
+    const macEta = current && current.viaRelay && rp.eta != null && now - rp.at < 6000 && !(pr && pr.first) ? Math.max(0, rp.eta - (now - rp.at) / 1000) : null;
+    if (macEta != null) {
+      // the Mac's own encoder progress, then the measured trip to the glasses and the download at the measured speed
+      rem = macEta + ttfb * 0.5 + pieceBits / speed;
+      if (load.phase === 'setup' && !pr) rem += ttfb; // the request for the piece hasn't left yet
+    } else if (load.phase === 'setup' || !pr) {
       const avg = load.relayTry ? tm.setupRelay : tm.setupDirect;
       rem = (load.phase === 'setup' ? Math.max(0.3, avg - (now - load.setupStart) / 1000) : 0) + ttfb + pieceBits / speed;
     } else if (!pr.first) {
@@ -1754,7 +1759,7 @@
       dl.hist.push([now, pr.loaded]); while (dl.hist.length > 2 && now - dl.hist[0][0] > 1500) dl.hist.shift();
       const h0 = dl.hist[0];
       const bps = dl.hist.length > 1 && now - h0[0] > 300 ? (pr.loaded - h0[1]) / ((now - h0[0]) / 1000) : speed / 8;
-      rem = Math.max(0, (pr.total || pieceBits / 8) - pr.loaded) / Math.max(1000, bps);
+      rem = Math.max(0, (pr.total || Math.max(pieceBits / 8, pr.loaded * 1.25)) - pr.loaded) / Math.max(1000, bps);
     }
     if (smooth.holding && v) {
       const after = Math.max(0, Math.ceil((load.need - aheadOf(v)) / dur) - 1);   // whole pieces still needed after this one
@@ -1766,12 +1771,31 @@
     else { load.shown = Math.max(0, load.shown - dt); if (rem < load.shown) load.shown = rem; else if (rem > load.shown + (load.shown < 1 ? 0.3 : 0.8)) load.shown = rem; }
     const elapsed = (now - (load.opStart || now)) / 1000;
     const pct = Math.min(99, Math.floor(elapsed / (elapsed + load.shown + 0.001) * 100));
-    const label = smooth.holding ? 'Buffering' : (load.stage || 'Loading');
-    const text = label + ' ' + pct + '% · ' + (load.shown < 0.5 ? 'almost there' : Math.ceil(load.shown) + ' s left');
+    const macLabel = macEta != null ? ({ source: 'Mac getting the stream', 'encoder starting': 'Mac starting the encoder', encoding: 'Mac encoding', starting: 'Mac starting' })[rp.phase] : '';
+    const label = smooth.holding ? 'Buffering' : (macLabel || load.stage || 'Loading');
+    // nothing is moving (no bytes, the Mac not progressing) for much longer than expected: say so instead of a fake countdown
+    const waited = (now - (pr ? dl.t0 : load.setupStart || now)) / 1000;
+    const stuck = (!pr || !pr.first) && macEta == null && waited > Math.max(10, 3 * (ttfb + (load.phase === 'setup' ? tm.setupDirect : 0)));
+    const text = stuck ? label + ' · no answer yet from ' + (current && current.viaRelay ? 'your Mac' : 'the server') + ' (' + Math.round(waited) + ' s)'
+      : label + ' ' + pct + '% · ' + (load.shown < 0.5 ? 'almost there' : Math.ceil(load.shown) + ' s left');
     if (m.textContent !== text) m.textContent = text;
     m.hidden = false;
   }
   setInterval(loadTick, 250);
+  var rp = { eta: null, at: 0, busy: false, phase: "" };
+  setInterval(async () => {
+    if ($('spinner').hidden || !current || !current.viaRelay || !relay.ok || rp.busy || view !== 'player') return;
+    if (dl.prog && dl.prog.first) return; // bytes are arriving: measured directly
+    let lvl = -1; try { lvl = hls ? (hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel) : -1; } catch (e) { /* ignore */ }
+    const tier = audioOnly() ? 'au' : RELAY_TIERS[lvl >= 0 ? lvl : relayTierIndex()] || 'hi';
+    const key = (current.vod ? 'vod' : 'live') + '/' + current.pf + '/' + (current.vod ? current.vid : current.login) + '/' + tier;
+    rp.busy = true;
+    try {
+      const r = await fetchT(relay.url + '/progress?k=' + store.get('relayCode', '') + '&p=' + encodeURIComponent(key) + (current.vod && dl.sn != null ? '&seg=' + dl.sn : ''), {}, 2500);
+      const j = await r.json(); rp.eta = +j.eta; rp.phase = j.phase || ''; rp.at = performance.now();
+    } catch (e) { /* keep the last answer */ }
+    rp.busy = false;
+  }, 500);
 
   function onPlayBlocked() {
     // The glasses refused sound: play muted and ask for one press of Vol+.
@@ -1838,7 +1862,7 @@
         if (entry) pf.delete(url);
         else { this.ac = new AbortController(); const prog = { loaded: 0, total: 0, first: 0 }; entry = { prog, p: fetchPiece(url, prog, this.ac.signal) }; }
         if (load.phase === 'setup') { learn(current && current.viaRelay ? 'setupRelay' : 'setupDirect', (st.loading.start - load.setupStart) / 1000); load.phase = 'piece'; }
-        dl.prog = entry.prog; dl.t0 = st.loading.start; dl.hist = [];
+        dl.prog = entry.prog; dl.t0 = st.loading.start; dl.hist = []; dl.sn = frag.sn;
         const limit = (config.loadPolicy && config.loadPolicy.maxLoadTimeMs) || config.timeout || 20000;
         let done = false;
         const timer = setTimeout(() => { if (done) return; done = true; try { this.ac && this.ac.abort(); } catch (e) { /* ignore */ } callbacks.onTimeout(st, context, null); }, limit);
