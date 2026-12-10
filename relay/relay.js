@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-10 f';
+const VERSION = '2026-12-10 g';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -28,9 +28,14 @@ const NO_TUNNEL = process.argv.includes('--no-tunnel');
 // Both levels are 360p, sized for OUTSIDE on the phone (the glasses' link there: ~0.33 Mb/s, ~0.49 with two
 // downloads at once). HEVC + a lower frame rate + Opus audio keep the picture sharp at a quarter megabit.
 //   hi: 360p 18 fps, ~0.22 Mb/s total     lo: 360p 13 fps, ~0.14 Mb/s total (weak signal)
+// Made exactly for the lens: the video area on Meta Ray-Ban Display is 600x338 pixels, so the relay encodes
+// 600x338 (no resizing blur on the glasses) and spends the data on detail and fluidity instead of pixels the
+// screen can't show. Three levels, picked live by StreamLens from your connection:
+//   lo: 13 fps ~0.14 Mb/s (weak signal) · hi: 18 fps ~0.22 Mb/s (outside) · max: 24 fps ~0.35 Mb/s (home)
 const TIERS = {
-  hi: { h: 360, fps: 18, vb: 185, max: 225, ab: 32 },
-  lo: { h: 360, fps: 13, vb: 110, max: 135, ab: 24 },
+  max: { w: 600, h: 338, fps: 24, vb: 300, max: 360, ab: 48 },
+  hi: { w: 600, h: 338, fps: 18, vb: 185, max: 225, ab: 32 },
+  lo: { w: 600, h: 338, fps: 13, vb: 110, max: 135, ab: 24 },
   // audio-only mode: Opus 40 kb/s, about a tenth of Twitch's own audio-only stream (~0.35 Mb/s)
   au: { audio: true, ab: 40 },
 };
@@ -42,10 +47,11 @@ function pickEncoder() {
   return 'libx264';
 }
 function videoArgs(t) {
-  const common = ['-vf', `scale=-2:${t.h}:flags=lanczos,fps=${t.fps}`, '-pix_fmt', 'yuv420p'];
+  // exact lens size, light sharpening (small screens look soft otherwise)
+  const common = ['-vf', `scale=${t.w}:${t.h}:flags=lanczos,unsharp=5:5:0.5:3:3:0,fps=${t.fps}`, '-pix_fmt', 'yuv420p'];
   const gop = String(SEG * t.fps);
   if (ENCODER === 'libx265') {
-    return [...common, '-c:v', 'libx265', '-preset', 'fast', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k',
+    return [...common, '-c:v', 'libx265', '-preset', 'medium', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k',
       '-x265-params', `keyint=${gop}:min-keyint=${gop}:scenecut=0:rc-lookahead=15:aq-mode=3:log-level=error`];
   }
   if (ENCODER === 'hevc_videotoolbox') {
@@ -76,7 +82,8 @@ async function sourceVariant(kind, pf, id, tier) {
   if (!v.some((x) => x.h)) throw new Error('no video in source');
   v.sort((a, b) => a.h - b.h);
   if (tier.audio) return v.find((x) => x.h).u; // otherwise the smallest video, its sound is the same
-  return (v.find((x) => x.h >= tier.h * 1.3) || v[v.length - 1]).u;
+  // the 'max' level starts from 720p when offered (more detail survives the shrink), the others from 480p
+  return (v.find((x) => x.h >= tier.h * (tier.fps >= 24 ? 2 : 1.3)) || v[v.length - 1]).u;
 }
 async function mediaDuration(u) {
   const m = await text(u); let d = 0;
@@ -183,9 +190,9 @@ function send(res, code, body, type) {
   res.end(body);
 }
 function master(kind, pf, id) {
-  const tiers = ['lo', 'hi']; // lowest first
+  const tiers = ['lo', 'hi', 'max']; // lowest first
   return '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n' + tiers.map((n) => {
-    const t = TIERS[n], w = Math.round(t.h * 16 / 9 / 2) * 2;
+    const t = TIERS[n], w = t.w;
     return `#EXT-X-STREAM-INF:BANDWIDTH=${(t.max + t.ab) * 1000},AVERAGE-BANDWIDTH=${(t.vb + t.ab) * 1000},RESOLUTION=${w}x${t.h},FRAME-RATE=${t.fps},CODECS="${CODECS}"\n${n}/index.m3u8?k=${CODE}`;
   }).join('\n') + '\n';
 }
@@ -194,7 +201,7 @@ async function handle(req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   if (u.searchParams.get('k') !== CODE) return send(res, 403, 'wrong relay code');
   if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, v: VERSION, enc: ENCODER, sessions: [...sessions.keys()] }), 'application/json');
-  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(hi|lo|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
+  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(max|hi|lo|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
   if (file === 'master.m3u8') return send(res, 200, master(kind, pf, id), 'application/vnd.apple.mpegurl');
