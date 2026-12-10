@@ -303,7 +303,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 relay fast';
+  const APP_VERSION = '2026-12-10 relay steady';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1571,7 +1571,10 @@
     if (smooth.holding) return;
     // quality ceiling one step down for 60 s
     try {
-      if (smooth.pos > 0) pickLevel(smooth.pos - 1);
+      // through the Mac relay, a pause while pieces load fast means the Mac was late (busy), not that the
+      // connection is too slow: keep the quality, just wait for the reserve
+      const macLate = current && current.viaRelay && net.ratio > 0 && net.ratio < 0.7;
+      if (smooth.pos > 0 && !macLate) pickLevel(smooth.pos - 1);
       smooth.capUntil = Date.now() + 60000; // no stepping up for a minute after a pause
     } catch (e) { /* ignore */ }
     holdFor(v, slowLink() ? TUNE.slowRefillSec : TUNE.refillSec);
@@ -1939,7 +1942,7 @@
       if (window.Hls && window.Hls.isSupported()) {
         // Smooth first: play ~10 s behind live so there is always video in reserve, never speed up to catch up,
         // and only move to a higher quality when the connection is twice as fast as it needs.
-        hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: it.viaRelay ? 3 : slowLink() ? TUNE.slowLiveSyncPieces : TUNE.liveSyncPieces, liveMaxLatencyDurationCount: 40, maxLiveSyncPlaybackRate: 1,
+        hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: it.viaRelay ? 5 : slowLink() ? TUNE.slowLiveSyncPieces : TUNE.liveSyncPieces, liveMaxLatencyDurationCount: 40, maxLiveSyncPlaybackRate: 1,
                         maxBufferLength: 40, maxMaxBufferLength: 60, maxBufferSize: 30 * 1000 * 1000, backBufferLength: 8, maxBufferHole: 1,
                         startFragPrefetch: true, enableWorker: true, testBandwidth: true,
                         abrEwmaDefaultEstimate: Math.min(3000000, Math.max(250000, (store.get('netBw', 500000) || 500000) * 0.8)), abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,

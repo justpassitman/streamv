@@ -34,6 +34,10 @@ if [ -z "$RUNNING" ]; then
 else
   if [ "$STATE" = "encoding" ]; then
     echo "StreamLens relay: streaming to your glasses | color=#2bd96b"
+    SPD="$(echo "$STATUS" | sed -n 's/^speed=//p')"
+    if [ -n "$SPD" ]; then
+      if awk "BEGIN{exit !($SPD < 0.97)}"; then echo "Encoding speed ${SPD}x: the Mac is too busy to keep up (expect cuts) | color=#ff4b4b"; else echo "Encoding speed ${SPD}x (keeps up) | color=#2bd96b"; fi
+    fi
     echo "$STATUS" | sed -n 's/^session=//p' | while read -r s; do
       set -- $(echo "$s" | tr '/' ' ')
       PF="Twitch"; [ "$2" = "kk" ] && PF="Kick"

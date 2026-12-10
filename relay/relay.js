@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-10 i';
+const VERSION = '2026-12-10 j';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -46,12 +46,13 @@ function pickEncoder() {
   try { const e = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }); if (/libx265/.test(e)) return 'libx265'; if (/hevc_videotoolbox/.test(e)) return 'hevc_videotoolbox'; } catch (e) { /* ignore */ }
   return 'libx264';
 }
-function videoArgs(t, gopSec) {
+function videoArgs(t, gopSec, live) {
   // exact lens size, light sharpening (small screens look soft otherwise)
   const common = ['-vf', `scale=${t.w}:${t.h}:flags=lanczos,unsharp=5:5:0.5:3:3:0,fps=${t.fps}`, '-pix_fmt', 'yuv420p'];
   const gop = String((gopSec || SEG) * t.fps);
   if (ENCODER === 'libx265') {
-    return [...common, '-c:v', 'libx265', '-preset', 'medium', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k',
+    // live must keep up with real time even while the Mac does other things: lighter preset than for videos
+    return [...common, '-c:v', 'libx265', '-preset', live ? 'faster' : 'medium', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k',
       '-x265-params', `keyint=${gop}:min-keyint=${gop}:scenecut=0:rc-lookahead=15:aq-mode=3:log-level=error`];
   }
   if (ENCODER === 'hevc_videotoolbox') {
@@ -82,8 +83,9 @@ async function sourceVariant(kind, pf, id, tier) {
   if (!v.some((x) => x.h)) throw new Error('no video in source');
   v.sort((a, b) => a.h - b.h);
   if (tier.audio) return v.find((x) => x.h).u; // otherwise the smallest video, its sound is the same
-  // the 'max' level starts from 720p when offered (more detail survives the shrink), the others from 480p
-  return (v.find((x) => x.h >= tier.h * (tier.fps >= 24 ? 2 : 1.3)) || v[v.length - 1]).u;
+  // light sources keep the Mac's download and work small (it may be streaming Twitch in a browser too):
+  // 360p for the 13/18 fps levels, 480p for the 24 fps level
+  return (v.find((x) => x.h >= tier.h * (tier.fps >= 24 ? 1.3 : 1)) || v[v.length - 1]).u;
 }
 async function mediaDuration(u) {
   const m = await text(u); let d = 0;
@@ -116,7 +118,9 @@ function ffmpeg(args, s) {
 }
 const audioMap = ['-map', '0:v:0', '-map', '0:a:0?'];
 // what to encode for a tier: video + sound, or sound only
-const mapArgs = (t, gopSec) => (t.audio ? ['-map', '0:a:0', '-vn'] : [...audioMap, ...videoArgs(t, gopSec)]);
+const mapArgs = (t, gopSec, live) => (t.audio ? ['-map', '0:a:0', '-vn'] : [...audioMap, ...videoArgs(t, gopSec, live)]);
+// decode the source with the Mac's video hardware (leaves the processor free for the encoder and your browser)
+const HW = process.platform === 'darwin' ? ['-hwaccel', 'videotoolbox'] : [];
 function hlsOut(s, extra) {
   return ['-f', 'hls', '-hls_time', String(SEG), '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4',
     '-hls_segment_filename', path.join(s.dir, 's%d.m4s'), ...extra, path.join(s.dir, 'enc.m3u8')];
@@ -134,7 +138,7 @@ async function liveSession(pf, id, tierName) {
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
   const src = await sourceVariant('live', pf, id, tier);
-  s.ff = ffmpeg(['-live_start_index', '-3', '-i', src, ...mapArgs(tier, 2), ...audioArgs(tier),
+  s.ff = ffmpeg([...HW, '-live_start_index', '-3', '-i', src, ...mapArgs(tier, 2, true), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'),
     ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist'])], s);
   log('live', key, ENCODER);
   return s;
@@ -162,7 +166,7 @@ function vodEncodeFrom(s, k) {
   s.from = k; s.exited = undefined;
   const t0 = k * SEG;
   // read the source a bit faster than real time so a reserve builds up, without racing hours ahead
-  s.ff = ffmpeg(['-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...mapArgs(s.tier),
+  s.ff = ffmpeg([...HW, '-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...mapArgs(s.tier),
     ...(s.tier.audio ? [] : ['-force_key_frames', `expr:gte(t,n_forced*${SEG})`]), '-output_ts_offset', String(t0),
     ...audioArgs(s.tier),
     ...hlsOut(s, ['-start_number', String(k), '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments',
@@ -202,7 +206,7 @@ async function handle(req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   if (u.searchParams.get('k') !== CODE) return send(res, 403, 'wrong relay code');
   if (u.pathname === '/update') { updateWhenIdle(); return send(res, 200, sessions.size ? 'update after the current stream' : 'updating'); }
-  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, v: VERSION, enc: ENCODER, sessions: [...sessions.keys()] }), 'application/json');
+  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, v: VERSION, enc: ENCODER, speed: liveSpeed(), sessions: [...sessions.keys()] }), 'application/json');
   const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(max|hi|lo|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
@@ -277,9 +281,15 @@ function tunnel() {
 }
 if (!NO_TUNNEL) { tunnel(); setInterval(register, 10 * 60 * 1000); }
 // status file for the menu bar icon (SwiftBar plugin)
+function liveSpeed() {
+  for (const s of sessions.values()) if (s.kind === 'live') {
+    try { const m = fs.readFileSync(path.join(s.dir, 'progress.txt'), 'utf8').match(/speed=\s*([\d.]+)x/g); if (m) return parseFloat(m[m.length - 1].slice(6)); } catch (e) { /* not yet */ }
+  }
+  return 0;
+}
 function writeStatus() {
   const lines = [`version=${VERSION}`, `autoupdate=${CONF.autoUpdate !== false ? 'on' : 'off'}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${sessions.size ? 'encoding' : 'idle'}`,
-    ...[...sessions.keys()].map((k) => `session=${k}`)];
+    `speed=${liveSpeed() || ''}`, ...[...sessions.keys()].map((k) => `session=${k}`)];
   fs.writeFile(path.join(HOME, 'status.txt'), lines.join('\n') + '\n', () => {});
 }
 setInterval(writeStatus, 3000); writeStatus();
