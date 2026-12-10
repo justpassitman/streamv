@@ -172,6 +172,7 @@
   .ctl.q{flex:1.4;font-size:16px;font-weight:800}
   #net-dot{position:absolute;top:14px;right:14px;width:14px;height:14px;border-radius:50%;background:#666;z-index:30;pointer-events:none;transition:background .6s}
   #net-dot.g{background:#2bd96b;box-shadow:0 0 8px #2bd96b}#net-dot.o{background:#ffa31a;box-shadow:0 0 8px #ffa31a}#net-dot.r{background:#ff3b3b;box-shadow:0 0 8px #ff3b3b}
+  #load-msg{position:absolute;left:50%;top:50%;transform:translate(-50%,34px);background:rgba(0,0,0,.72);color:#fff;font-size:19px;font-weight:600;padding:6px 14px;border-radius:10px;white-space:nowrap;z-index:6;pointer-events:none;font-variant-numeric:tabular-nums}
   .spinner{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;
     border:4px solid rgba(255,255,255,.18);border-top-color:#bf94ff;animation:spin .8s linear infinite;pointer-events:none}
   @keyframes spin{to{transform:rotate(360deg)}}
@@ -263,7 +264,7 @@
 
   <!-- PLAYER -->
   <section id="screen-player" class="screen" aria-label="Player" hidden>
-    <div class="video-wrap"><div id="pl-box"></div><div id="spinner" class="spinner" hidden></div></div>
+    <div class="video-wrap"><div id="pl-box"></div><div id="spinner" class="spinner" hidden></div><div id="load-msg" hidden></div></div>
     <div id="net-dot" hidden></div>
     <div class="ui" id="ui">
       <div class="ui-top">
@@ -302,7 +303,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 volume fix';
+  const APP_VERSION = '2026-12-10 load info';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1579,7 +1580,7 @@
     if (smooth.holding) return;
     try { v.playbackRate = 0; } catch (e) { return; }
     if (v.playbackRate !== 0) return; // this browser can't: let the video resume by itself
-    smooth.holding = true; setLoading(true);
+    smooth.holding = true; load.need = sec; setLoading(true);
     const t0 = Date.now();
     const done = () => { clearInterval(wait); smooth.holding = false; try { v.playbackRate = 1; } catch (e) { /* ignore */ } if (!v.paused && v.readyState >= 3) setLoading(false); };
     const wait = setInterval(() => {
@@ -1707,7 +1708,38 @@
   function setLoading(on) {
     $('spinner').hidden = !on;
     $('ui').classList.toggle('loading', !!on);
+    if (!on) { $('load-msg').hidden = true; load.stage = ''; }
+    else loadTick();
   }
+  // ===== What the player is doing, under the loading circle =====
+  // Starting: each step ("Checking your Mac relay…", "Getting the stream…"), then how much of the first
+  // video is loaded. Buffering: % of the reserve it waits for, and the time left at the measured speed.
+  const load = { stage: '', need: 2 };
+  function loadStage(t) { load.stage = t; loadTick(); }
+  function curRate() {
+    try { const i = hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel; const l = hls.levels[i >= 0 ? i : 0]; return l.averageBitrate || l.bitrate || 0; } catch (e) { return 0; }
+  }
+  function loadTick() {
+    const m = $('load-msg');
+    if ($('spinner').hidden || view !== 'player') { m.hidden = true; return; }
+    const v = $('pl-box').querySelector('video');
+    let text = load.stage;
+    if (v && hls && (v.readyState > 0 || smooth.holding || net.samples)) {
+      const need = smooth.holding ? load.need : 2;
+      const ahead = Math.min(need, aheadOf(v));
+      const pct = Math.max(0, Math.min(99, Math.round(ahead / need * 100)));
+      const rate = curRate(), cap = net.cap || net.bw;
+      let eta = '';
+      if (rate && cap) {
+        const left = (need - ahead) * rate / cap + (net.ttfb || 500) / 1000; // seconds of video still to load ÷ loading speed
+        eta = left < 1 ? ' · almost there' : left > 90 ? ' · about ' + Math.round(left / 60) + ' min left' : ' · about ' + Math.ceil(left) + ' s left';
+      }
+      text = (smooth.holding ? 'Buffering ' : (load.stage || 'Loading video') + ' ') + pct + '%' + eta;
+    }
+    m.textContent = text || 'Loading…';
+    m.hidden = false;
+  }
+  setInterval(loadTick, 400);
 
   function onPlayBlocked() {
     // The glasses refused sound: play muted and ask for one press of Vol+.
@@ -1816,7 +1848,9 @@
   async function fastPlay(it, attempt) {
     let url;
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
+    loadStage(attempt > 1 ? 'Retrying (' + attempt + '/3)…' : store.get('relayCode', '') ? 'Checking your Mac relay…' : 'Getting the stream…');
     const rel = attempt === 1 ? await findRelay() : null;
+    loadStage(rel ? 'Mac relay is preparing the stream…' : 'Getting the stream from ' + (it.pf === 'kk' ? 'Kick' : 'Twitch') + '…');
     it.viaRelay = !!rel;
     if (rel) {
       const code = store.get('relayCode', '');
@@ -1844,6 +1878,7 @@
       try { const a = await audioVariant(url); url = a.url; pureAudio = a.pure; } catch (e) { /* play the normal stream with the picture hidden */ }
     }
     if (current !== it) return true;
+    loadStage(it.viaRelay ? 'Mac relay encoding' : 'Loading video');
     const v = document.createElement('video');
     v.setAttribute('playsinline', ''); v.autoplay = true; v.preload = 'auto'; v.tabIndex = -1;
     const box = $('pl-box'); box.textContent = ''; box.appendChild(v);
@@ -2279,7 +2314,7 @@
     clearTimeout(sk.timer);
     if (sk.target == null) return;
     const t = sk.target; sk.target = null;
-    seekAt = Date.now(); stallSince = 0;
+    seekAt = Date.now(); stallSince = 0; load.stage = 'Loading the new spot';
     // stop a running reserve-hold first, then jump
     const v = $('pl-box').querySelector('video'); if (v && smooth.holding) { try { v.playbackRate = 1; } catch (e) { /* ignore */ } }
     try { twp.seek(t); } catch (e) { /* ignore */ }
