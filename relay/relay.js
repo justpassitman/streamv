@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-10 g';
+const VERSION = '2026-12-10 h';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -102,6 +102,7 @@ function keepAwake() {
 function stopSession(s) {
   if (s.ff) { try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ } s.ff = null; }
   sessions.delete(s.key);
+  if (!sessions.size && pendingUpdate) { pendingUpdate = false; setTimeout(checkUpdate, 2000); }
   fs.rm(s.dir, { recursive: true, force: true }, () => {});
   log('stop', s.key); keepAwake();
 }
@@ -200,6 +201,7 @@ async function handle(req, res) {
   const u = new URL(req.url, 'http://x');
   if (req.method === 'OPTIONS') return send(res, 204, '');
   if (u.searchParams.get('k') !== CODE) return send(res, 403, 'wrong relay code');
+  if (u.pathname === '/update') { updateWhenIdle(); return send(res, 200, sessions.size ? 'update after the current stream' : 'updating'); }
   if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, v: VERSION, enc: ENCODER, sessions: [...sessions.keys()] }), 'application/json');
   const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(max|hi|lo|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
@@ -303,7 +305,12 @@ async function checkUpdate(manual) {
     setTimeout(() => process.exit(0), 1500);
   } catch (e) { /* offline */ }
 }
-if (!NO_TUNNEL) { setTimeout(checkUpdate, 60000); setInterval(checkUpdate, 60 * 60 * 1000); }
+// Updates are pushed: when a new relay is published, the SpeedLens server calls this relay's /update
+// (through its tunnel). If you're watching, the update waits until the stream ends. A slow check every
+// 6 hours only catches pushes missed while the Mac was asleep.
+let pendingUpdate = false;
+function updateWhenIdle() { if (sessions.size) pendingUpdate = true; else checkUpdate(); }
+if (!NO_TUNNEL) { setTimeout(checkUpdate, 60000); setInterval(checkUpdate, 6 * 60 * 60 * 1000); }
 // the menu bar's "Update now" touches this file
 setInterval(() => { const f = path.join(HOME, 'update-now'); if (fs.existsSync(f)) { fs.unlinkSync(f); checkUpdate(true); } }, 3000);
 process.on('SIGTERM', () => { for (const s of sessions.values()) stopSession(s); process.exit(0); });
