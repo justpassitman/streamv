@@ -294,7 +294,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 videos';
+  const APP_VERSION = '2026-12-10 videos 2';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -639,11 +639,21 @@
     if (!proxy) throw new Error('Kick videos need the stream proxy');
     let all = kickVodCache[slug];
     if (!all || Date.now() - all.t > 120000) {
-      const r = await fetchT(proxy + '/kick/videos/' + encodeURIComponent(slug), {}, 15000);
-      if (!r.ok) throw new Error((await r.text().catch(() => '')).slice(0, 80) || 'Kick videos unavailable');
-      const list = await r.json();
+      let list = null, why = '';
+      try {
+        const r = await fetchT(proxy + '/kick/videos/' + encodeURIComponent(slug), {}, 15000);
+        if (r.ok) list = await r.json(); else why = (await r.text().catch(() => '')).slice(0, 80);
+      } catch (e) { why = 'proxy unreachable'; }
+      if (!list) {
+        try {
+          const r = await fetchT('https://kick.com/api/v2/channels/' + encodeURIComponent(slug) + '/videos', { credentials: 'omit' }, 12000);
+          if (r.ok) list = (await r.json()).map((v) => ({ uuid: (v.video || {}).uuid, title: v.session_title, seconds: Math.round((+v.duration || 0) / 1000),
+            created: v.start_time || v.created_at, thumb: (v.thumbnail && v.thumbnail.src) || '', views: (v.video || {}).views || v.views || 0, live: !!v.is_live, src: v.source || '' })).filter((v) => v.uuid);
+        } catch (e) { /* blocked */ }
+      }
+      if (!list) throw new Error(why || 'Kick refused the request, try again in a minute');
       all = kickVodCache[slug] = { t: Date.now(), items: list.map((v) => ({ pf: 'kk', vod: true, vid: v.uuid, login: slug, name: name || slug,
-        title: v.title || 'Past broadcast', seconds: v.seconds, views: v.views, created: v.created, thumb: v.thumb, nowLive: v.live, src: v.src })) };
+        title: v.title || 'Past broadcast', seconds: v.seconds, views: v.views, created: v.created, thumb: String(v.thumb || '').replace(/height=\d+/, 'height=180'), nowLive: v.live, src: v.src })) };
     }
     const start = cursor || 0, items = all.items.slice(start, start + 20);
     return { items, cursor: start + 20 < all.items.length ? start + 20 : null };
@@ -1701,8 +1711,17 @@
     return { url: pick || lowest || master, pure: !!pick };
   }
 
+  async function kickVodSource(it) {
+    if (it.src) return it.src;
+    try {
+      const r = await fetchT('https://kick.com/api/v1/video/' + encodeURIComponent(it.vid), { credentials: 'omit' }, 10000);
+      if (r.ok) { const j = await r.json(); it.src = j.source || (j.livestream && j.livestream.source) || ''; }
+    } catch (e) { /* Kick refused */ }
+    return it.src || '';
+  }
   async function fastPlay(it, attempt) {
     let url;
+    if (it.pf === 'kk' && it.vod) await kickVodSource(it);
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
     if (proxy) {
       // Through your own proxy (like your friend's server): it fetches the stream address for the app.
