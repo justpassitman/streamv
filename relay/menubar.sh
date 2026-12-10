@@ -1,0 +1,54 @@
+#!/bin/bash
+# <xbar.title>StreamLens relay</xbar.title>
+# <swiftbar.hideAbout>true</swiftbar.hideAbout>
+# <swiftbar.hideRunInTerminal>true</swiftbar.hideRunInTerminal>
+# <swiftbar.hideLastUpdated>true</swiftbar.hideLastUpdated>
+# <swiftbar.hideDisablePlugin>true</swiftbar.hideDisablePlugin>
+# <swiftbar.hideSwiftBar>true</swiftbar.hideSwiftBar>
+# StreamLens relay status in the menu bar (refreshes every 5 s). Installed by the relay installer.
+D="$HOME/.streamlens-relay"
+PLIST="$HOME/Library/LaunchAgents/com.streamlens.relay.plist"
+UID_="$(id -u)"
+CODE="$(sed -E 's/.*"code": *"([A-Z0-9]+)".*/\1/' "$D/config.json" 2>/dev/null)"
+RUNNING=""
+launchctl print "gui/$UID_/com.streamlens.relay" 2>/dev/null | grep -q "state = running" && RUNNING=1
+STATUS="$(cat "$D/status.txt" 2>/dev/null)"
+STATE="$(echo "$STATUS" | sed -n 's/^state=//p')"
+TUNNEL="$(echo "$STATUS" | sed -n 's/^tunnel=//p')"
+ENC="$(echo "$STATUS" | sed -n 's/^encoder=//p')"
+VER="$(echo "$STATUS" | sed -n 's/^version=//p')"
+
+if [ -z "$RUNNING" ]; then
+  echo "| sfimage=antenna.radiowaves.left.and.right.slash sfcolor=#888888"
+elif [ "$STATE" = "encoding" ]; then
+  echo "| sfimage=antenna.radiowaves.left.and.right sfcolor=#2bd96b"
+elif [ -z "$TUNNEL" ]; then
+  echo "| sfimage=antenna.radiowaves.left.and.right sfcolor=#ffa31a"
+else
+  echo "| sfimage=antenna.radiowaves.left.and.right"
+fi
+echo "---"
+if [ -z "$RUNNING" ]; then
+  echo "StreamLens relay: stopped | color=#888888"
+  echo "Start relay | bash=launchctl param1=bootstrap param2=gui/$UID_ param3=$PLIST terminal=false refresh=true"
+else
+  if [ "$STATE" = "encoding" ]; then
+    echo "StreamLens relay: streaming to your glasses | color=#2bd96b"
+    echo "$STATUS" | sed -n 's/^session=//p' | while read -r s; do
+      set -- $(echo "$s" | tr '/' ' ')
+      PF="Twitch"; [ "$2" = "kk" ] && PF="Kick"
+      KIND="live"; [ "$1" = "vod" ] && KIND="video"
+      echo "--$PF $KIND · $3 · ${4}p"
+    done
+  else
+    echo "StreamLens relay: running, idle"
+  fi
+  if [ -n "$TUNNEL" ]; then echo "Tunnel: online"; else echo "Tunnel: connecting… | color=#ffa31a"; fi
+  echo "Restart relay | bash=launchctl param1=kickstart param2=-k param3=gui/$UID_/com.streamlens.relay terminal=false refresh=true"
+  echo "Stop relay | bash=launchctl param1=bootout param2=gui/$UID_ param3=$PLIST terminal=false refresh=true"
+fi
+echo "---"
+echo "Relay code: $CODE | font=Menlo"
+echo "Copy StreamLens setup link | bash=/bin/bash param1=-c param2='printf https://streamlens.pages.dev/?relay=$CODE | pbcopy' terminal=false"
+echo "Open log | bash=/usr/bin/open param1=-a param2=Console param3=$D/relay.log terminal=false"
+[ -n "$VER" ] && echo "Version $VER · ${ENC:-?} | size=11 color=#888888"

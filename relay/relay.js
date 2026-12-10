@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-10 a';
+const VERSION = '2026-12-10 b';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -257,4 +257,12 @@ function tunnel() {
   p.on('exit', () => { log('tunnel stopped, restarting in 5 s'); tunnelUrl = ''; setTimeout(tunnel, 5000); });
 }
 if (!NO_TUNNEL) { tunnel(); setInterval(register, 10 * 60 * 1000); }
+// status file for the menu bar icon (SwiftBar plugin)
+function writeStatus() {
+  const lines = [`version=${VERSION}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${sessions.size ? 'encoding' : 'idle'}`,
+    ...[...sessions.keys()].map((k) => `session=${k}`)];
+  fs.writeFile(path.join(HOME, 'status.txt'), lines.join('\n') + '\n', () => {});
+}
+setInterval(writeStatus, 3000); writeStatus();
+process.on('exit', () => { try { fs.writeFileSync(path.join(HOME, 'status.txt'), 'state=stopped\n'); } catch (e) { /* ignore */ } });
 process.on('SIGTERM', () => { for (const s of sessions.values()) stopSession(s); process.exit(0); });
