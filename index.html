@@ -305,7 +305,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 exact countdown';
+  const APP_VERSION = '2026-12-11 relay glasses only';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1791,7 +1791,7 @@
     const key = (current.vod ? 'vod' : 'live') + '/' + current.pf + '/' + (current.vod ? current.vid : current.login) + '/' + tier;
     rp.busy = true;
     try {
-      const r = await fetchT(relay.url + '/progress?k=' + store.get('relayCode', '') + '&p=' + encodeURIComponent(key) + (current.vod && dl.sn != null ? '&seg=' + dl.sn : ''), {}, 2500);
+      const r = await fetchT(relay.url + '/progress?k=' + relayCode() + '&p=' + encodeURIComponent(key) + (current.vod && dl.sn != null ? '&seg=' + dl.sn : ''), {}, 2500);
       const j = await r.json(); rp.eta = +j.eta; rp.phase = j.phase || ''; rp.at = performance.now();
     } catch (e) { /* keep the last answer */ }
     rp.busy = false;
@@ -1904,9 +1904,13 @@
     const rc = new URLSearchParams(location.search).get('relay');
     if (rc && /^[A-Z2-9]{6,12}$/.test(rc.toUpperCase())) { store.set('relayCode', rc.toUpperCase()); history.replaceState(null, '', location.pathname); }
   } catch (e) { /* ignore */ }
+  // The relay is for the glasses only. StreamLens opened in a computer's browser never asks the Mac to encode
+  // (no prewarm, no playback through it): it plays the normal stream directly.
+  function onComputer() { return /Macintosh|Windows NT|X11|CrOS/i.test(navigator.userAgent || ''); }
+  function relayCode() { return onComputer() ? '' : store.get('relayCode', ''); }
   const relay = { url: '', ok: false, t: 0, enc: '' };
   async function findRelay(force) {
-    const code = store.get('relayCode', '');
+    const code = relayCode();
     if (!code) return null;
     if (!force && Date.now() - relay.t < 60000) return relay.ok ? relay.url : null;
     relay.t = Date.now(); relay.ok = false;
@@ -1921,7 +1925,7 @@
     return relay.ok ? relay.url : null;
   }
   setTimeout(() => findRelay(), 2500); // look early, so the first stream doesn't wait
-  setInterval(() => { if (store.get('relayCode', '')) findRelay(); }, 60000); // keep the answer fresh
+  setInterval(() => { if (relayCode()) findRelay(); }, 60000); // keep the answer fresh
   // Which relay level fits the connection: 0 = 13 fps, 1 = 18 fps, 2 = 24 fps
   function relayTierIndex() {
     const mb = (net.cap || +store.get('linkTypical', 0) || 0) / 1e6;
@@ -1933,25 +1937,26 @@
     if (!it || it.vod || audioOnly() || view === 'player') return;
     const rel = relay.ok ? relay.url : await findRelay(); if (!rel) return;
     const key = it.pf + '/' + it.login; if (key === lastWarm) return; lastWarm = key;
-    const u = rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + RELAY_TIERS[relayTierIndex()] + '/index.m3u8?k=' + store.get('relayCode', '');
+    const u = rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + RELAY_TIERS[relayTierIndex()] + '/index.m3u8?k=' + relayCode();
     fetch(u).catch(() => {}); // the Mac starts encoding; stops by itself after 45 s if you don't open it
     setTimeout(() => { if (lastWarm === key) lastWarm = ''; }, 40000);
   }
   function relaySummary() {
-    if (!store.get('relayCode', '')) return 'Mac relay: not set up';
+    if (onComputer()) return 'Mac relay: glasses only (not used on a computer)';
+    if (!relayCode()) return 'Mac relay: not set up';
     return relay.ok ? 'Mac relay: connected (' + (relay.enc === 'libx264' ? 'H.264' : 'HEVC') + ')' : 'Mac relay: not reachable right now (direct streams)';
   }
 
   async function fastPlay(it, attempt) {
     let url;
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
-    load.phase = 'setup'; load.setupStart = performance.now(); load.relayTry = attempt === 1 && !!store.get('relayCode', '');
-    loadStage(attempt > 1 ? 'Retrying (' + attempt + '/3)…' : store.get('relayCode', '') ? 'Checking your Mac relay…' : 'Getting the stream…');
+    load.phase = 'setup'; load.setupStart = performance.now(); load.relayTry = attempt === 1 && !!relayCode();
+    loadStage(attempt > 1 ? 'Retrying (' + attempt + '/3)…' : relayCode() ? 'Checking your Mac relay…' : 'Getting the stream…');
     const rel = attempt === 1 ? await findRelay() : null;
     loadStage(rel ? 'Mac relay is preparing the stream…' : 'Getting the stream from ' + (it.pf === 'kk' ? 'Kick' : 'Twitch') + '…');
     it.viaRelay = !!rel;
     if (rel) {
-      const code = store.get('relayCode', '');
+      const code = relayCode();
       // audio-only mode: the relay sends sound only (Opus ~0.04 Mb/s), the lightest possible stream
       url = rel + '/' + (it.vod ? 'vod' : 'live') + '/' + it.pf + '/' + encodeURIComponent(it.vod ? it.vid : it.login) + (audioOnly() ? '/au/index.m3u8?k=' : '/master.m3u8?k=') + code;
     } else if (proxy) {
@@ -2145,7 +2150,7 @@
     if (v.paused) return;
     // 3) stuck buffering, or the picture froze without a buffering event
     if (now - seekAt < 20000) return; // just jumped: give the new spot time to load
-    if (!it.viaRelay && store.get('relayCode', '') && !v.paused && now - lastRelayRetry > 30000 && now - lastReload > 30000) {
+    if (!it.viaRelay && relayCode() && !v.paused && now - lastRelayRetry > 30000 && now - lastReload > 30000) {
       lastRelayRetry = now;
       findRelay(true).then((r) => { if (r && current === it && !it.viaRelay && !reloading) { toast('Mac relay is back: switching to 600×338', 2500); reloadStream('switching to your Mac relay'); } });
     }
