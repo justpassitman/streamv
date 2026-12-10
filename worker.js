@@ -114,10 +114,10 @@ async function kickVideos(slug, raw) {
 }
 async function kickVodUrl(uuid) {
   let r, j = null, last = '';
-  for (const u of ['https://kick.com/api/v2/video/' + uuid, 'https://kick.com/api/v1/video/' + uuid]) {
+  for (const u of ['https://web.kick.com/api/v1/video/' + uuid, 'https://kick.com/api/v1/videos/' + uuid, 'https://kick.com/api/v2/video/' + uuid, 'https://kick.com/api/v1/video/' + uuid]) {
     r = await fetch(u, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
     if (r.ok) { j = await r.json(); break; }
-    last = r.status;
+    last += (last ? ', ' : '') + new URL(u).host + new URL(u).pathname.replace(uuid, '…') + ' ' + r.status;
   }
   if (!j) throw new Error('Kick video request failed (' + last + ')');
   const src = j.source || (j.livestream && j.livestream.source);
