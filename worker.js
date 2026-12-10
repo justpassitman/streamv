@@ -98,7 +98,7 @@ async function kickVideos(slug, raw) {
   const j = await r.json();
   if (raw) { // ?raw=1: show the shape of Kick's answer, to follow changes in their API
     const v = (Array.isArray(j) ? j : (j.data || []))[0] || j;
-    const shape = {}; Object.keys(v).forEach((k) => { const x = v[k]; shape[k] = x && typeof x === 'object' ? Object.keys(x) : typeof x === 'string' ? x.slice(0, 100) : x; });
+    const shape = {}; Object.keys(v).forEach((k) => { const x = v[k]; shape[k] = x && typeof x === 'object' ? JSON.stringify(x).slice(0, 400) : typeof x === 'string' ? x.slice(0, 100) : x; });
     return new Response(JSON.stringify(shape, null, 1), { headers: Object.assign({ 'Content-Type': 'text/plain' }, cors()) });
   }
   const list = (Array.isArray(j) ? j : (j.data || [])).map((v) => {
@@ -113,9 +113,13 @@ async function kickVideos(slug, raw) {
   return new Response(JSON.stringify(list), { headers: Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'max-age=60' }, cors()) });
 }
 async function kickVodUrl(uuid) {
-  const r = await fetch('https://kick.com/api/v1/video/' + uuid, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
-  if (!r.ok) throw new Error('Kick video request failed (' + r.status + ')');
-  const j = await r.json();
+  let r, j = null, last = '';
+  for (const u of ['https://kick.com/api/v2/video/' + uuid, 'https://kick.com/api/v1/video/' + uuid]) {
+    r = await fetch(u, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+    if (r.ok) { j = await r.json(); break; }
+    last = r.status;
+  }
+  if (!j) throw new Error('Kick video request failed (' + last + ')');
   const src = j.source || (j.livestream && j.livestream.source);
   if (!src) throw new Error('This Kick video has no playable source');
   return src;
