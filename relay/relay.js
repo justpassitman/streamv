@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-10 h';
+const VERSION = '2026-12-10 i';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -46,10 +46,10 @@ function pickEncoder() {
   try { const e = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }); if (/libx265/.test(e)) return 'libx265'; if (/hevc_videotoolbox/.test(e)) return 'hevc_videotoolbox'; } catch (e) { /* ignore */ }
   return 'libx264';
 }
-function videoArgs(t) {
+function videoArgs(t, gopSec) {
   // exact lens size, light sharpening (small screens look soft otherwise)
   const common = ['-vf', `scale=${t.w}:${t.h}:flags=lanczos,unsharp=5:5:0.5:3:3:0,fps=${t.fps}`, '-pix_fmt', 'yuv420p'];
-  const gop = String(SEG * t.fps);
+  const gop = String((gopSec || SEG) * t.fps);
   if (ENCODER === 'libx265') {
     return [...common, '-c:v', 'libx265', '-preset', 'medium', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k',
       '-x265-params', `keyint=${gop}:min-keyint=${gop}:scenecut=0:rc-lookahead=15:aq-mode=3:log-level=error`];
@@ -116,7 +116,7 @@ function ffmpeg(args, s) {
 }
 const audioMap = ['-map', '0:v:0', '-map', '0:a:0?'];
 // what to encode for a tier: video + sound, or sound only
-const mapArgs = (t) => (t.audio ? ['-map', '0:a:0', '-vn'] : [...audioMap, ...videoArgs(t)]);
+const mapArgs = (t, gopSec) => (t.audio ? ['-map', '0:a:0', '-vn'] : [...audioMap, ...videoArgs(t, gopSec)]);
 function hlsOut(s, extra) {
   return ['-f', 'hls', '-hls_time', String(SEG), '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4',
     '-hls_segment_filename', path.join(s.dir, 's%d.m4s'), ...extra, path.join(s.dir, 'enc.m3u8')];
@@ -134,7 +134,7 @@ async function liveSession(pf, id, tierName) {
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
   const src = await sourceVariant('live', pf, id, tier);
-  s.ff = ffmpeg(['-live_start_index', '-3', '-i', src, ...mapArgs(tier), ...audioArgs(tier),
+  s.ff = ffmpeg(['-live_start_index', '-3', '-i', src, ...mapArgs(tier, 2), ...audioArgs(tier),
     ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist'])], s);
   log('live', key, ENCODER);
   return s;
