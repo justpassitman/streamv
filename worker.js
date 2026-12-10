@@ -31,8 +31,8 @@ async function handle(req) {
     try {
       let m;
       const seg = url.searchParams.get('seg') === '1';
-      if ((m = url.pathname.match(/^\/twitch\/live\/([a-z0-9_]{2,40})\.m3u8$/i))) return await playlist(await twitchUrl(m[1].toLowerCase(), false), url.origin, seg);
-      if ((m = url.pathname.match(/^\/twitch\/vod\/(\d{3,20})\.m3u8$/))) return await playlist(await twitchUrl(m[1], true), url.origin, seg);
+      if ((m = url.pathname.match(/^\/twitch\/live\/([a-z0-9_]{2,40})\.m3u8$/i))) return await playlist(await twitchUrl(m[1].toLowerCase(), false, url.searchParams.get('codecs')), url.origin, seg);
+      if ((m = url.pathname.match(/^\/twitch\/vod\/(\d{3,20})\.m3u8$/))) return await playlist(await twitchUrl(m[1], true, url.searchParams.get('codecs')), url.origin, seg);
       if ((m = url.pathname.match(/^\/kick\/videos\/([a-z0-9_-]{2,40})$/i))) return await kickVideos(m[1].toLowerCase(), url.searchParams.get('raw'));
       if ((m = url.pathname.match(/^\/kick\/vod\/([0-9a-f-]{20,40})\.m3u8$/i))) return await playlist(await kickVodUrl(m[1].toLowerCase()), url.origin, seg);
       if ((m = url.pathname.match(/^\/kick\/([a-z0-9_-]{2,40})\.m3u8$/i))) return await playlist(await kickUrl(m[1].toLowerCase()), url.origin, seg);
@@ -56,7 +56,7 @@ function allowed(u) {
   try { const h = new URL(u).hostname; return ALLOWED_HOSTS.some((re) => re.test(h)); } catch (e) { return false; }
 }
 
-async function twitchUrl(id, vod) {
+async function twitchUrl(id, vod, codecs) {
   const query = 'query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $vodID: ID!, $isVod: Boolean!, $playerType: String!) {' +
     ' streamPlaybackAccessToken(channelName: $login, params: {platform: "web", playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isLive) { value signature __typename }' +
     ' videoPlaybackAccessToken(id: $vodID, params: {platform: "web", playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isVod) { value signature __typename } }';
@@ -71,7 +71,7 @@ async function twitchUrl(id, vod) {
   const t = j && j.data && (vod ? j.data.videoPlaybackAccessToken : j.data.streamPlaybackAccessToken);
   if (!t || !t.value) throw new Error((vod ? 'VOD not available' : 'Channel offline') + (j && j.errors ? ': ' + JSON.stringify(j.errors).slice(0, 200) : ''));
   const q = new URLSearchParams({ sig: t.signature, token: t.value, allow_source: 'true', allow_audio_only: 'true', fast_bread: 'true',
-    p: String(Math.floor(Math.random() * 999999)), player_backend: 'mediaplayer', playlist_include_framerate: 'true', supported_codecs: 'avc1' });
+    p: String(Math.floor(Math.random() * 999999)), player_backend: 'mediaplayer', playlist_include_framerate: 'true', supported_codecs: /^[a-z0-9,]{2,40}$/.test(codecs || '') ? codecs : 'avc1' });
   return vod ? 'https://usher.ttvnw.net/vod/' + id + '.m3u8?' + q : 'https://usher.ttvnw.net/api/channel/hls/' + id + '.m3u8?' + q;
 }
 
