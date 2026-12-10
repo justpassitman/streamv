@@ -288,7 +288,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 tuned to glasses';
+  const APP_VERSION = '2026-12-10 auto-tune';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1412,6 +1412,23 @@
   // Steps up one level after a few seconds of smooth playback, only if the measured speed has room for it
   // and enough video is buffered. A buffering pause steps down one level and waits before trying again.
   const TOP_H = 480;
+  // ===== Tuning values =====
+  // Kept in tuning.json so they can be adjusted from real feedback without touching the code.
+  // Every value is clamped to a safe range here, so a bad file can't break playback.
+  const TUNE_DEFAULTS = { version: 'built-in', pieceWeight: 1.2, upRatio: 0.8, downRatio: 0.95, upHoldSec: 10, refillSec: 6, liveSyncPieces: 5,
+    slowLinkMbps: 0.45, slowRefillSec: 10, slowStartSec: 8, slowLiveSyncPieces: 7, maxHeight: 480 };
+  const TUNE_RANGE = { pieceWeight: [1, 1.6], upRatio: [0.5, 0.9], downRatio: [0.8, 1.1], upHoldSec: [4, 60], refillSec: [3, 15], liveSyncPieces: [3, 10],
+    slowLinkMbps: [0.2, 1.5], slowRefillSec: [4, 20], slowStartSec: [0, 15], slowLiveSyncPieces: [3, 12], maxHeight: [160, 480] };
+  const TUNE = { ...TUNE_DEFAULTS };
+  fetch('tuning.json?r=' + Date.now(), { cache: 'no-store' }).then((r) => r.json()).then((j) => {
+    Object.keys(TUNE_RANGE).forEach((k) => { const v = +j[k]; if (isFinite(v)) TUNE[k] = Math.min(TUNE_RANGE[k][1], Math.max(TUNE_RANGE[k][0], v)); });
+    if (j.version) TUNE.version = String(j.version).slice(0, 40);
+  }).catch(() => {});
+  // A slow link (phone only, weak signal): keep a bigger reserve so short slowdowns don't pause the video.
+  function slowLink() {
+    const mb = (net.cap || +store.get('linkTypical', 0) || 0) / 1e6;
+    return mb > 0 && mb < TUNE.slowLinkMbps;
+  }
   const ramp = { on: false, levels: [], idx: 0, good: 0 };
   function rampLevels() {
     let L = [];
@@ -1462,12 +1479,17 @@
       if (smooth.pos > 0) pickLevel(smooth.pos - 1);
       smooth.capUntil = Date.now() + 60000; // no stepping up for a minute after a pause
     } catch (e) { /* ignore */ }
-    smooth.holding = true;
+    holdFor(v, slowLink() ? TUNE.slowRefillSec : TUNE.refillSec);
+  }
+  // Pause quietly (spinner, no pause icon) until `sec` seconds of video are loaded, then play.
+  function holdFor(v, sec) {
+    if (smooth.holding) return;
+    smooth.holding = true; setLoading(true);
     try { v.pause(); } catch (e) { /* ignore */ }
     const t0 = Date.now();
     const wait = setInterval(() => {
       if (!hls || $('pl-box').querySelector('video') !== v) { clearInterval(wait); smooth.holding = false; return; }
-      if (aheadOf(v) >= 6 || Date.now() - t0 > 12000) {
+      if (aheadOf(v) >= sec || Date.now() - t0 > 15000) {
         clearInterval(wait); smooth.holding = false;
         const pr = v.play(); if (pr && pr.catch) pr.catch(() => {});
       }
@@ -1480,11 +1502,10 @@
   // So the player measures the link on every piece and predicts, for each quality, how long a piece would
   // take to load compared with how long it plays. It moves up only when the next quality is predicted to
   // load in under 80% of its play time for 10 s in a row, and moves down as soon as the current one doesn't keep up.
-  const PIECE_WEIGHT = 1.2; // Twitch pieces run ~10-25% above the bitrate the playlist announces
   function predictRatio(i) {
     const l = hls && hls.levels[smooth.order[i]]; if (!l || !net.cap) return 9;
     const dur = 2;
-    return ((net.ttfb || 150) / 1000 + (l.bitrate * PIECE_WEIGHT * dur) / net.cap) / dur;
+    return ((net.ttfb || 150) / 1000 + (l.bitrate * TUNE.pieceWeight * dur) / net.cap) / dur;
   }
   function pickLevel(pos) {
     if (!hls || pos < 0 || pos >= smooth.order.length) return;
@@ -1494,10 +1515,10 @@
   setInterval(() => {
     if (!hls || !smooth.order.length || smooth.holding || net.samples < 3) return;
     const now = Date.now(), cur = smooth.pos;
-    if (cur > 0 && predictRatio(cur) > 0.95) { pickLevel(cur - 1); return; }
-    if (cur < smooth.order.length - 1 && now > smooth.capUntil && predictRatio(cur + 1) <= 0.8) {
+    if (cur > 0 && predictRatio(cur) > TUNE.downRatio) { pickLevel(cur - 1); return; }
+    if (cur < smooth.order.length - 1 && now > smooth.capUntil && predictRatio(cur + 1) <= TUNE.upRatio && (hls.levels[smooth.order[cur + 1]].height || 0) <= TUNE.maxHeight) {
       if (!smooth.goodSince) smooth.goodSince = now;
-      else if (now - smooth.goodSince >= 10000) pickLevel(cur + 1);
+      else if (now - smooth.goodSince >= TUNE.upHoldSec * 1000) pickLevel(cur + 1);
     } else smooth.goodSince = 0;
   }, 2000);
 
@@ -1550,7 +1571,7 @@
   }
   function fbSend() {
     if (fb.pieces.length < 3) return;
-    const body = JSON.stringify({ app: 'streamlens', v: APP_VERSION, label: 'watching', engine: hls ? 'hls' : ivs ? 'ivs' : '?',
+    const body = JSON.stringify({ app: 'streamlens', v: APP_VERSION, tune: TUNE.version, slow: slowLink(), cap: Math.round(net.cap), ttfb: Math.round(net.ttfb), label: 'watching', engine: hls ? 'hls' : ivs ? 'ivs' : '?',
       audio: !!audioLabel, secs: Math.round((Date.now() - (fb.last || fb.t0)) / 1000), stalls: fb.stalls,
       bw: Math.round(net.bw), best: Math.round(net.best), pieces: fb.pieces, cols: ['height', 'bytes', 'ttfbMs', 'totalMs', 'durS'] });
     fb.pieces = []; fb.stalls = 0; fb.last = Date.now();
@@ -1674,7 +1695,7 @@
       if (window.Hls && window.Hls.isSupported()) {
         // Smooth first: play ~10 s behind live so there is always video in reserve, never speed up to catch up,
         // and only move to a higher quality when the connection is twice as fast as it needs.
-        hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: 5, liveMaxLatencyDurationCount: 40, maxLiveSyncPlaybackRate: 1,
+        hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: slowLink() ? TUNE.slowLiveSyncPieces : TUNE.liveSyncPieces, liveMaxLatencyDurationCount: 40, maxLiveSyncPlaybackRate: 1,
                         maxBufferLength: 40, maxMaxBufferLength: 60, maxBufferSize: 30 * 1000 * 1000, backBufferLength: 8, maxBufferHole: 1,
                         startFragPrefetch: true, enableWorker: true, testBandwidth: true,
                         abrEwmaDefaultEstimate: Math.min(3000000, Math.max(250000, (store.get('netBw', 500000) || 500000) * 0.8)), abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
@@ -1720,7 +1741,13 @@
       if (started && hls) smoothStall(v);
     });
     v.addEventListener('ended', () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1); showUI(); clearTimeout(uiTimer); });
-    v.addEventListener('playing', () => { stallSince = 0; });
+    let firstPlay = true;
+    v.addEventListener('playing', () => {
+      stallSince = 0;
+      // slow link: build a bigger reserve once at the start, so the first slowdown doesn't pause the video
+      if (firstPlay && hls && slowLink() && TUNE.slowStartSec > 0 && aheadOf(v) < TUNE.slowStartSec) holdFor(v, TUNE.slowStartSec);
+      firstPlay = false;
+    });
     v.addEventListener('timeupdate', () => { stallSince = 0; lastProgress = Date.now(); });
     await Promise.race([ok, failed]);
     playingIt = it; userPaused = false; lastProgress = Date.now();
