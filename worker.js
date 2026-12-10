@@ -33,7 +33,7 @@ async function handle(req) {
       const seg = url.searchParams.get('seg') === '1';
       if ((m = url.pathname.match(/^\/twitch\/live\/([a-z0-9_]{2,40})\.m3u8$/i))) return await playlist(await twitchUrl(m[1].toLowerCase(), false), url.origin, seg);
       if ((m = url.pathname.match(/^\/twitch\/vod\/(\d{3,20})\.m3u8$/))) return await playlist(await twitchUrl(m[1], true), url.origin, seg);
-      if ((m = url.pathname.match(/^\/kick\/videos\/([a-z0-9_-]{2,40})$/i))) return await kickVideos(m[1].toLowerCase());
+      if ((m = url.pathname.match(/^\/kick\/videos\/([a-z0-9_-]{2,40})$/i))) return await kickVideos(m[1].toLowerCase(), url.searchParams.get('raw') === '1');
       if ((m = url.pathname.match(/^\/kick\/vod\/([0-9a-f-]{20,40})\.m3u8$/i))) return await playlist(await kickVodUrl(m[1].toLowerCase()), url.origin, seg);
       if ((m = url.pathname.match(/^\/kick\/([a-z0-9_-]{2,40})\.m3u8$/i))) return await playlist(await kickUrl(m[1].toLowerCase()), url.origin, seg);
       if (url.pathname === '/p') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return await playlist(u, url.origin, seg); }
@@ -92,10 +92,15 @@ async function kickUrl(slug) {
 }
 
 // Kick past broadcasts of a channel, trimmed to what the app shows.
-async function kickVideos(slug) {
+async function kickVideos(slug, raw) {
   const r = await fetch('https://kick.com/api/v2/channels/' + slug + '/videos', { headers: { 'User-Agent': UA, Accept: 'application/json' } });
   if (!r.ok) throw new Error('Kick videos request failed (' + r.status + ')');
   const j = await r.json();
+  if (raw) { // ?raw=1: show the shape of Kick's answer, to follow changes in their API
+    const v = (Array.isArray(j) ? j : (j.data || []))[0] || j;
+    const shape = {}; Object.keys(v).forEach((k) => { const x = v[k]; shape[k] = x && typeof x === 'object' ? Object.keys(x) : typeof x === 'string' ? x.slice(0, 100) : x; });
+    return new Response(JSON.stringify(shape, null, 1), { headers: Object.assign({ 'Content-Type': 'text/plain' }, cors()) });
+  }
   const list = (Array.isArray(j) ? j : (j.data || [])).map((v) => {
     const vid = v.video || {};
     return {
