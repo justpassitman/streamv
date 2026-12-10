@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-10 m';
+const VERSION = '2026-12-10 n';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -40,6 +40,11 @@ const TIERS = {
   au: { audio: true, ab: 40 },
 };
 const ENCODER = CONF.encoder || pickEncoder();
+// Share the Mac politely: what you watch in your own browser comes first. The encoder runs at low priority
+// (it only gets the processor time the rest of the Mac leaves free) and on a few threads, never all of them.
+// A 600x338 picture needs little; more threads only steal time from the browser. Override with "threads" in config.json.
+const THREADS = Math.max(1, +CONF.threads || Math.max(2, Math.min(4, os.cpus().length - 2)));
+const NICE = CONF.nice != null ? +CONF.nice : 10;
 
 function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); }
 function pickEncoder() {
@@ -53,12 +58,12 @@ function videoArgs(t, gopSec, live) {
   if (ENCODER === 'libx265') {
     // live must keep up with real time even while the Mac does other things: lighter preset than for videos
     return [...common, '-c:v', 'libx265', '-preset', live ? 'faster' : 'medium', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k',
-      '-x265-params', `keyint=${gop}:min-keyint=${gop}:scenecut=0:rc-lookahead=15:aq-mode=3:log-level=error`];
+      '-x265-params', `keyint=${gop}:min-keyint=${gop}:scenecut=0:rc-lookahead=15:aq-mode=3:pools=${THREADS}:frame-threads=${Math.min(2, THREADS)}:log-level=error`];
   }
   if (ENCODER === 'hevc_videotoolbox') {
     return [...common, '-c:v', 'hevc_videotoolbox', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k', '-g', gop, '-realtime', '1', '-prio_speed', '1'];
   }
-  return [...common, '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', Math.round(t.vb * 1.6) + 'k', '-maxrate', Math.round(t.max * 1.6) + 'k', '-bufsize', (t.max * 3) + 'k', '-g', gop, '-keyint_min', gop, '-sc_threshold', '0'];
+  return [...common, '-c:v', 'libx264', '-threads', String(THREADS), '-preset', 'veryfast', '-b:v', Math.round(t.vb * 1.6) + 'k', '-maxrate', Math.round(t.max * 1.6) + 'k', '-bufsize', (t.max * 3) + 'k', '-g', gop, '-keyint_min', gop, '-sc_threshold', '0'];
 }
 const CODECS = ENCODER === 'libx264' ? 'avc1.4D401F,opus' : 'hvc1.1.6.L90.B0,opus';
 const audioArgs = (t) => ['-c:a', 'libopus', '-b:a', t.ab + 'k', '-vbr', 'constrained', '-ac', '2', '-ar', '48000'];
@@ -123,7 +128,8 @@ function stopSession(s) {
 setInterval(() => { const now = Date.now(); for (const s of sessions.values()) if (now - s.used > 45000) stopSession(s); }, 5000);
 
 function ffmpeg(args, s) {
-  const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-filter_threads', '1', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+  try { if (p.pid) os.setPriority(p.pid, NICE); } catch (e) { /* keep normal priority */ }
   p.stderr.on('data', (d) => { s.err = String(d).slice(-300); });
   p.on('exit', (c) => { if (s.ff === p) { s.ff = null; s.exited = c; } });
   return p;
@@ -250,7 +256,7 @@ async function handle(req, res) {
     const key = String(u.searchParams.get('p') || '');
     return send(res, 200, JSON.stringify(etaFor(sessions.get(key), parseInt(u.searchParams.get('seg'), 10))), 'application/json');
   }
-  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, v: VERSION, enc: ENCODER, speed: liveSpeed(), sessions: [...sessions.keys()] }), 'application/json');
+  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, v: VERSION, enc: ENCODER, threads: THREADS, nice: NICE, speed: liveSpeed(), sessions: [...sessions.keys()] }), 'application/json');
   const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(max|hi|lo|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
@@ -312,7 +318,7 @@ async function handle(req, res) {
   return send(res, 200, fs.readFileSync(f), 'video/mp4');
 }
 const server = http.createServer((req, res) => { handle(req, res).catch((e) => { log('error', e.message); send(res, 502, String(e.message || e)); }); });
-server.listen(PORT, '127.0.0.1', () => log(`StreamLens relay ${VERSION} on 127.0.0.1:${PORT}, encoder ${ENCODER}`));
+server.listen(PORT, '127.0.0.1', () => log(`StreamLens relay ${VERSION} on 127.0.0.1:${PORT}, encoder ${ENCODER}, ${THREADS} threads, priority ${NICE}`));
 
 // ---------- Cloudflare quick tunnel: a public https address for the glasses, re-registered when it changes ----------
 let tunnelUrl = '';
