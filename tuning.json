@@ -1,20 +1,21 @@
 {
-  "version": "2026-12-10 b",
+  "version": "2026-12-10 c",
   "note": "StreamLens playback tuning. Values outside the safe ranges in index.html (TUNE_RANGE) are clamped. Updated from SpeedLens + StreamLens feedback.",
-  "lastReportId": 7,
+  "lastReportId": 52,
   "pieceWeight": 1.2,
   "upRatio": 0.8,
   "downRatio": 0.95,
   "upHoldSec": 10,
-  "refillSec": 6,
+  "refillSec": 8,
   "liveSyncPieces": 5,
   "slowLinkMbps": 0.6,
-  "slowRefillSec": 10,
+  "slowRefillSec": 12,
   "slowStartSec": 8,
-  "slowLiveSyncPieces": 9,
+  "slowLiveSyncPieces": 10,
   "maxHeight": 480,
   "changes": [
-    "slowLinkMbps 0.45 -> 0.6: report 6 measured 0.53 Mb/s, so slow-link mode was off, yet 160p pieces took about as long to load as to play (27 pauses logged in 2 min).",
-    "slowLiveSyncPieces 7 -> 9: in reports 4 and 6, 160p pieces loaded at about 1.0x play time with spikes up to 4-6x, so more video is needed in reserve behind live."
+    "refillSec 6 -> 8: five ~2-min relay 360p sessions (reports 42-46, normal mode) each paused 2-3 times even though pieces loaded in only ~0.4x play time, so the pauses come from hiccups and need a deeper cushion before resuming.",
+    "slowRefillSec 10 -> 12: slow-link sessions 26, 27, 31 and 47 paused 11, 8, 6 and 4 times in ~2 min each, well over 1 pause per 2 min.",
+    "slowLiveSyncPieces 9 -> 10: in slow-link direct-Twitch sessions 26, 27 and 31, 160p pieces loaded at ~1.1-1.3x play time with spikes up to 2.5-3.4x, so more reserve behind live is needed."
   ]
 }
