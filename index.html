@@ -77,6 +77,12 @@
   .vrow .thumb{width:210px;flex:none}
   .vrow .t1{-webkit-line-clamp:3;font-size:17px}
 
+  .chips{flex:none;display:flex;gap:8px;padding:2px 2px 4px}
+  .chip{height:44px;padding:0 16px;border-radius:22px;background:#2f2f35;font-size:16px;font-weight:700;color:#fff}
+  .chip.on{background:#efeff1;color:#0e0e10}
+  .chip:focus{outline:3px solid #fff;outline-offset:3px}
+  .vlist{flex:none;display:flex;flex-direction:column;gap:8px}
+  .tag.nowlive{background:#eb0400;color:#fff}
   .big-btn{flex:none;height:56px;border-radius:14px;font-size:18px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 18px}
   .big-btn.tw{background:#9147ff;color:#fff}
   .big-btn.kk{background:#53fc18;color:#0b0b0b}
@@ -288,7 +294,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 auto-tune';
+  const APP_VERSION = '2026-12-10 videos';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -566,14 +572,19 @@
     const s = (d.data || [])[0];
     return s ? streamToItem(s) : null;
   }
-  async function twVods(id) {
-    const d = await helix('videos', { user_id: id, type: 'archive', first: 20 });
-    return (d.data || []).map((v) => ({
-      pf: 'tw', vod: true, vid: v.id, id, login: v.user_login, name: v.user_name, title: v.title || 'Past broadcast',
+  async function twVodsPage(id, type, cursor) {
+    const p = { user_id: id, type: type || 'archive', first: 20 }; if (cursor) p.after = cursor;
+    const d = await helix('videos', p);
+    const items = (d.data || []).map((v) => ({
+      pf: 'tw', vod: true, vid: v.id, id, login: v.user_login, name: v.user_name, title: v.title || (type === 'highlight' ? 'Highlight' : type === 'upload' ? 'Video' : 'Past broadcast'),
       seconds: twDur(v.duration), views: v.view_count, created: v.created_at,
-      thumb: v.thumbnail_url ? twThumb(v.thumbnail_url, 640, 360) : ''
+      // an empty thumbnail means the broadcast is still going on right now
+      nowLive: !v.thumbnail_url || /_404\//.test(v.thumbnail_url),
+      thumb: v.thumbnail_url && !/_404\//.test(v.thumbnail_url) ? twThumb(v.thumbnail_url, 320, 180) : ''
     }));
+    return { items, cursor: (d.pagination && d.pagination.cursor) || null };
   }
+  async function twVods(id) { return (await twVodsPage(id, 'archive')).items; }
   async function twUserByLogin(login) {
     const d = await helix('users', { login });
     const u = (d.data || [])[0];
@@ -622,6 +633,21 @@
     kickCache[slug] = { t: Date.now(), d };
     return d;
   }
+  const kickVodCache = {};
+  async function kickVodsPage(slug, name, cursor) {
+    const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
+    if (!proxy) throw new Error('Kick videos need the stream proxy');
+    let all = kickVodCache[slug];
+    if (!all || Date.now() - all.t > 120000) {
+      const r = await fetchT(proxy + '/kick/videos/' + encodeURIComponent(slug), {}, 15000);
+      if (!r.ok) throw new Error((await r.text().catch(() => '')).slice(0, 80) || 'Kick videos unavailable');
+      const list = await r.json();
+      all = kickVodCache[slug] = { t: Date.now(), items: list.map((v) => ({ pf: 'kk', vod: true, vid: v.uuid, login: slug, name: name || slug,
+        title: v.title || 'Past broadcast', seconds: v.seconds, views: v.views, created: v.created, thumb: v.thumb, nowLive: v.live })) };
+    }
+    const start = cursor || 0, items = all.items.slice(start, start + 20);
+    return { items, cursor: start + 20 < all.items.length ? start + 20 : null };
+  }
   function kickItem(slug, info) {
     return Object.assign({ pf: 'kk', login: slug, name: slug }, info || {}, { pf: 'kk', login: slug });
   }
@@ -661,7 +687,8 @@
     const b = el('button', 'vrow'); b.type = 'button';
     const th = el('div', 'thumb');
     if (v.thumb) th.appendChild(img(v.thumb));
-    if (v.seconds) th.appendChild(el('span', 'tag dur', fmtTime(v.seconds)));
+    if (v.nowLive) th.appendChild(el('span', 'tag nowlive', 'LIVE NOW'));
+    else if (v.seconds) th.appendChild(el('span', 'tag dur', fmtTime(v.seconds)));
     const pos = getPos(v.vid);
     if (pos && v.seconds) { const w = el('div', 'watched'); w.style.width = Math.min(100, (pos / v.seconds) * 100) + '%'; th.appendChild(w); }
     const t = el('div', 'text');
@@ -670,6 +697,44 @@
     b.append(th, t);
     b.addEventListener('click', () => onPick(v));
     return b;
+  }
+  // ===== Video explorer: type tabs + "Load more", shared by Twitch and Kick =====
+  function vodExplorer(box, tabs, avatar) {
+    section(box, 'Videos');
+    const chips = el('div', 'chips'), list = el('div', 'vlist');
+    if (tabs.length > 1) box.appendChild(chips);
+    box.appendChild(list);
+    let seq = 0;
+    async function show(tab, chip) {
+      const my = ++seq;
+      chips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === chip));
+      list.textContent = ''; skeletons(list, 1);
+      let cursor = null, total = 0;
+      async function more(btn) {
+        let r;
+        try { r = await tab.load(cursor); } catch (e) {
+          if (my !== seq) return;
+          if (btn) btn.remove(); else list.textContent = '';
+          notice(list, 'Could not load videos', explain(e)); return;
+        }
+        if (my !== seq) return;
+        if (btn) btn.remove(); else list.textContent = '';
+        const first = list.children.length;
+        r.items.forEach((v) => { v.avatar = avatar; list.appendChild(vodRow(v, playVod)); });
+        total += r.items.length; cursor = r.cursor;
+        if (!total) notice(list, null, tab.empty);
+        if (cursor) {
+          const b = bigButton(list, 'grey', 'Load more', null, () => {
+            if (b.disabled) return; b.disabled = true; b.textContent = 'Loading…';
+            more(b).then(() => { const n = list.children[first + r.items.length]; if (n && view === 'channel') focusEl(n); });
+          });
+        }
+        if (btn && r.items.length && view === 'channel') focusEl(list.children[first]);
+      }
+      await more(null);
+    }
+    tabs.forEach((t) => { const c = el('button', 'chip', t.label); c.type = 'button'; c.addEventListener('click', () => show(t, c)); chips.appendChild(c); });
+    return show(tabs[0], chips.firstChild);
   }
   function section(box, text, count, live) {
     const s = el('div', 'section');
@@ -1036,14 +1101,13 @@
     skeletons(box, 1);
     go('channel');
     if (it.pf === 'kk') return renderKickChannel(it, seq);
-    let user = null, live = null, vods = [], err = null;
+    let user = null, live = null, err = null;
     try {
-      [user, live, vods] = await Promise.all([
+      [user, live] = await Promise.all([
         it.id ? Promise.resolve({ pf: 'tw', id: it.id, login: it.login, name: it.name, avatar: it.avatar || avatarCache[it.id] }) : twUserByLogin(it.login),
-        it.id ? twChannelLive(it.id) : Promise.resolve(null),
-        it.id ? twVods(it.id) : Promise.resolve([])
+        it.id ? twChannelLive(it.id) : Promise.resolve(null)
       ]);
-      if (user && !it.id) { [live, vods] = await Promise.all([twChannelLive(user.id), twVods(user.id)]); }
+      if (user && !it.id) live = await twChannelLive(user.id);
       if (user && !user.avatar) { await twAvatars([user.id]); user.avatar = avatarCache[user.id]; }
     } catch (e) { err = e; }
     if (seq !== chSeq) return;
@@ -1061,10 +1125,12 @@
     box.appendChild(row);
     if (live) { live.avatar = user.avatar; box.appendChild(liveCard(live, playLive)); }
     else bigButton(box, 'grey', 'Open the live player anyway', 'tv', () => playLive({ pf: 'tw', live: true, login: user.login, name: user.name, id: user.id, avatar: user.avatar, title: user.name }));
-    section(box, 'Past broadcasts', vods.length || null);
-    if (vods.length) vods.forEach((v) => { v.avatar = user.avatar; box.appendChild(vodRow(v, playVod)); });
-    else notice(box, null, 'No past broadcasts available.');
     if (view === 'channel') defaultFocus();
+    vodExplorer(box, [
+      { label: 'Broadcasts', empty: 'No past broadcasts available.', load: (c) => twVodsPage(user.id, 'archive', c) },
+      { label: 'Highlights', empty: 'No highlights.', load: (c) => twVodsPage(user.id, 'highlight', c) },
+      { label: 'Uploads', empty: 'No uploaded videos.', load: (c) => twVodsPage(user.id, 'upload', c) }
+    ], user.avatar);
   }
   async function renderKickChannel(it, seq) {
     const info = await kickInfo(it.login);
@@ -1084,8 +1150,8 @@
     if (!k.live) bigButton(row, 'kk', 'Watch on Kick', 'tv', () => playLive(k));
     favButton(row, isKickFav(k.login), () => toggleKickFav(k.login));
     box.appendChild(row);
-    notice(box, null, 'Kick past broadcasts can’t be listed here: Kick doesn’t offer them to outside apps.');
     if (view === 'channel') defaultFocus();
+    vodExplorer(box, [{ label: 'Broadcasts', empty: 'No past broadcasts on this channel.', load: (c) => kickVodsPage(k.login, k.name, c) }], k.avatar);
   }
   $('channel-back').addEventListener('click', () => history.back());
 
@@ -1640,7 +1706,7 @@
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
     if (proxy) {
       // Through your own proxy (like your friend's server): it fetches the stream address for the app.
-      url = proxy + (it.pf === 'kk' ? '/kick/' + encodeURIComponent(it.login) : it.vod ? '/twitch/vod/' + encodeURIComponent(it.vid) : '/twitch/live/' + encodeURIComponent(it.login)) +
+      url = proxy + (it.pf === 'kk' ? (it.vod ? '/kick/vod/' + encodeURIComponent(it.vid) : '/kick/' + encodeURIComponent(it.login)) : it.vod ? '/twitch/vod/' + encodeURIComponent(it.vid) : '/twitch/live/' + encodeURIComponent(it.login)) +
             '.m3u8' + (CFG.proxySegments || attempt >= 2 ? '?seg=1' : ''); // retries send the video itself through the proxy too
       let r;
       try { r = await fetchT(url, {}, 10000); } catch (e) { lastReason = 'proxy unreachable'; throw e; }
@@ -1856,7 +1922,7 @@
       twp = null; box.textContent = '';
       setControls(false, it);
       $('q-now').textContent = it.pf === 'kk' ? 'Kick player' : 'Twitch player';
-      if (it.pf === 'kk') { directPlayer('https://player.kick.com/' + encodeURIComponent(it.login) + '?autoplay=true&muted=false'); return; }
+      if (it.pf === 'kk') { directPlayer(it.vod ? 'https://kick.com/video/' + encodeURIComponent(it.vid) : 'https://player.kick.com/' + encodeURIComponent(it.login) + '?autoplay=true&muted=false'); return; }
       const p = new URLSearchParams({ parent: location.hostname, autoplay: 'true', muted: 'false' });
       if (it.vod) {
         p.set('video', 'v' + it.vid);
