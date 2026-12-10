@@ -1,16 +1,20 @@
 {
-  "version": "2026-12-10 a",
+  "version": "2026-12-10 b",
   "note": "StreamLens playback tuning. Values outside the safe ranges in index.html (TUNE_RANGE) are clamped. Updated from SpeedLens + StreamLens feedback.",
-  "lastReportId": 3,
+  "lastReportId": 7,
   "pieceWeight": 1.2,
   "upRatio": 0.8,
   "downRatio": 0.95,
   "upHoldSec": 10,
   "refillSec": 6,
   "liveSyncPieces": 5,
-  "slowLinkMbps": 0.45,
+  "slowLinkMbps": 0.6,
   "slowRefillSec": 10,
   "slowStartSec": 8,
-  "slowLiveSyncPieces": 7,
-  "maxHeight": 480
+  "slowLiveSyncPieces": 9,
+  "maxHeight": 480,
+  "changes": [
+    "slowLinkMbps 0.45 -> 0.6: report 6 measured 0.53 Mb/s, so slow-link mode was off, yet 160p pieces took about as long to load as to play (27 pauses logged in 2 min).",
+    "slowLiveSyncPieces 7 -> 9: in reports 4 and 6, 160p pieces loaded at about 1.0x play time with spikes up to 4-6x, so more video is needed in reserve behind live."
+  ]
 }
