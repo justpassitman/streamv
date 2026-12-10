@@ -288,7 +288,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 feedback';
+  const APP_VERSION = '2026-12-10 tuned to glasses';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1453,16 +1453,14 @@
   // ===== Smooth buffering for the light player =====
   // When the video runs dry it waits until 6 s are loaded before playing again (one short wait instead of
   // a stop every 3 s), and lowers the quality ceiling one step for a while.
-  const smooth = { holding: false, top: -1, order: [], capUntil: 0 };
+  const smooth = { holding: false, top: -1, order: [], capUntil: 0, pos: 0, goodSince: 0 };
   function aheadOf(v) { try { for (let i = 0; i < v.buffered.length; i++) if (v.buffered.end(i) > v.currentTime) return v.buffered.end(i) - v.currentTime; } catch (e) { /* ignore */ } return 0; }
   function smoothStall(v) {
     if (smooth.holding) return;
     // quality ceiling one step down for 60 s
     try {
-      const cur = hls.currentLevel >= 0 ? hls.currentLevel : hls.loadLevel;
-      const pos = smooth.order.indexOf(cur);
-      if (pos > 0) { hls.autoLevelCapping = smooth.order[pos - 1]; hls.nextLoadLevel = smooth.order[pos - 1]; }
-      smooth.capUntil = Date.now() + 60000;
+      if (smooth.pos > 0) pickLevel(smooth.pos - 1);
+      smooth.capUntil = Date.now() + 60000; // no stepping up for a minute after a pause
     } catch (e) { /* ignore */ }
     smooth.holding = true;
     try { v.pause(); } catch (e) { /* ignore */ }
@@ -1475,9 +1473,33 @@
       }
     }, 250);
   }
+
+  // ===== Quality picker tuned to the glasses' measured link =====
+  // Real tests on the glasses (SpeedLens): the link carries about 0.6 Mb/s, and extra parallel downloads
+  // don't add speed. Twitch pieces really weigh about 0.3 Mb/s at 160p, 0.7 Mb/s at 360p, 1.6 Mb/s at 480p.
+  // So the player measures the link on every piece and predicts, for each quality, how long a piece would
+  // take to load compared with how long it plays. It moves up only when the next quality is predicted to
+  // load in under 80% of its play time for 10 s in a row, and moves down as soon as the current one doesn't keep up.
+  const PIECE_WEIGHT = 1.2; // Twitch pieces run ~10-25% above the bitrate the playlist announces
+  function predictRatio(i) {
+    const l = hls && hls.levels[smooth.order[i]]; if (!l || !net.cap) return 9;
+    const dur = 2;
+    return ((net.ttfb || 150) / 1000 + (l.bitrate * PIECE_WEIGHT * dur) / net.cap) / dur;
+  }
+  function pickLevel(pos) {
+    if (!hls || pos < 0 || pos >= smooth.order.length) return;
+    smooth.pos = pos; smooth.goodSince = 0;
+    try { hls.nextLevel = smooth.order[pos]; } catch (e) { /* ignore */ }
+  }
   setInterval(() => {
-    if (hls && smooth.top >= 0 && smooth.capUntil && Date.now() > smooth.capUntil) { smooth.capUntil = 0; try { hls.autoLevelCapping = smooth.top; } catch (e) { /* ignore */ } }
-  }, 5000);
+    if (!hls || !smooth.order.length || smooth.holding || net.samples < 3) return;
+    const now = Date.now(), cur = smooth.pos;
+    if (cur > 0 && predictRatio(cur) > 0.95) { pickLevel(cur - 1); return; }
+    if (cur < smooth.order.length - 1 && now > smooth.capUntil && predictRatio(cur + 1) <= 0.8) {
+      if (!smooth.goodSince) smooth.goodSince = now;
+      else if (now - smooth.goodSince >= 10000) pickLevel(cur + 1);
+    } else smooth.goodSince = 0;
+  }, 2000);
 
   // ===== Glasses link meter + network dot =====
   // Measured, not guessed: every downloaded video piece is timed. "Load time ÷ play time" tells exactly
@@ -1486,9 +1508,10 @@
   //   green  = you're getting the best your glasses' link delivers, and it plays smoothly
   //   orange = playing smoothly, but below what your glasses can do at best (busy link, weak signal)
   //   red    = even the lowest quality can't keep up: expect pauses
-  const net = { bw: 0, ratio: 0, stalls: [], samples: 0, best: +store.get('linkBest', 0) || 0, typical: +store.get('linkTypical', 0) || 0, lastSave: 0 };
-  function netSample(bytes, ms, durS) {
+  const net = { bw: 0, cap: 0, ttfb: 0, ratio: 0, stalls: [], samples: 0, best: +store.get('linkBest', 0) || 0, typical: +store.get('linkTypical', 0) || 0, lastSave: 0 };
+  function netSample(bytes, ms, durS, ttfbMs) {
     if (!bytes || !ms || ms < 20) return;
+    if (ttfbMs >= 0 && ms - ttfbMs > 20) { const c = bytes * 8 / ((ms - ttfbMs) / 1000); net.cap = net.cap ? net.cap * 0.75 + c * 0.25 : c; net.ttfb = net.ttfb ? net.ttfb * 0.75 + ttfbMs * 0.25 : ttfbMs; }
     const thr = bytes * 8 / (ms / 1000);
     net.samples++;
     net.bw = net.bw ? net.bw * 0.7 + thr * 0.3 : thr;
@@ -1660,14 +1683,15 @@
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           const L = hls.levels.map((l, i) => ({ i, h: l.height || 0 })).filter((l) => l.h).sort((a, b) => a.h - b.h);
           if (audioMode || !L.length) return;
-          hls.startLevel = L[0].i; // lowest picture first, for a fast start; the player climbs from there
-          const top = L.filter((l) => l.h <= TOP_H).pop(); if (top) { hls.autoLevelCapping = top.i; smooth.top = top.i; }
-          smooth.order = L.map((l) => l.i);
+          const use = L.filter((l) => l.h <= TOP_H);
+          smooth.order = use.map((l) => l.i); smooth.pos = 0; smooth.goodSince = 0;
+          hls.startLevel = smooth.order[0]; // 160p first: on the glasses' link it's the level that always keeps up
+          try { hls.currentLevel = smooth.order[0]; } catch (e) { /* ignore */ } // manual: the picker below decides
         });
         hls.on(Hls.Events.FRAG_LOADED, (_, d) => {
           try {
             const st = d.frag.stats || {}, ld = st.loading || {};
-            netSample(st.loaded || st.total || 0, (ld.end || 0) - (ld.start || 0), d.frag.duration || 0);
+            netSample(st.loaded || st.total || 0, (ld.end || 0) - (ld.start || 0), d.frag.duration || 0, ld.first ? ld.first - ld.start : -1);
             fbPiece(d.frag.level, st.loaded || st.total || 0, (ld.first || 0) - (ld.start || 0), (ld.end || 0) - (ld.start || 0), d.frag.duration || 0);
           } catch (e) { /* ignore */ }
         });
@@ -1953,7 +1977,7 @@
 
   function destroyPlayer() {
     fbSend(); fb.t0 = 0; fb.last = 0;
-    net.stalls = []; net.bw = 0; net.ratio = 0; net.samples = 0; $('net-dot').hidden = true;
+    net.stalls = []; net.bw = 0; net.cap = 0; net.ttfb = 0; net.ratio = 0; net.samples = 0; $('net-dot').hidden = true;
     playingIt = null; stallSince = 0; ramp.on = false; smooth.holding = false; smooth.capUntil = 0; smooth.top = -1;
     if (twp && current && current.vod) { try { savePos(current.vid, twp.getCurrentTime(), twp.getDuration()); } catch (e) { /* ignore */ } }
     try { if (twp) twp.pause(); } catch (e) { /* ignore */ }
