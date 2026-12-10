@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-10 e';
+const VERSION = '2026-12-10 f';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -269,10 +269,34 @@ function tunnel() {
 if (!NO_TUNNEL) { tunnel(); setInterval(register, 10 * 60 * 1000); }
 // status file for the menu bar icon (SwiftBar plugin)
 function writeStatus() {
-  const lines = [`version=${VERSION}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${sessions.size ? 'encoding' : 'idle'}`,
+  const lines = [`version=${VERSION}`, `autoupdate=${CONF.autoUpdate !== false ? 'on' : 'off'}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${sessions.size ? 'encoding' : 'idle'}`,
     ...[...sessions.keys()].map((k) => `session=${k}`)];
   fs.writeFile(path.join(HOME, 'status.txt'), lines.join('\n') + '\n', () => {});
 }
 setInterval(writeStatus, 3000); writeStatus();
 process.on('exit', () => { try { fs.writeFileSync(path.join(HOME, 'status.txt'), 'state=stopped\n'); } catch (e) { /* ignore */ } });
+// ---------- updates (you asked for automatic updates; switch them off from the menu bar icon) ----------
+// Only between streams: fetches the published relay.js; if it changed, keeps the old copy as relay.js.bak,
+// installs the new one, shows a Mac notification and restarts (launchd starts it again).
+async function checkUpdate(manual) {
+  if (sessions.size) return;
+  const auto = CONF.autoUpdate !== false;
+  if (!auto && !manual) return;
+  try {
+    const r = await fetch('https://streamlens.pages.dev/relay/relay.js?' + Date.now());
+    if (!r.ok) return;
+    const code = await r.text();
+    const me = fs.readFileSync(__filename, 'utf8');
+    const v = (code.match(/const VERSION = '([^']+)'/) || [])[1];
+    if (!v || !code.includes('StreamLens Mac relay') || code === me) return;
+    fs.writeFileSync(__filename + '.bak', me);
+    fs.writeFileSync(__filename + '.new', code); fs.renameSync(__filename + '.new', __filename);
+    log('updated', VERSION, '->', v);
+    if (process.platform === 'darwin') spawn('osascript', ['-e', `display notification "Updated to ${v}" with title "StreamLens relay"`], { stdio: 'ignore' });
+    setTimeout(() => process.exit(0), 1500);
+  } catch (e) { /* offline */ }
+}
+if (!NO_TUNNEL) { setTimeout(checkUpdate, 60000); setInterval(checkUpdate, 60 * 60 * 1000); }
+// the menu bar's "Update now" touches this file
+setInterval(() => { const f = path.join(HOME, 'update-now'); if (fs.existsSync(f)) { fs.unlinkSync(f); checkUpdate(true); } }, 3000);
 process.on('SIGTERM', () => { for (const s of sessions.values()) stopSession(s); process.exit(0); });

@@ -43,6 +43,7 @@ if [ ! -d "/Applications/SwiftBar.app" ]; then echo "Installing SwiftBar (menu b
 mkdir -p "$D/menubar"
 curl -fsSL "https://streamlens.pages.dev/relay/menubar.sh?$(date +%s)" -o "$D/menubar/streamlens.5s.sh"
 chmod +x "$D/menubar/streamlens.5s.sh"
+curl -fsSL "https://streamlens.pages.dev/relay/autoupdate.sh?$(date +%s)" -o "$D/autoupdate.sh" && chmod +x "$D/autoupdate.sh"
 defaults write com.ameba.SwiftBar PluginDirectory "$D/menubar"
 defaults write com.ameba.SwiftBar SUHasLaunchedBefore -bool true
 osascript -e 'tell application "System Events" to if not (exists login item "SwiftBar") then make login item at end with properties {path:"/Applications/SwiftBar.app", hidden:true}' >/dev/null 2>&1 || true
@@ -63,5 +64,6 @@ echo "(StreamLens remembers it; afterwards the normal address works.)"
 echo
 echo "It starts by itself when you log in. The antenna icon in the menu bar shows its state"
 echo "(white: ready, green: streaming to your glasses, orange: tunnel connecting, grey: stopped) and has Start/Stop."
+echo "It updates itself between streams (you get a Mac notification); switch that off in the menu bar icon."
 echo "Stop it:      launchctl bootout gui/\$(id -u) $PLIST"
 echo "Remove it:    the same, then delete $D and $PLIST"

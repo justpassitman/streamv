@@ -51,4 +51,11 @@ echo "---"
 echo "Relay code: $CODE | font=Menlo"
 echo "Copy StreamLens setup link | bash=/bin/bash param1=-c param2='printf https://streamlens.pages.dev/?relay=$CODE | pbcopy' terminal=false"
 echo "Open log | bash=/usr/bin/open param1=-a param2=Console param3=$D/relay.log terminal=false"
+AU="$(echo "$STATUS" | sed -n 's/^autoupdate=//p')"
+if [ "$AU" = "off" ]; then
+  echo "Automatic updates: off (turn on) | bash=$D/autoupdate.sh param1=on terminal=false refresh=true"
+else
+  echo "Automatic updates: on (turn off) | bash=$D/autoupdate.sh param1=off terminal=false refresh=true"
+fi
+echo "Check for an update now | bash=/usr/bin/touch param1=$D/update-now terminal=false refresh=true"
 [ -n "$VER" ] && echo "Version $VER · ${ENC:-?} | size=11 color=#888888"
