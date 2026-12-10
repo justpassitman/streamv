@@ -302,7 +302,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 kick seek';
+  const APP_VERSION = '2026-12-10 prefetch';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1503,9 +1503,9 @@
   // Kept in tuning.json so they can be adjusted from real feedback without touching the code.
   // Every value is clamped to a safe range here, so a bad file can't break playback.
   const TUNE_DEFAULTS = { version: 'built-in', pieceWeight: 1.2, upRatio: 0.8, downRatio: 0.95, upHoldSec: 10, refillSec: 6, liveSyncPieces: 5,
-    slowLinkMbps: 0.45, slowRefillSec: 10, slowStartSec: 8, slowLiveSyncPieces: 7, maxHeight: 480 };
+    slowLinkMbps: 0.45, slowRefillSec: 10, slowStartSec: 8, slowLiveSyncPieces: 7, maxHeight: 480, prefetch: 1 };
   const TUNE_RANGE = { pieceWeight: [1, 1.6], upRatio: [0.5, 0.9], downRatio: [0.8, 1.1], upHoldSec: [4, 60], refillSec: [3, 15], liveSyncPieces: [3, 10],
-    slowLinkMbps: [0.2, 1.5], slowRefillSec: [4, 20], slowStartSec: [0, 15], slowLiveSyncPieces: [3, 12], maxHeight: [160, 480] };
+    slowLinkMbps: [0.2, 1.5], slowRefillSec: [4, 20], slowStartSec: [0, 15], slowLiveSyncPieces: [3, 12], maxHeight: [160, 480], prefetch: [0, 1] };
   const TUNE = { ...TUNE_DEFAULTS };
   fetch('tuning.json?r=' + Date.now(), { cache: 'no-store' }).then((r) => r.json()).then((j) => {
     Object.keys(TUNE_RANGE).forEach((k) => { const v = +j[k]; if (isFinite(v)) TUNE[k] = Math.min(TUNE_RANGE[k][1], Math.max(TUNE_RANGE[k][0], v)); });
@@ -1733,6 +1733,50 @@
     return { url: pick || lowest || master, pure: !!pick };
   }
 
+  // ===== Download the next video piece while the current one arrives =====
+  // On the glasses every request waits ~1 s before data starts flowing (0.5 s+ outside). Asking for piece N+1
+  // while piece N downloads hides that wait, and outside it also uses the extra speed of two downloads at once
+  // (SpeedLens: 0.33 Mb/s with one, 0.49 Mb/s with several). Any problem in this path falls back to the normal loader.
+  const pf = new Map(); // url -> Promise<{ buf, first }>
+  function prefetchConfig() {
+    if (!TUNE.prefetch || !window.Hls || !Hls.DefaultConfig || !Hls.DefaultConfig.loader) return {};
+    const Base = Hls.DefaultConfig.loader;
+    class PrefetchLoader extends Base {
+      load(context, config, callbacks) {
+        const frag = context.frag, url = context.url;
+        const plain = frag && frag.type === 'main' && !context.rangeEnd && typeof frag.sn === 'number';
+        const next = () => { if (plain) try { prefetchAfter(frag); } catch (e) { /* ignore */ } };
+        const p = plain && pf.get(url);
+        if (p) {
+          pf.delete(url);
+          const st = this.stats; st.loading.start = performance.now();
+          p.then(({ buf, first }) => {
+            st.loading.first = Math.max(st.loading.start, first); st.loading.end = performance.now();
+            st.loaded = st.total = buf.byteLength;
+            callbacks.onSuccess({ url, data: buf }, st, context, null); next();
+          }).catch(() => super.load(context, config, callbacks)); // prefetch failed: load it the normal way
+          return;
+        }
+        const ok = callbacks.onSuccess;
+        super.load(context, config, Object.assign({}, callbacks, { onSuccess: (...a) => { ok(...a); next(); } }));
+      }
+    }
+    return { fLoader: PrefetchLoader };
+  }
+  function prefetchAfter(frag) {
+    if (!hls || pf.size >= 2) return;
+    const det = hls.levels[frag.level] && hls.levels[frag.level].details;
+    const nf = det && det.fragments.find((f) => f.sn === frag.sn + 1);
+    if (!nf || !nf.url || pf.has(nf.url)) return;
+    const p = fetch(nf.url, { credentials: 'omit' }).then(async (r) => {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const first = performance.now(); return { buf: await r.arrayBuffer(), first };
+    });
+    p.catch(() => {});
+    pf.set(nf.url, p);
+    setTimeout(() => { if (pf.get(nf.url) === p) pf.delete(nf.url); }, 60000); // never used (seek, level change)
+  }
+
   async function fastPlay(it, attempt) {
     let url;
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
@@ -1801,7 +1845,7 @@
                         startFragPrefetch: true, enableWorker: true, testBandwidth: true,
                         abrEwmaDefaultEstimate: Math.min(3000000, Math.max(250000, (store.get('netBw', 500000) || 500000) * 0.8)), abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
                         abrEwmaFastLive: 5, abrEwmaSlowLive: 15, fragLoadingTimeOut: 20000, manifestLoadingTimeOut: 15000,
-                        fragLoadingMaxRetry: 8, levelLoadingMaxRetry: 8, fragLoadingRetryDelay: 500 });
+                        fragLoadingMaxRetry: 8, levelLoadingMaxRetry: 8, fragLoadingRetryDelay: 500, ...prefetchConfig() });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           const L = hls.levels.map((l, i) => ({ i, h: l.height || 0 })).filter((l) => l.h).sort((a, b) => a.h - b.h);
           if (audioMode || !L.length) return;
@@ -2121,6 +2165,7 @@
   });
 
   function destroyPlayer() {
+    pf.clear();
     fbSend(); fb.t0 = 0; fb.last = 0;
     net.aheadHist = []; net.stalls = []; net.bw = 0; net.cap = 0; net.ttfb = 0; net.ratio = 0; net.samples = 0; $('net-dot').hidden = true;
     playingIt = null; stallSince = 0; ramp.on = false; smooth.holding = false; smooth.capUntil = 0; smooth.top = -1;
