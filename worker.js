@@ -33,7 +33,7 @@ async function handle(req) {
       const seg = url.searchParams.get('seg') === '1';
       if ((m = url.pathname.match(/^\/twitch\/live\/([a-z0-9_]{2,40})\.m3u8$/i))) return await playlist(await twitchUrl(m[1].toLowerCase(), false), url.origin, seg);
       if ((m = url.pathname.match(/^\/twitch\/vod\/(\d{3,20})\.m3u8$/))) return await playlist(await twitchUrl(m[1], true), url.origin, seg);
-      if ((m = url.pathname.match(/^\/kick\/videos\/([a-z0-9_-]{2,40})$/i))) return await kickVideos(m[1].toLowerCase(), url.searchParams.get('raw') === '1');
+      if ((m = url.pathname.match(/^\/kick\/videos\/([a-z0-9_-]{2,40})$/i))) return await kickVideos(m[1].toLowerCase(), url.searchParams.get('raw'));
       if ((m = url.pathname.match(/^\/kick\/vod\/([0-9a-f-]{20,40})\.m3u8$/i))) return await playlist(await kickVodUrl(m[1].toLowerCase()), url.origin, seg);
       if ((m = url.pathname.match(/^\/kick\/([a-z0-9_-]{2,40})\.m3u8$/i))) return await playlist(await kickUrl(m[1].toLowerCase()), url.origin, seg);
       if (url.pathname === '/p') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return await playlist(u, url.origin, seg); }
@@ -93,6 +93,24 @@ async function kickUrl(slug) {
 
 // Kick past broadcasts of a channel, trimmed to what the app shows.
 async function kickVideos(slug, raw) {
+  // Newer list (web.kick.com, Sept 2026 onwards): its ids are the ones Kick's playback accepts.
+  try {
+    const c = await fetch('https://kick.com/api/v2/channels/' + slug, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+    const cid = c.ok ? (await c.json()).id : null;
+    if (cid) {
+      const w = await fetch('https://web.kick.com/api/v1/channels/' + cid + '/videos', { headers: { 'User-Agent': UA, Accept: 'application/json', Origin: 'https://kick.com', Referer: 'https://kick.com/' } });
+      if (raw === '2') return new Response(w.status + '\n' + (await w.text()).slice(0, 1500), { headers: Object.assign({ 'Content-Type': 'text/plain' }, cors()) });
+      if (w.ok) {
+        const wj = await w.json();
+        const items = (wj.data || wj.videos || []).map((v) => ({
+          uuid: v.id || v.uuid || '', title: v.title || v.session_title || 'Past broadcast',
+          seconds: Math.round((+v.duration || 0) / (+v.duration > 100000 ? 1000 : 1)), created: v.start_time || v.created_at || '',
+          thumb: (v.thumbnail && (v.thumbnail.src || v.thumbnail.url)) || '', views: +(v.views || v.view_count || 0), live: !!v.is_live, src: ''
+        })).filter((v) => v.uuid);
+        if (items.length) return new Response(JSON.stringify(items), { headers: Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'max-age=60' }, cors()) });
+      }
+    }
+  } catch (e) { /* fall back to the older list below */ }
   const r = await fetch('https://kick.com/api/v2/channels/' + slug + '/videos', { headers: { 'User-Agent': UA, Accept: 'application/json' } });
   if (!r.ok) throw new Error('Kick videos request failed (' + r.status + ')');
   const j = await r.json();
