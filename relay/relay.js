@@ -1,0 +1,260 @@
+#!/usr/bin/env node
+// StreamLens Mac relay
+// Re-encodes Twitch/Kick streams into small HEVC streams sized for Meta Ray-Ban Display's slow link
+// (about 0.3-0.6 Mb/s), and makes them reachable through a free Cloudflare quick tunnel.
+//
+//   Live:   /live/<tw|kk>/<channel>/master.m3u8        rolling playlist, encoded as it comes
+//   Videos: /vod/<tw|kk>/<id>/master.m3u8              full-length playlist; each part is encoded when asked,
+//                                                      so jumping anywhere in an 8-hour video just works
+//   /health                                            is the relay alive
+// Every request needs ?k=<your relay code>. Nothing is recorded: pieces live in a temp folder and are deleted.
+'use strict';
+const http = require('http');
+const { spawn, execFileSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const VERSION = '2026-12-10 a';
+const HOME = path.join(os.homedir(), '.streamlens-relay');
+const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
+const CODE = CONF.code;
+const PORT = CONF.port || 8789;
+const SOURCE = (process.env.SL_SOURCE || CONF.source || 'https://streamv.sy91es.workers.dev').replace(/\/+$/, '');
+const REGISTRY = CONF.registry || 'https://speedlens.sy91es.workers.dev/relay';
+const WORK = path.join(os.tmpdir(), 'streamlens-relay');
+const SEG = 4; // seconds per piece: few requests (each costs ~1 s on the glasses) but quick to start
+const NO_TUNNEL = process.argv.includes('--no-tunnel');
+// Two sizes: 360p for home Wi-Fi (~0.6 Mb/s link), 240p for outside on the phone (~0.33 Mb/s)
+const TIERS = {
+  '360': { h: 360, fps: 24, vb: 280, max: 340, ab: 48 },
+  '240': { h: 240, fps: 20, vb: 150, max: 185, ab: 40 },
+};
+const ENCODER = CONF.encoder || pickEncoder();
+
+function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); }
+function pickEncoder() {
+  try { const e = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }); if (/libx265/.test(e)) return 'libx265'; if (/hevc_videotoolbox/.test(e)) return 'hevc_videotoolbox'; } catch (e) { /* ignore */ }
+  return 'libx264';
+}
+function videoArgs(t) {
+  const common = ['-vf', `scale=-2:${t.h}:flags=lanczos,fps=${t.fps}`, '-pix_fmt', 'yuv420p'];
+  const gop = String(SEG * t.fps);
+  if (ENCODER === 'libx265') {
+    return [...common, '-c:v', 'libx265', '-preset', 'faster', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k',
+      '-x265-params', `keyint=${gop}:min-keyint=${gop}:scenecut=0:rc-lookahead=15:aq-mode=3:log-level=error`];
+  }
+  if (ENCODER === 'hevc_videotoolbox') {
+    return [...common, '-c:v', 'hevc_videotoolbox', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k', '-g', gop, '-realtime', '1', '-prio_speed', '1'];
+  }
+  return [...common, '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', Math.round(t.vb * 1.6) + 'k', '-maxrate', Math.round(t.max * 1.6) + 'k', '-bufsize', (t.max * 3) + 'k', '-g', gop, '-keyint_min', gop, '-sc_threshold', '0'];
+}
+const CODECS = ENCODER === 'libx264' ? 'avc1.4D401F,mp4a.40.2' : 'hvc1.1.6.L90.B0,mp4a.40.2';
+
+// ---------- source playlists (through the StreamLens worker, which already handles Twitch/Kick) ----------
+async function text(u) { const r = await fetch(u, { headers: { 'User-Agent': 'StreamLens-relay' } }); if (!r.ok) throw new Error(`source ${r.status}: ${(await r.text()).slice(0, 120)}`); return r.text(); }
+function sourceMaster(kind, pf, id) {
+  if (pf === 'tw') return `${SOURCE}/twitch/${kind === 'live' ? 'live' : 'vod'}/${encodeURIComponent(id)}.m3u8`;
+  return kind === 'live' ? `${SOURCE}/kick/${encodeURIComponent(id)}.m3u8` : `${SOURCE}/kick/vod/${encodeURIComponent(id)}.m3u8`;
+}
+// pick the smallest source variant that is still sharper than what we make (saves the Mac's bandwidth and work)
+async function sourceVariant(kind, pf, id, tier) {
+  const mu = sourceMaster(kind, pf, id);
+  const m = await text(mu);
+  const L = m.split('\n').map((s) => s.trim()); const v = [];
+  for (let i = 0; i < L.length; i++) {
+    if (!L[i].startsWith('#EXT-X-STREAM-INF')) continue;
+    const h = +((L[i].match(/RESOLUTION=\d+x(\d+)/) || [])[1] || 0); let u = L[i + 1];
+    if (h && u && !u.startsWith('#')) v.push({ h, u: new URL(u, mu).href });
+  }
+  if (!v.length) throw new Error('no video in source');
+  v.sort((a, b) => a.h - b.h);
+  return (v.find((x) => x.h >= tier.h * 1.3) || v[v.length - 1]).u;
+}
+async function mediaDuration(u) {
+  const m = await text(u); let d = 0;
+  m.split('\n').forEach((l) => { if (l.startsWith('#EXTINF:')) d += parseFloat(l.slice(8)) || 0; });
+  return d;
+}
+
+// ---------- sessions ----------
+const sessions = new Map(); // key -> session
+let caff = null;
+function keepAwake() {
+  const on = sessions.size > 0;
+  if (on && !caff && process.platform === 'darwin') { caff = spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }); }
+  if (!on && caff) { caff.kill(); caff = null; }
+}
+function stopSession(s) {
+  if (s.ff) { try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ } s.ff = null; }
+  sessions.delete(s.key);
+  fs.rm(s.dir, { recursive: true, force: true }, () => {});
+  log('stop', s.key); keepAwake();
+}
+setInterval(() => { const now = Date.now(); for (const s of sessions.values()) if (now - s.used > 45000) stopSession(s); }, 5000);
+
+function ffmpeg(args, s) {
+  const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+  p.stderr.on('data', (d) => { s.err = String(d).slice(-300); });
+  p.on('exit', (c) => { if (s.ff === p) { s.ff = null; s.exited = c; } });
+  return p;
+}
+const audioMap = ['-map', '0:v:0', '-map', '0:a:0?'];
+function hlsOut(s, extra) {
+  return ['-f', 'hls', '-hls_time', String(SEG), '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4',
+    '-hls_segment_filename', path.join(s.dir, 's%d.m4s'), ...extra, path.join(s.dir, 'enc.m3u8')];
+}
+
+async function liveSession(pf, id, tierName) {
+  const key = `live/${pf}/${id}/${tierName}`;
+  let s = sessions.get(key);
+  if (s && (s.ff || Date.now() - s.started < 5000)) { s.used = Date.now(); return s; }
+  if (s) stopSession(s);
+  // switching streams: stop the other live streams right away
+  for (const o of sessions.values()) if (o.kind === 'live' && !o.key.startsWith(`live/${pf}/${id}/`)) stopSession(o);
+  const tier = TIERS[tierName];
+  s = { key, kind: 'live', dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now() };
+  fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
+  sessions.set(key, s); keepAwake();
+  const src = await sourceVariant('live', pf, id, tier);
+  s.ff = ffmpeg(['-live_start_index', '-3', '-i', src, ...audioMap, ...videoArgs(tier), '-c:a', 'aac', '-b:a', tier.ab + 'k', '-ac', '2',
+    ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist'])], s);
+  log('live', key, ENCODER);
+  return s;
+}
+
+// Videos: a full-length playlist up front; a piece is encoded when asked for. A jump far away restarts the
+// encoder at that spot; pieces keep their real timing, so the player sees one continuous video.
+async function vodSession(pf, id, tierName) {
+  const key = `vod/${pf}/${id}/${tierName}`;
+  let s = sessions.get(key);
+  if (s) { s.used = Date.now(); return s; }
+  for (const o of sessions.values()) if (!o.key.startsWith(`vod/${pf}/${id}/`)) stopSession(o);
+  const tier = TIERS[tierName];
+  s = { key, kind: 'vod', tier, dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now(), from: -1, wanted: 0 };
+  fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
+  sessions.set(key, s); keepAwake();
+  s.src = await sourceVariant('vod', pf, id, tier);
+  s.dur = await mediaDuration(s.src);
+  s.count = Math.ceil(s.dur / SEG);
+  log('vod', key, Math.round(s.dur / 60) + ' min', ENCODER);
+  return s;
+}
+function vodEncodeFrom(s, k) {
+  if (s.ff) { try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ } }
+  s.from = k; s.exited = undefined;
+  const t0 = k * SEG;
+  // read the source a bit faster than real time so a reserve builds up, without racing hours ahead
+  s.ff = ffmpeg(['-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...audioMap, ...videoArgs(s.tier),
+    '-force_key_frames', `expr:gte(t,n_forced*${SEG})`, '-output_ts_offset', String(t0),
+    '-c:a', 'aac', '-b:a', s.tier.ab + 'k', '-ac', '2',
+    ...hlsOut(s, ['-start_number', String(k), '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments',
+      '-hls_segment_options', 'movflags=+frag_discont'])], s); // pieces keep their real position in the video
+  log('encode', s.key, 'from', Math.round(t0) + 's');
+}
+// keep only a window of pieces on disk
+function vodTrim(s, k) {
+  fs.readdir(s.dir, (e, files) => {
+    if (e) return;
+    files.forEach((f) => { const m = f.match(/^s(\d+)\.m4s$/); if (m && (+m[1] < k - 15 || +m[1] > k + 120)) fs.unlink(path.join(s.dir, f), () => {}); });
+  });
+}
+function produced(s) { // highest piece index fully written
+  try {
+    const m = fs.readFileSync(path.join(s.dir, 'enc.m3u8'), 'utf8').match(/s(\d+)\.m4s/g);
+    return m ? +m[m.length - 1].slice(1, -4) : -1;
+  } catch (e) { return -1; }
+}
+
+// ---------- HTTP ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitFile(f, ms) { const end = Date.now() + ms; while (Date.now() < end) { if (fs.existsSync(f)) return true; await sleep(150); } return false; }
+function send(res, code, body, type) {
+  res.writeHead(code, { 'Content-Type': type || 'text/plain', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', 'Access-Control-Expose-Headers': '*' });
+  res.end(body);
+}
+function master(kind, pf, id) {
+  const tiers = ['360', '240'];
+  return '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n' + tiers.map((n) => {
+    const t = TIERS[n], w = Math.round(t.h * 16 / 9 / 2) * 2;
+    return `#EXT-X-STREAM-INF:BANDWIDTH=${(t.max + t.ab) * 1000},AVERAGE-BANDWIDTH=${(t.vb + t.ab) * 1000},RESOLUTION=${w}x${t.h},FRAME-RATE=${t.fps},CODECS="${CODECS}"\n${n}/index.m3u8?k=${CODE}`;
+  }).join('\n') + '\n';
+}
+async function handle(req, res) {
+  const u = new URL(req.url, 'http://x');
+  if (req.method === 'OPTIONS') return send(res, 204, '');
+  if (u.searchParams.get('k') !== CODE) return send(res, 403, 'wrong relay code');
+  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, v: VERSION, enc: ENCODER, sessions: [...sessions.keys()] }), 'application/json');
+  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(360|240)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
+  if (!m) return send(res, 404, 'not found');
+  const [, kind, pf, id, tierName, file, segNum] = m;
+  if (file === 'master.m3u8') return send(res, 200, master(kind, pf, id), 'application/vnd.apple.mpegurl');
+  if (!tierName) return send(res, 404, 'tier missing');
+
+  if (kind === 'live') {
+    const s = await liveSession(pf, id, tierName);
+    s.used = Date.now();
+    if (file === 'index.m3u8') {
+      const f = path.join(s.dir, 'enc.m3u8');
+      // first time: wait until two pieces exist, so the player starts with a small reserve
+      const end = Date.now() + 25000;
+      while (Date.now() < end) { try { const t = fs.readFileSync(f, 'utf8'); if ((t.match(/\.m4s/g) || []).length >= 2) break; } catch (e) { /* not yet */ } if (!s.ff && s.exited !== undefined) break; await sleep(200); }
+      if (!fs.existsSync(f)) return send(res, 503, 'stream not ready' + (s.err ? ': ' + s.err : ''));
+      const body = fs.readFileSync(f, 'utf8').replace(/^(init\.mp4|s\d+\.m4s)$/gm, `$1?k=${CODE}`).replace(/URI="init\.mp4"/, `URI="init.mp4?k=${CODE}"`);
+      return send(res, 200, body, 'application/vnd.apple.mpegurl');
+    }
+    const f = path.join(s.dir, file);
+    if (!(await waitFile(f, 15000))) return send(res, 404, 'gone');
+    return send(res, 200, fs.readFileSync(f), 'video/mp4');
+  }
+
+  // vod
+  const s = await vodSession(pf, id, tierName);
+  if (file === 'index.m3u8') {
+    let out = `#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:${SEG}\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI="init.mp4?k=${CODE}"\n`;
+    for (let k = 0; k < s.count; k++) out += `#EXTINF:${Math.min(SEG, s.dur - k * SEG).toFixed(3)},\ns${k}.m4s?k=${CODE}\n`;
+    return send(res, 200, out + '#EXT-X-ENDLIST\n', 'application/vnd.apple.mpegurl');
+  }
+  if (file === 'init.mp4') {
+    if (!s.ff && s.from < 0) vodEncodeFrom(s, s.wanted || 0);
+    const f = path.join(s.dir, 'init.mp4');
+    // the header is complete once the first piece after it exists
+    const end = Date.now() + 20000;
+    while (Date.now() < end && !(fs.existsSync(f) && produced(s) >= 0)) await sleep(150);
+    if (!fs.existsSync(f) || !fs.statSync(f).size) return send(res, 503, 'not ready' + (s.err ? ': ' + s.err : ''));
+    return send(res, 200, fs.readFileSync(f), 'video/mp4');
+  }
+  const k = +segNum; s.wanted = k;
+  const f = path.join(s.dir, file);
+  const p = produced(s);
+  // encoder not on its way to this piece (a jump, or it stopped): restart it right here
+  if (!fs.existsSync(f) && (!s.ff || k < s.from || k > Math.max(p, s.from) + 3)) vodEncodeFrom(s, k);
+  // wait for the piece (the next one must exist too, so this one is complete)
+  const end = Date.now() + 25000;
+  while (Date.now() < end) {
+    if (fs.existsSync(f) && (produced(s) >= k || (!s.ff && s.exited === 0))) break;
+    if (!s.ff && s.exited && s.exited !== 0) break;
+    await sleep(150);
+  }
+  if (!fs.existsSync(f)) return send(res, 503, 'piece not ready' + (s.err ? ': ' + s.err : ''));
+  vodTrim(s, k);
+  // racing too far ahead of the viewer: pause the encoder until it is needed again
+  if (s.ff && produced(s) > k + 60) { try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ } s.ff = null; }
+  return send(res, 200, fs.readFileSync(f), 'video/mp4');
+}
+const server = http.createServer((req, res) => { handle(req, res).catch((e) => { log('error', e.message); send(res, 502, String(e.message || e)); }); });
+server.listen(PORT, '127.0.0.1', () => log(`StreamLens relay ${VERSION} on 127.0.0.1:${PORT}, encoder ${ENCODER}`));
+
+// ---------- Cloudflare quick tunnel: a public https address for the glasses, re-registered when it changes ----------
+let tunnelUrl = '';
+async function register() {
+  if (!tunnelUrl) return;
+  try { const r = await fetch(REGISTRY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: CODE, url: tunnelUrl }) }); log('registered', tunnelUrl, r.status); } catch (e) { log('register failed', e.message); }
+}
+function tunnel() {
+  const p = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${PORT}`], { stdio: ['ignore', 'ignore', 'pipe'] });
+  p.stderr.on('data', (d) => { const m = String(d).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/); if (m && m[0] !== tunnelUrl) { tunnelUrl = m[0]; register(); } });
+  p.on('exit', () => { log('tunnel stopped, restarting in 5 s'); tunnelUrl = ''; setTimeout(tunnel, 5000); });
+}
+if (!NO_TUNNEL) { tunnel(); setInterval(register, 10 * 60 * 1000); }
+process.on('SIGTERM', () => { for (const s of sessions.values()) stopSession(s); process.exit(0); });

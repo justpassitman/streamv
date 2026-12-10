@@ -1,0 +1,55 @@
+#!/bin/bash
+# StreamLens Mac relay installer: brew packages, the relay itself, and a background service that starts with the Mac.
+# Run:  curl -fsSL https://streamlens.pages.dev/relay/install.sh | bash
+set -e
+echo "== StreamLens relay =="
+if ! command -v brew >/dev/null 2>&1; then
+  echo "Homebrew is needed first: see https://brew.sh"; exit 1
+fi
+BREW="$(brew --prefix)"
+for p in ffmpeg cloudflared node; do
+  if brew list "$p" >/dev/null 2>&1; then echo "✓ $p"; else echo "Installing $p…"; brew install "$p"; fi
+done
+
+D="$HOME/.streamlens-relay"
+mkdir -p "$D"
+curl -fsSL "https://streamlens.pages.dev/relay/relay.js?$(date +%s)" -o "$D/relay.js"
+if [ ! -f "$D/config.json" ]; then
+  CODE="$(LC_ALL=C tr -dc 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' </dev/urandom | head -c 8)"
+  printf '{"code":"%s","port":8789}\n' "$CODE" > "$D/config.json"
+fi
+CODE="$(sed -E 's/.*"code": *"([A-Z0-9]+)".*/\1/' "$D/config.json")"
+
+PLIST="$HOME/Library/LaunchAgents/com.streamlens.relay.plist"
+mkdir -p "$HOME/Library/LaunchAgents"
+cat > "$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.streamlens.relay</string>
+  <key>ProgramArguments</key><array><string>$BREW/bin/node</string><string>$D/relay.js</string></array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$BREW/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$D/relay.log</string>
+  <key>StandardErrorPath</key><string>$D/relay.log</string>
+</dict></plist>
+EOF
+launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$PLIST"
+
+echo "Starting… (waiting for the tunnel)"
+for i in $(seq 1 30); do
+  if curl -fsS "https://speedlens.sy91es.workers.dev/relay?code=$CODE" 2>/dev/null | grep -q trycloudflare; then OK=1; break; fi
+  sleep 2
+done
+echo
+if [ -n "$OK" ]; then echo "✓ Relay is online."; else echo "! The relay started but its tunnel isn't up yet. Check $D/relay.log in a minute."; fi
+echo
+echo "Your relay code: $CODE"
+echo "On your iPhone, in the Meta AI app, open StreamLens's address ONCE as:"
+echo "   https://streamlens.pages.dev/?relay=$CODE"
+echo "(StreamLens remembers it; afterwards the normal address works.)"
+echo
+echo "Stop it:      launchctl bootout gui/\$(id -u) $PLIST"
+echo "Remove it:    the same, then delete $D and $PLIST"

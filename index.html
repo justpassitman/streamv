@@ -302,7 +302,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 prefetch';
+  const APP_VERSION = '2026-12-10 mac relay';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1295,6 +1295,7 @@
     favs.forEach((s) => box.appendChild(channelRow(kickItem(s), 'Open', openChannel)));
     section(box, 'Player');
     box.appendChild(el('div', 't3', linkSummary()));
+    box.appendChild(el('div', 't3', relaySummary()));
     box.appendChild(el('div', 't3', 'App version: ' + APP_VERSION));
     bigButton(box, 'grey', 'Default quality: ' + QUALITY_LABEL[qPref], null, function () {
       qPref = Q_ORDER[(Q_ORDER.indexOf(qPref) + 1) % Q_ORDER.length]; store.set('quality', qPref);
@@ -1661,7 +1662,7 @@
   }
   function fbSend() {
     if (fb.pieces.length < 3 && !fb.errors.length) return;
-    const body = JSON.stringify({ app: 'streamlens', v: APP_VERSION, tune: TUNE.version, slow: slowLink(), cap: Math.round(net.cap), ttfb: Math.round(net.ttfb), label: 'watching', engine: hls ? 'hls' : ivs ? 'ivs' : '?',
+    const body = JSON.stringify({ app: 'streamlens', v: APP_VERSION, tune: TUNE.version, slow: slowLink(), cap: Math.round(net.cap), ttfb: Math.round(net.ttfb), label: 'watching', engine: (current && current.viaRelay ? 'relay-' : '') + (hls ? 'hls' : ivs ? 'ivs' : '?'),
       audio: !!audioLabel, secs: Math.round((Date.now() - (fb.last || fb.t0)) / 1000), stalls: fb.stalls,
       bw: Math.round(net.bw), best: Math.round(net.best), pf: current ? current.pf : '', vod: !!(current && current.vod), errors: fb.errors, pieces: fb.pieces, cols: ['height', 'bytes', 'ttfbMs', 'totalMs', 'durS'] });
     fb.pieces = []; fb.stalls = 0; fb.errors = []; fb.last = Date.now();
@@ -1777,10 +1778,45 @@
     setTimeout(() => { if (pf.get(nf.url) === p) pf.delete(nf.url); }, 60000); // never used (seek, level change)
   }
 
+  // ===== Mac relay =====
+  // Your Mac re-encodes the stream into small HEVC pieces sized for the glasses (360p ~0.3 Mb/s, 240p ~0.19 Mb/s)
+  // and serves them through a Cloudflare tunnel. StreamLens uses it whenever it answers; otherwise it plays direct.
+  // Set up once by opening StreamLens with ?relay=<code> (the code the Mac installer shows).
+  try {
+    const rc = new URLSearchParams(location.search).get('relay');
+    if (rc && /^[A-Z2-9]{6,12}$/.test(rc.toUpperCase())) { store.set('relayCode', rc.toUpperCase()); history.replaceState(null, '', location.pathname); }
+  } catch (e) { /* ignore */ }
+  const relay = { url: '', ok: false, t: 0, enc: '' };
+  async function findRelay(force) {
+    const code = store.get('relayCode', '');
+    if (!code) return null;
+    if (!force && Date.now() - relay.t < 60000) return relay.ok ? relay.url : null;
+    relay.t = Date.now(); relay.ok = false;
+    try {
+      const r = await fetchT('https://speedlens.sy91es.workers.dev/relay?code=' + code, {}, 5000);
+      const j = await r.json();
+      if (j && j.url) {
+        const h = await fetchT(j.url + '/health?k=' + code, {}, 5000);
+        if (h.ok) { const hj = await h.json(); relay.url = j.url; relay.ok = true; relay.enc = hj.enc || ''; }
+      }
+    } catch (e) { /* Mac off, asleep or offline */ }
+    return relay.ok ? relay.url : null;
+  }
+  setTimeout(() => findRelay(), 2500); // look early, so the first stream doesn't wait
+  function relaySummary() {
+    if (!store.get('relayCode', '')) return 'Mac relay: not set up';
+    return relay.ok ? 'Mac relay: connected (' + (relay.enc === 'libx264' ? 'H.264' : 'HEVC') + ')' : 'Mac relay: not reachable right now (direct streams)';
+  }
+
   async function fastPlay(it, attempt) {
     let url;
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
-    if (proxy) {
+    const rel = attempt === 1 && !audioOnly() ? await findRelay() : null;
+    it.viaRelay = !!rel;
+    if (rel) {
+      const code = store.get('relayCode', '');
+      url = rel + '/' + (it.vod ? 'vod' : 'live') + '/' + it.pf + '/' + encodeURIComponent(it.vod ? it.vid : it.login) + '/master.m3u8?k=' + code;
+    } else if (proxy) {
       // Through your own proxy (like your friend's server): it fetches the stream address for the app.
       const segQ = CFG.proxySegments || attempt >= 2;
       url = it.pf === 'kk' && it.vod && it.src
@@ -1840,7 +1876,7 @@
       if (window.Hls && window.Hls.isSupported()) {
         // Smooth first: play ~10 s behind live so there is always video in reserve, never speed up to catch up,
         // and only move to a higher quality when the connection is twice as fast as it needs.
-        hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: slowLink() ? TUNE.slowLiveSyncPieces : TUNE.liveSyncPieces, liveMaxLatencyDurationCount: 40, maxLiveSyncPlaybackRate: 1,
+        hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: it.viaRelay ? 3 : slowLink() ? TUNE.slowLiveSyncPieces : TUNE.liveSyncPieces, liveMaxLatencyDurationCount: 40, maxLiveSyncPlaybackRate: 1,
                         maxBufferLength: 40, maxMaxBufferLength: 60, maxBufferSize: 30 * 1000 * 1000, backBufferLength: 8, maxBufferHole: 1,
                         startFragPrefetch: true, enableWorker: true, testBandwidth: true,
                         abrEwmaDefaultEstimate: Math.min(3000000, Math.max(250000, (store.get('netBw', 500000) || 500000) * 0.8)), abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
@@ -2153,7 +2189,7 @@
     const q = qualities().find((x) => x.group === g);
     let state = '';
     try { state = twp.isPaused() ? 'paused' : 'playing'; } catch (e) { state = 'loading'; }
-    $('q-now').textContent = state !== 'playing' ? 'Player: ' + (twEvent || state) : audioLabel ? audioLabel : (q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : 'Playing') + (net.samples >= 2 ? ' · ' + (net.bw / 1e6).toFixed(1) + ' Mb/s' : '');
+    $('q-now').textContent = state !== 'playing' ? 'Player: ' + (twEvent || state) : audioLabel ? audioLabel : (current.viaRelay ? 'Mac relay · ' : '') + (q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : 'Playing') + (net.samples >= 2 ? ' · ' + (net.bw / 1e6).toFixed(1) + ' Mb/s' : '');
   }
   $('q-btn').addEventListener('click', () => {
     if ($('q-btn').dataset.mode === 'old') { $('q-btn').dataset.mode = ''; setPlayerMsg(''); retryIt = null; if (oldPlayer) oldPlayer(); return; }
