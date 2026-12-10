@@ -302,7 +302,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 fast seek';
+  const APP_VERSION = '2026-12-10 seek fix';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1569,17 +1569,18 @@
     holdFor(v, slowLink() ? TUNE.slowRefillSec : TUNE.refillSec);
   }
   // Pause quietly (spinner, no pause icon) until `sec` seconds of video are loaded, then play.
+  // The video is never paused for this: the glasses refuse to restart sound without a pinch, which left the
+  // video stuck. Instead it plays at speed 0 while the reserve fills, then back at normal speed.
   function holdFor(v, sec) {
     if (smooth.holding) return;
+    try { v.playbackRate = 0; } catch (e) { return; }
+    if (v.playbackRate !== 0) return; // this browser can't: let the video resume by itself
     smooth.holding = true; setLoading(true);
-    try { v.pause(); } catch (e) { /* ignore */ }
     const t0 = Date.now();
+    const done = () => { clearInterval(wait); smooth.holding = false; try { v.playbackRate = 1; } catch (e) { /* ignore */ } };
     const wait = setInterval(() => {
-      if (!hls || $('pl-box').querySelector('video') !== v) { clearInterval(wait); smooth.holding = false; return; }
-      if (aheadOf(v) >= sec || Date.now() - t0 > 15000) {
-        clearInterval(wait); smooth.holding = false;
-        const pr = v.play(); if (pr && pr.catch) pr.catch(() => {});
-      }
+      if (!hls || $('pl-box').querySelector('video') !== v) { done(); return; }
+      if (aheadOf(v) >= sec || Date.now() - t0 > 15000) done();
     }, 250);
   }
 
@@ -1837,6 +1838,7 @@
     v.addEventListener('waiting', () => {
       twEvent = 'buffering'; if (started && !stallSince) stallSince = Date.now();
       setLoading(true);
+      if (Date.now() - seekAt < 20000) return; // waiting right after a jump is normal
       if (started) netStall();
       if (started && hls) smoothStall(v);
     });
@@ -1871,6 +1873,7 @@
     const it = playingIt;
     if (!it || reloading || current !== it || view !== 'player') return;
     reloading = true; lastReload = Date.now(); stallSince = 0;
+    if (it.vod) { try { const v = $('pl-box').querySelector('video'); if (v && v.currentTime > 5) savePos(it.vid, v.currentTime, seekDur()); } catch (e) { /* ignore */ } }
     const vol = (() => { try { return twp.getVolume(); } catch (e) { return null; } })();
     if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } hls = null; }
     if (ivs) { try { ivs.delete(); } catch (e) { /* ignore */ } ivs = null; }
@@ -1897,6 +1900,7 @@
     }
     if (v.paused) return;
     // 3) stuck buffering, or the picture froze without a buffering event
+    if (now - seekAt < 20000) return; // just jumped: give the new spot time to load
     const stuck = (stallSince && now - stallSince > 25000) || (now - lastProgress > 30000);
     if (stuck && now - lastReload > 20000) { reloadStream('reconnecting'); return; }
     // 2) drifting behind live
@@ -2145,6 +2149,7 @@
   // first and the video moves once, 0.9 s after the last one, so 8-hour videos are crossed in a few swipes.
   const SEEK_STEPS = [10, 30, 60, 120, 300, 600, 900];
   const sk = { dir: 0, idx: 0, t: 0, target: null, timer: null };
+  let seekAt = 0;
   function seekDur() { let d = 0; try { d = twp.getDuration(); } catch (e) { /* ignore */ } if (!isFinite(d) || !d) { const v = $('pl-box').querySelector('video'); try { d = v.seekable.end(v.seekable.length - 1); } catch (e) { d = current.seconds || 0; } } return d || current.seconds || 0; }
   function fmtStep(s) { return s < 60 ? s + ' s' : (s / 60) + ' min'; }
   function seekStep(dir) {
@@ -2167,7 +2172,12 @@
     clearTimeout(sk.timer);
     if (sk.target == null) return;
     const t = sk.target; sk.target = null;
+    seekAt = Date.now(); stallSince = 0;
+    // stop a running reserve-hold first, then jump
+    const v = $('pl-box').querySelector('video'); if (v && smooth.holding) { try { v.playbackRate = 1; } catch (e) { /* ignore */ } }
     try { twp.seek(t); } catch (e) { /* ignore */ }
+    if (current && current.vod) savePos(current.vid, t, seekDur());
+    try { if (v && v.paused && !userPaused) twp.play(); } catch (e) { /* ignore */ }
     setTimeout(() => { if (sk.target == null) $('seek-pop').hidden = true; }, 700);
     holdUI(6000);
   }
