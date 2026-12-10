@@ -112,16 +112,18 @@ async function kickVideos(slug, raw) {
   }).filter((v) => v.uuid);
   return new Response(JSON.stringify(list), { headers: Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'max-age=60' }, cors()) });
 }
+// Kick changed how videos play (Sept 2026): a playback address is minted per view with a POST to web.kick.com,
+// the same request Kick's own web player sends. The answer's playback_url.vod is a normal HLS master playlist.
 async function kickVodUrl(uuid) {
-  let r, j = null, last = '';
-  for (const u of ['https://web.kick.com/api/v1/video/' + uuid, 'https://kick.com/api/v1/videos/' + uuid, 'https://kick.com/api/v2/video/' + uuid, 'https://kick.com/api/v1/video/' + uuid]) {
-    r = await fetch(u, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
-    if (r.ok) { j = await r.json(); break; }
-    last += (last ? ', ' : '') + new URL(u).host + new URL(u).pathname.replace(uuid, '…') + ' ' + r.status;
-  }
-  if (!j) throw new Error('Kick video request failed (' + last + ')');
-  const src = j.source || (j.livestream && j.livestream.source);
-  if (!src) throw new Error('This Kick video has no playable source');
+  const r = await fetch('https://web.kick.com/api/v1/stream/' + uuid + '/playback', {
+    method: 'POST',
+    headers: { 'User-Agent': UA, Accept: 'application/json', 'Content-Type': 'application/json', Origin: 'https://kick.com', Referer: 'https://kick.com/' },
+    body: JSON.stringify({ video_player: { player: {} }, video_session: {}, user_session: { non_personalised_ads: true } })
+  });
+  if (!r.ok) throw new Error('Kick video request failed (' + r.status + ')');
+  const j = await r.json();
+  const src = (j.playback_url && j.playback_url.vod) || (j.data && j.data.playback_url && j.data.playback_url.vod) || '';
+  if (!src) throw new Error('This Kick video is for subscribers only, or Kick gave no address');
   return src;
 }
 
