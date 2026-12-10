@@ -294,7 +294,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 videos 2';
+  const APP_VERSION = '2026-12-10 smooth dot';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1602,9 +1602,10 @@
   // Measured, not guessed: every downloaded video piece is timed. "Load time ÷ play time" tells exactly
   // whether this link keeps up (below 1 = it keeps up). The app also learns the best speed this pair of
   // glasses has ever reached, so the dot is graded against YOUR glasses' link, not against a home internet line.
-  //   green  = you're getting the best your glasses' link delivers, and it plays smoothly
-  //   orange = playing smoothly, but below what your glasses can do at best (busy link, weak signal)
-  //   red    = even the lowest quality can't keep up: expect pauses
+  // The dot shows smoothness: how much video is loaded ahead, and whether downloading keeps up.
+  //   green  = a full reserve (30 s on videos; as much as the live delay allows on live) and still keeping up
+  //   orange = playing fine, reserve still filling or downloads only just keeping up
+  //   red    = reserve almost empty and shrinking, or it just paused: a pause is likely
   const net = { bw: 0, cap: 0, ttfb: 0, ratio: 0, stalls: [], samples: 0, best: +store.get('linkBest', 0) || 0, typical: +store.get('linkTypical', 0) || 0, lastSave: 0 };
   function netSample(bytes, ms, durS, ttfbMs) {
     if (!bytes || !ms || ms < 20) return;
@@ -1662,10 +1663,18 @@
     if (net.samples < 2 || !L.length) { dot.className = ''; return; }
     const now = Date.now();
     net.stalls = net.stalls.filter((t) => now - t < 60000);
-    const can = fitsLevel(L, net.bw), canBest = Math.max(0, fitsLevel(L, net.best));
+    const v = $('pl-box').querySelector('video');
+    let ahead = 0;
+    try { ahead = hls && v ? aheadOf(v) : ivs ? ivs.getBufferDuration() : 0; } catch (e) { /* ignore */ }
+    net.aheadHist = (net.aheadHist || []).concat([[now, ahead]]).filter((x) => now - x[0] < 10000);
+    const slope = net.aheadHist.length > 3 ? (ahead - net.aheadHist[0][1]) / ((now - net.aheadHist[0][0]) / 1000) : 0; // reserve gained per second
+    // live: the reserve can't be bigger than how far behind live the player sits
+    const liveRoom = (slowLink() ? TUNE.slowLiveSyncPieces : TUNE.liveSyncPieces) * 2;
+    const full = current.vod ? 30 : Math.max(6, liveRoom - 3);
+    const keepsUp = net.ratio > 0 && net.ratio < 0.95;
     let c;
-    if (can < 0 || net.ratio > 1.05 || net.stalls.length >= 3) c = 'r';
-    else if (can >= canBest && !net.stalls.some((t) => now - t < 45000) && net.ratio < 0.8) c = 'g';
+    if (net.stalls.some((t) => now - t < 20000) || (ahead < 4 && slope < 0) || (net.ratio > 1.1 && ahead < 8)) c = 'r';
+    else if (ahead >= full && keepsUp) c = 'g';
     else c = 'o';
     dot.className = c;
   }
@@ -1711,17 +1720,8 @@
     return { url: pick || lowest || master, pure: !!pick };
   }
 
-  async function kickVodSource(it) {
-    if (it.src) return it.src;
-    try {
-      const r = await fetchT('https://kick.com/api/v1/video/' + encodeURIComponent(it.vid), { credentials: 'omit' }, 10000);
-      if (r.ok) { const j = await r.json(); it.src = j.source || (j.livestream && j.livestream.source) || ''; }
-    } catch (e) { /* Kick refused */ }
-    return it.src || '';
-  }
   async function fastPlay(it, attempt) {
     let url;
-    if (it.pf === 'kk' && it.vod) await kickVodSource(it);
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
     if (proxy) {
       // Through your own proxy (like your friend's server): it fetches the stream address for the app.
@@ -2092,7 +2092,7 @@
 
   function destroyPlayer() {
     fbSend(); fb.t0 = 0; fb.last = 0;
-    net.stalls = []; net.bw = 0; net.cap = 0; net.ttfb = 0; net.ratio = 0; net.samples = 0; $('net-dot').hidden = true;
+    net.aheadHist = []; net.stalls = []; net.bw = 0; net.cap = 0; net.ttfb = 0; net.ratio = 0; net.samples = 0; $('net-dot').hidden = true;
     playingIt = null; stallSince = 0; ramp.on = false; smooth.holding = false; smooth.capUntil = 0; smooth.top = -1;
     if (twp && current && current.vod) { try { savePos(current.vid, twp.getCurrentTime(), twp.getDuration()); } catch (e) { /* ignore */ } }
     try { if (twp) twp.pause(); } catch (e) { /* ignore */ }
