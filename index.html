@@ -302,7 +302,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 mac relay';
+  const APP_VERSION = '2026-12-10 relay 360 outside';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1593,8 +1593,10 @@
   // load in under 80% of its play time for 10 s in a row, and moves down as soon as the current one doesn't keep up.
   function predictRatio(i) {
     const l = hls && hls.levels[smooth.order[i]]; if (!l || !net.cap) return 9;
-    const dur = 2;
-    return ((net.ttfb || 150) / 1000 + (l.bitrate * TUNE.pieceWeight * dur) / net.cap) / dur;
+    const dur = net.fragDur || 2;
+    // the Mac relay announces its real average rate; Twitch/Kick pieces run above what their playlist says
+    const rate = current && current.viaRelay ? (l.averageBitrate || l.bitrate) : l.bitrate * TUNE.pieceWeight;
+    return ((net.ttfb || 150) / 1000 + (rate * dur) / net.cap) / dur;
   }
   function pickLevel(pos) {
     if (!hls || pos < 0 || pos >= smooth.order.length) return;
@@ -1626,7 +1628,7 @@
     const thr = bytes * 8 / (ms / 1000);
     net.samples++;
     net.bw = net.bw ? net.bw * 0.7 + thr * 0.3 : thr;
-    if (durS) { const r = (ms / 1000) / durS; net.ratio = net.ratio ? net.ratio * 0.7 + r * 0.3 : r; }
+    if (durS) { net.fragDur = durS; const r = (ms / 1000) / durS; net.ratio = net.ratio ? net.ratio * 0.7 + r * 0.3 : r; }
     if (net.samples >= 4) {
       // best ever: slowly forgets so one lucky moment doesn't make green impossible forever
       net.best = Math.max(net.best * 0.995, net.bw);
@@ -1883,7 +1885,7 @@
                         abrEwmaFastLive: 5, abrEwmaSlowLive: 15, fragLoadingTimeOut: 20000, manifestLoadingTimeOut: 15000,
                         fragLoadingMaxRetry: 8, levelLoadingMaxRetry: 8, fragLoadingRetryDelay: 500, ...prefetchConfig() });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          const L = hls.levels.map((l, i) => ({ i, h: l.height || 0 })).filter((l) => l.h).sort((a, b) => a.h - b.h);
+          const L = hls.levels.map((l, i) => ({ i, h: l.height || 0, b: l.averageBitrate || l.bitrate || 0 })).filter((l) => l.h).sort((a, b) => (a.h - b.h) || (a.b - b.b));
           if (audioMode || !L.length) return;
           const use = L.filter((l) => l.h <= TOP_H);
           smooth.order = use.map((l) => l.i); smooth.pos = 0; smooth.goodSince = 0;

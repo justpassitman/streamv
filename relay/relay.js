@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-10 b';
+const VERSION = '2026-12-10 c';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -25,10 +25,12 @@ const REGISTRY = CONF.registry || 'https://speedlens.sy91es.workers.dev/relay';
 const WORK = path.join(os.tmpdir(), 'streamlens-relay');
 const SEG = 4; // seconds per piece: few requests (each costs ~1 s on the glasses) but quick to start
 const NO_TUNNEL = process.argv.includes('--no-tunnel');
-// Two sizes: 360p for home Wi-Fi (~0.6 Mb/s link), 240p for outside on the phone (~0.33 Mb/s)
+// Both levels are 360p, sized for OUTSIDE on the phone (the glasses' link there: ~0.33 Mb/s, ~0.49 with two
+// downloads at once). HEVC + a lower frame rate + Opus audio keep the picture sharp at a quarter megabit.
+//   hi: 360p 18 fps, ~0.22 Mb/s total     lo: 360p 13 fps, ~0.14 Mb/s total (weak signal)
 const TIERS = {
-  '360': { h: 360, fps: 24, vb: 280, max: 340, ab: 48 },
-  '240': { h: 240, fps: 20, vb: 150, max: 185, ab: 40 },
+  hi: { h: 360, fps: 18, vb: 185, max: 225, ab: 32 },
+  lo: { h: 360, fps: 13, vb: 110, max: 135, ab: 24 },
 };
 const ENCODER = CONF.encoder || pickEncoder();
 
@@ -41,7 +43,7 @@ function videoArgs(t) {
   const common = ['-vf', `scale=-2:${t.h}:flags=lanczos,fps=${t.fps}`, '-pix_fmt', 'yuv420p'];
   const gop = String(SEG * t.fps);
   if (ENCODER === 'libx265') {
-    return [...common, '-c:v', 'libx265', '-preset', 'faster', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k',
+    return [...common, '-c:v', 'libx265', '-preset', 'fast', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k',
       '-x265-params', `keyint=${gop}:min-keyint=${gop}:scenecut=0:rc-lookahead=15:aq-mode=3:log-level=error`];
   }
   if (ENCODER === 'hevc_videotoolbox') {
@@ -49,7 +51,8 @@ function videoArgs(t) {
   }
   return [...common, '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', Math.round(t.vb * 1.6) + 'k', '-maxrate', Math.round(t.max * 1.6) + 'k', '-bufsize', (t.max * 3) + 'k', '-g', gop, '-keyint_min', gop, '-sc_threshold', '0'];
 }
-const CODECS = ENCODER === 'libx264' ? 'avc1.4D401F,mp4a.40.2' : 'hvc1.1.6.L90.B0,mp4a.40.2';
+const CODECS = ENCODER === 'libx264' ? 'avc1.4D401F,opus' : 'hvc1.1.6.L90.B0,opus';
+const audioArgs = (t) => ['-c:a', 'libopus', '-b:a', t.ab + 'k', '-ac', '2', '-ar', '48000'];
 
 // ---------- source playlists (through the StreamLens worker, which already handles Twitch/Kick) ----------
 async function text(u) { const r = await fetch(u, { headers: { 'User-Agent': 'StreamLens-relay' } }); if (!r.ok) throw new Error(`source ${r.status}: ${(await r.text()).slice(0, 120)}`); return r.text(); }
@@ -117,7 +120,7 @@ async function liveSession(pf, id, tierName) {
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
   const src = await sourceVariant('live', pf, id, tier);
-  s.ff = ffmpeg(['-live_start_index', '-3', '-i', src, ...audioMap, ...videoArgs(tier), '-c:a', 'aac', '-b:a', tier.ab + 'k', '-ac', '2',
+  s.ff = ffmpeg(['-live_start_index', '-3', '-i', src, ...audioMap, ...videoArgs(tier), ...audioArgs(tier),
     ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist'])], s);
   log('live', key, ENCODER);
   return s;
@@ -147,7 +150,7 @@ function vodEncodeFrom(s, k) {
   // read the source a bit faster than real time so a reserve builds up, without racing hours ahead
   s.ff = ffmpeg(['-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...audioMap, ...videoArgs(s.tier),
     '-force_key_frames', `expr:gte(t,n_forced*${SEG})`, '-output_ts_offset', String(t0),
-    '-c:a', 'aac', '-b:a', s.tier.ab + 'k', '-ac', '2',
+    ...audioArgs(s.tier),
     ...hlsOut(s, ['-start_number', String(k), '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments',
       '-hls_segment_options', 'movflags=+frag_discont'])], s); // pieces keep their real position in the video
   log('encode', s.key, 'from', Math.round(t0) + 's');
@@ -174,7 +177,7 @@ function send(res, code, body, type) {
   res.end(body);
 }
 function master(kind, pf, id) {
-  const tiers = ['360', '240'];
+  const tiers = ['lo', 'hi']; // lowest first
   return '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n' + tiers.map((n) => {
     const t = TIERS[n], w = Math.round(t.h * 16 / 9 / 2) * 2;
     return `#EXT-X-STREAM-INF:BANDWIDTH=${(t.max + t.ab) * 1000},AVERAGE-BANDWIDTH=${(t.vb + t.ab) * 1000},RESOLUTION=${w}x${t.h},FRAME-RATE=${t.fps},CODECS="${CODECS}"\n${n}/index.m3u8?k=${CODE}`;
@@ -185,7 +188,7 @@ async function handle(req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   if (u.searchParams.get('k') !== CODE) return send(res, 403, 'wrong relay code');
   if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, v: VERSION, enc: ENCODER, sessions: [...sessions.keys()] }), 'application/json');
-  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(360|240)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
+  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(hi|lo)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
   if (file === 'master.m3u8') return send(res, 200, master(kind, pf, id), 'application/vnd.apple.mpegurl');
