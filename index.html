@@ -302,7 +302,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 relay fallback';
+  const APP_VERSION = '2026-12-10 volume fix';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1440,8 +1440,11 @@
 
   // Volume boost up to 200% with a compressor, so streams are louder on the glasses' speakers without distorting.
   const boost = { ctx: null, gain: null, el: null };
-  function setupBoost(v) {
+  // Off by default: sound routed through Web Audio escapes the glasses' own volume and mute (Neural Band),
+  // so it only turns on when you push Vol+ past 100% in the player, for that stream.
+  function setupBoost(v, force) {
     boost.gain = null; boost.el = v;
+    if (!force) return;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -1450,7 +1453,7 @@
       const gain = boost.ctx.createGain();
       const comp = boost.ctx.createDynamicsCompressor();
       comp.threshold.value = -20; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.2;
-      gain.gain.value = store.get('gain', 1.6);
+      gain.gain.value = 1.2;
       src.connect(gain); gain.connect(comp); comp.connect(boost.ctx.destination);
       boost.gain = gain;
       v.volume = 1;
@@ -1578,7 +1581,7 @@
     if (v.playbackRate !== 0) return; // this browser can't: let the video resume by itself
     smooth.holding = true; setLoading(true);
     const t0 = Date.now();
-    const done = () => { clearInterval(wait); smooth.holding = false; try { v.playbackRate = 1; } catch (e) { /* ignore */ } };
+    const done = () => { clearInterval(wait); smooth.holding = false; try { v.playbackRate = 1; } catch (e) { /* ignore */ } if (!v.paused && v.readyState >= 3) setLoading(false); };
     const wait = setInterval(() => {
       if (!hls || $('pl-box').querySelector('video') !== v) { done(); return; }
       if (aheadOf(v) >= sec || Date.now() - t0 > 15000) done();
@@ -1947,7 +1950,13 @@
       if (firstPlay && hls && slowLink() && TUNE.slowStartSec > 0 && aheadOf(v) < TUNE.slowStartSec) holdFor(v, TUNE.slowStartSec);
       firstPlay = false;
     });
-    v.addEventListener('timeupdate', () => { stallSince = 0; lastProgress = Date.now(); });
+    let lastT = -1;
+    v.addEventListener('timeupdate', () => {
+      stallSince = 0; lastProgress = Date.now();
+      // the picture is moving: never leave the loading circle on top of it
+      if (v.currentTime !== lastT && lastT >= 0 && !v.paused && !smooth.holding && !$('spinner').hidden) setLoading(false);
+      lastT = v.currentTime;
+    });
     await Promise.race([ok, failed]);
     playingIt = it; userPaused = false; lastProgress = Date.now();
     return true;
@@ -2301,7 +2310,14 @@
     if (needsSoundTap) { needsSoundTap = false; try { if (boost.ctx) boost.ctx.resume(); twp.setMuted(false); twp.play(); } catch (e) { /* ignore */ } toast('Sound on', 1200); return; }
     try {
       twp.setMuted(false);
-      const boosted = !!boost.gain && $('pl-box').querySelector('video');
+      const vid = $('pl-box').querySelector('video');
+      // Vol+ at 100%: switch this stream to the booster (up to 200%)
+      if (d > 0 && !boost.gain && vid && vid.volume >= 0.99) {
+        setupBoost(vid, true);
+        if (boost.gain) { boost.gain.gain.value = 1.2; toast('Volume 120% (boost on: the glasses’ volume gesture no longer changes this stream)', 3000); }
+        return;
+      }
+      const boosted = !!boost.gain && vid;
       const step = boosted ? d / 2 : d;
       const v = Math.max(0, Math.min(1, Math.round((twp.getVolume() + step) * 20) / 20));
       twp.setVolume(v); if (!boosted) store.set('volume', v);
