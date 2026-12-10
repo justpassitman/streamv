@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-10 j';
+const VERSION = '2026-12-10 k';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -315,12 +315,12 @@ async function checkUpdate(manual) {
     setTimeout(() => process.exit(0), 1500);
   } catch (e) { /* offline */ }
 }
-// Updates are pushed: when a new relay is published, the SpeedLens server calls this relay's /update
-// (through its tunnel). If you're watching, the update waits until the stream ends. A slow check every
-// 6 hours only catches pushes missed while the Mac was asleep.
+// Updates are pushed: when a new relay is published, the SpeedLens server calls this relay's /update once
+// (through its tunnel). If you're watching, the update waits until the stream ends. No timers: besides that,
+// the relay only checks once when it starts (catches an update sent while the Mac was asleep or off).
 let pendingUpdate = false;
 function updateWhenIdle() { if (sessions.size) pendingUpdate = true; else checkUpdate(); }
-if (!NO_TUNNEL) { setTimeout(checkUpdate, 60000); setInterval(checkUpdate, 6 * 60 * 60 * 1000); }
+if (!NO_TUNNEL) setTimeout(checkUpdate, 60000);
 // the menu bar's "Update now" touches this file
 setInterval(() => { const f = path.join(HOME, 'update-now'); if (fs.existsSync(f)) { fs.unlinkSync(f); checkUpdate(true); } }, 3000);
 process.on('SIGTERM', () => { for (const s of sessions.values()) stopSession(s); process.exit(0); });
