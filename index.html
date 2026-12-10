@@ -305,7 +305,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 mute';
+  const APP_VERSION = '2026-12-10 countdown';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1715,15 +1715,20 @@
 
   // Small spinner while the stream loads or buffers; the play button only shows once you can actually pause.
   function setLoading(on) {
+    const was = !$('spinner').hidden;
     $('spinner').hidden = !on;
     $('ui').classList.toggle('loading', !!on);
-    if (!on) { $('load-msg').hidden = true; load.stage = ''; }
-    else loadTick();
+    if (!on) { $('load-msg').hidden = true; load.stage = ''; load.shown = null; }
+    else { if (!was) { load.opStart = performance.now(); load.shown = null; } loadTick(); }
   }
   // ===== What the player is doing, under the loading circle =====
   // Starting: each step ("Checking your Mac relay…", "Getting the stream…"), then how much of the first
   // video is loaded. Buffering: % of the reserve it waits for, and the time left at the measured speed.
-  const load = { stage: '', need: 2 };
+  const load = { stage: '', need: 2, opStart: 0, shown: null, last: 0, phase: '', setupStart: 0 };
+  // Learned from your own sessions: how long setting up a stream takes (relay / direct), how long servers take
+  // to answer, how big a piece is, the link speed. Used to count down the parts that can't be measured live.
+  const tm = Object.assign({ setupRelay: 3, setupDirect: 2, ttfb: 0.8, pieceKB: 80, speed: 450000 }, store.get('timings', {}));
+  function learn(k, v, w) { if (!(v > 0) || !isFinite(v)) return; tm[k] = tm[k] * (1 - (w || 0.3)) + v * (w || 0.3); clearTimeout(learn.t); learn.t = setTimeout(() => store.set('timings', tm), 2000); }
   function loadStage(t) { if (t !== load.stage) load.t = performance.now(); load.stage = t; loadTick(); }
   function curRate() {
     try { const i = hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel; const l = hls.levels[i >= 0 ? i : 0]; return l.averageBitrate || l.bitrate || 0; } catch (e) { return 0; }
@@ -1733,25 +1738,36 @@
     if ($('spinner').hidden || view !== 'player') { m.hidden = true; return; }
     const v = $('pl-box').querySelector('video');
     const now = performance.now();
-    let text = load.stage || 'Loading…';
     const pr = dl.prog;
-    if (v && hls && pr) {
-      const dur = net.fragDur || 2;
-      const need = smooth.holding ? load.need : dur;                      // seconds of video it waits for
-      const ahead = smooth.holding ? Math.min(need, aheadOf(v)) : 0;
-      const frac = pr.total ? Math.min(1, pr.loaded / pr.total) : 0;     // part of the piece already received
-      const pct = Math.max(0, Math.min(99, Math.floor((ahead + frac * dur) / need * 100)));
-      // speed over the last ~1.5 s of real bytes
+    const speed = net.cap || tm.speed;                       // bits per second
+    const ttfb = (net.ttfb ? net.ttfb / 1000 : tm.ttfb);
+    const pieceBits = ((pr && pr.total) || tm.pieceKB * 1000) * 8;
+    const dur = net.fragDur || 2;
+    // seconds of work left, from what is measured right now
+    let rem;
+    if (load.phase === 'setup' || !pr) {
+      const avg = load.relayTry ? tm.setupRelay : tm.setupDirect;
+      rem = (load.phase === 'setup' ? Math.max(0.3, avg - (now - load.setupStart) / 1000) : 0) + ttfb + pieceBits / speed;
+    } else if (!pr.first) {
+      rem = Math.max(0.2, ttfb - (now - dl.t0) / 1000) + pieceBits / speed;
+    } else {
       dl.hist.push([now, pr.loaded]); while (dl.hist.length > 2 && now - dl.hist[0][0] > 1500) dl.hist.shift();
-      const h0 = dl.hist[0], bps = dl.hist.length > 1 && now > h0[0] ? (pr.loaded - h0[1]) / ((now - h0[0]) / 1000) : 0;
-      const label = smooth.holding ? 'Buffering' : (load.stage || 'Loading');
-      if (!pr.first) text = label + ' · waiting for the server ' + ((now - dl.t0) / 1000).toFixed(1) + ' s';
-      else if (pr.total && bps > 0) {
-        const piecesLeft = Math.max(0, Math.ceil((need - ahead) / dur) - 1);  // whole pieces still needed after this one
-        const left = ((pr.total - pr.loaded) + piecesLeft * pr.total) / bps;
-        text = label + ' ' + pct + '% · ' + (left < 1 ? 'almost there' : Math.ceil(left) + ' s left');
-      } else text = label + ' ' + pct + '%';
-    } else if (load.stage) text = load.stage + ' ' + ((now - (load.t || now)) / 1000).toFixed(0) + ' s';
+      const h0 = dl.hist[0];
+      const bps = dl.hist.length > 1 && now - h0[0] > 300 ? (pr.loaded - h0[1]) / ((now - h0[0]) / 1000) : speed / 8;
+      rem = Math.max(0, (pr.total || pieceBits / 8) - pr.loaded) / Math.max(1000, bps);
+    }
+    if (smooth.holding && v) {
+      const after = Math.max(0, Math.ceil((load.need - aheadOf(v)) / dur) - 1);   // whole pieces still needed after this one
+      rem += after * (pieceBits / speed + (TUNE.prefetch ? 0 : ttfb));
+    }
+    // countdown: goes down with the clock, jumps down when work finishes early, goes up only if clearly late
+    const dt = load.last ? (now - load.last) / 1000 : 0; load.last = now;
+    if (load.shown == null) load.shown = rem;
+    else { load.shown = Math.max(0, load.shown - dt); if (rem < load.shown) load.shown = rem; else if (rem > load.shown + (load.shown < 1 ? 0.3 : 0.8)) load.shown = rem; }
+    const elapsed = (now - (load.opStart || now)) / 1000;
+    const pct = Math.min(99, Math.floor(elapsed / (elapsed + load.shown + 0.001) * 100));
+    const label = smooth.holding ? 'Buffering' : (load.stage || 'Loading');
+    const text = label + ' ' + pct + '% · ' + (load.shown < 0.5 ? 'almost there' : Math.ceil(load.shown) + ' s left');
     if (m.textContent !== text) m.textContent = text;
     m.hidden = false;
   }
@@ -1821,6 +1837,7 @@
         let entry = pf.get(url);
         if (entry) pf.delete(url);
         else { this.ac = new AbortController(); const prog = { loaded: 0, total: 0, first: 0 }; entry = { prog, p: fetchPiece(url, prog, this.ac.signal) }; }
+        if (load.phase === 'setup') { learn(current && current.viaRelay ? 'setupRelay' : 'setupDirect', (st.loading.start - load.setupStart) / 1000); load.phase = 'piece'; }
         dl.prog = entry.prog; dl.t0 = st.loading.start; dl.hist = [];
         const limit = (config.loadPolicy && config.loadPolicy.maxLoadTimeMs) || config.timeout || 20000;
         let done = false;
@@ -1904,6 +1921,7 @@
   async function fastPlay(it, attempt) {
     let url;
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
+    load.phase = 'setup'; load.setupStart = performance.now(); load.relayTry = attempt === 1 && !!store.get('relayCode', '');
     loadStage(attempt > 1 ? 'Retrying (' + attempt + '/3)…' : store.get('relayCode', '') ? 'Checking your Mac relay…' : 'Getting the stream…');
     const rel = attempt === 1 ? await findRelay() : null;
     loadStage(rel ? 'Mac relay is preparing the stream…' : 'Getting the stream from ' + (it.pf === 'kk' ? 'Kick' : 'Twitch') + '…');
@@ -1997,6 +2015,7 @@
           try {
             const st = d.frag.stats || {}, ld = st.loading || {};
             netSample(st.loaded || st.total || 0, (ld.end || 0) - (ld.start || 0), d.frag.duration || 0, ld.first ? ld.first - ld.start : -1);
+            learn('pieceKB', (st.loaded || 0) / 1000, 0.2); if (ld.first) learn('ttfb', (ld.first - ld.start) / 1000, 0.2); if (net.cap) learn('speed', net.cap, 0.1);
             fbPiece(d.frag.level, st.loaded || st.total || 0, (ld.first || 0) - (ld.start || 0), (ld.end || 0) - (ld.start || 0), d.frag.duration || 0);
           } catch (e) { /* ignore */ }
         });
