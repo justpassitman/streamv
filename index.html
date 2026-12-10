@@ -288,7 +288,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-09 network dot';
+  const APP_VERSION = '2026-12-10 glasses link';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1207,6 +1207,7 @@
     if (!favs.length) notice(box, null, 'Search a Kick channel name, open it, then choose Add to favorites.');
     favs.forEach((s) => box.appendChild(channelRow(kickItem(s), 'Open', openChannel)));
     section(box, 'Player');
+    box.appendChild(el('div', 't3', linkSummary()));
     box.appendChild(el('div', 't3', 'App version: ' + APP_VERSION));
     bigButton(box, 'grey', 'Default quality: ' + QUALITY_LABEL[qPref], null, function () {
       qPref = Q_ORDER[(Q_ORDER.indexOf(qPref) + 1) % Q_ORDER.length]; store.set('quality', qPref);
@@ -1478,47 +1479,60 @@
     if (hls && smooth.top >= 0 && smooth.capUntil && Date.now() > smooth.capUntil) { smooth.capUntil = 0; try { hls.autoLevelCapping = smooth.top; } catch (e) { /* ignore */ } }
   }, 5000);
 
-  // ===== Network dot (top right of the player) =====
-  // The glasses get their data over a narrow link (Wi-Fi, or Bluetooth through the phone), often only
-  // 0.5–3 Mb/s. The dot compares the speed actually measured on the stream with what each quality needs:
-  //   green  = fast enough for the best quality for the lens (480p) with room to spare
-  //   orange = only lower qualities fit, but they play smoothly
+  // ===== Glasses link meter + network dot =====
+  // Measured, not guessed: every downloaded video piece is timed. "Load time ÷ play time" tells exactly
+  // whether this link keeps up (below 1 = it keeps up). The app also learns the best speed this pair of
+  // glasses has ever reached, so the dot is graded against YOUR glasses' link, not against a home internet line.
+  //   green  = you're getting the best your glasses' link delivers, and it plays smoothly
+  //   orange = playing smoothly, but below what your glasses can do at best (busy link, weak signal)
   //   red    = even the lowest quality can't keep up: expect pauses
-  // The measured speed is remembered, so the next stream starts with a realistic guess.
-  const net = { bw: 0, stalls: [] };
+  const net = { bw: 0, ratio: 0, stalls: [], samples: 0, best: +store.get('linkBest', 0) || 0, typical: +store.get('linkTypical', 0) || 0, lastSave: 0 };
+  function netSample(bytes, ms, durS) {
+    if (!bytes || !ms || ms < 20) return;
+    const thr = bytes * 8 / (ms / 1000);
+    net.samples++;
+    net.bw = net.bw ? net.bw * 0.7 + thr * 0.3 : thr;
+    if (durS) { const r = (ms / 1000) / durS; net.ratio = net.ratio ? net.ratio * 0.7 + r * 0.3 : r; }
+    if (net.samples >= 4) {
+      // best ever: slowly forgets so one lucky moment doesn't make green impossible forever
+      net.best = Math.max(net.best * 0.995, net.bw);
+      net.typical = net.typical ? net.typical * 0.98 + net.bw * 0.02 : net.bw;
+      if (Date.now() - net.lastSave > 10000) { net.lastSave = Date.now(); store.set('linkBest', Math.round(net.best)); store.set('linkTypical', Math.round(net.typical)); store.set('netBw', Math.round(net.bw)); }
+    }
+  }
   function netLevels() {
     let L = [];
     try {
       if (hls) L = hls.levels.map((l) => ({ h: l.height || 0, b: l.bitrate || 0 }));
       else if (ivs) L = (ivs.getQualities() || []).map((q) => ({ h: q.height || 0, b: q.bitrate || 0 }));
     } catch (e) { /* ignore */ }
-    const vid = L.filter((l) => l.h && l.b);
-    const use = (audioLabel || !vid.length ? L.filter((l) => l.b) : vid.filter((l) => l.h <= TOP_H)).sort((a, b) => a.b - b.b);
-    return use.length ? { low: use[0].b, top: use[use.length - 1].b } : null;
+    const vid = L.filter((l) => l.h && l.b && l.h <= TOP_H);
+    return (audioLabel || !vid.length ? L.filter((l) => l.b) : vid).sort((a, b) => a.b - b.b);
   }
+  // highest quality a given speed can carry without draining the reserve (25% headroom)
+  function fitsLevel(L, bw) { let k = -1; L.forEach((l, i) => { if (l.b <= bw * 0.75) k = i; }); return k; }
   function netStall() { net.stalls.push(Date.now()); }
   function netTick() {
     const dot = $('net-dot');
     if (view !== 'player' || !twp || !current) { dot.hidden = true; return; }
-    let bw = 0;
-    try { bw = hls ? hls.bandwidthEstimate : ivs ? ivs.getBandwidthEstimate() : 0; } catch (e) { /* ignore */ }
-    const lv = netLevels();
+    if (ivs && !hls) { try { const e = ivs.getBandwidthEstimate(); if (e > 0) { net.bw = net.bw ? net.bw * 0.7 + e * 0.3 : e; net.samples++; net.best = Math.max(net.best * 0.995, net.bw); } } catch (e) { /* ignore */ } }
+    const L = netLevels();
     dot.hidden = false;
-    if (!bw || !isFinite(bw) || !lv) { dot.className = ''; return; }
-    net.bw = net.bw ? net.bw * 0.7 + bw * 0.3 : bw;
-    store.set('netBw', Math.round(net.bw));
+    if (net.samples < 2 || !L.length) { dot.className = ''; return; }
     const now = Date.now();
     net.stalls = net.stalls.filter((t) => now - t < 60000);
-    const recent = net.stalls.filter((t) => now - t < 20000).length;
+    const can = fitsLevel(L, net.bw), canBest = Math.max(0, fitsLevel(L, net.best));
     let c;
-    if (net.bw >= lv.top * 1.5 && !net.stalls.length) c = 'g';
-    else if (net.bw >= lv.low * 1.3 && net.stalls.length < 3) c = 'o';
-    else c = 'r';
-    if (c === 'g' && recent) c = 'o';
+    if (can < 0 || net.ratio > 1.05 || net.stalls.length >= 3) c = 'r';
+    else if (can >= canBest && !net.stalls.some((t) => now - t < 45000) && net.ratio < 0.8) c = 'g';
+    else c = 'o';
     dot.className = c;
-    dot.dataset.kbps = Math.round(net.bw / 1000);
   }
   setInterval(netTick, 1000);
+  function linkSummary() {
+    const f = (b) => (b / 1e6).toFixed(1) + ' Mb/s';
+    return net.best ? 'Glasses link: usually ' + f(net.typical || net.best) + ', best ' + f(net.best) : 'Glasses link: not measured yet (play a stream)';
+  }
 
   // Small spinner while the stream loads or buffers; the play button only shows once you can actually pause.
   function setLoading(on) {
@@ -1619,7 +1633,7 @@
         hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: 5, liveMaxLatencyDurationCount: 40, maxLiveSyncPlaybackRate: 1,
                         maxBufferLength: 40, maxMaxBufferLength: 60, maxBufferSize: 30 * 1000 * 1000, backBufferLength: 8, maxBufferHole: 1,
                         startFragPrefetch: true, enableWorker: true, testBandwidth: true,
-                        abrEwmaDefaultEstimate: Math.min(3000000, Math.max(250000, (store.get('netBw', 500000) || 500000) * 0.8)), abrBandWidthFactor: 0.7, abrBandWidthUpFactor: 0.5,
+                        abrEwmaDefaultEstimate: Math.min(3000000, Math.max(250000, (store.get('netBw', 500000) || 500000) * 0.8)), abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
                         abrEwmaFastLive: 5, abrEwmaSlowLive: 15, fragLoadingTimeOut: 20000, manifestLoadingTimeOut: 15000,
                         fragLoadingMaxRetry: 8, levelLoadingMaxRetry: 8, fragLoadingRetryDelay: 500 });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -1628,6 +1642,12 @@
           hls.startLevel = L[0].i; // lowest picture first, for a fast start; the player climbs from there
           const top = L.filter((l) => l.h <= TOP_H).pop(); if (top) { hls.autoLevelCapping = top.i; smooth.top = top.i; }
           smooth.order = L.map((l) => l.i);
+        });
+        hls.on(Hls.Events.FRAG_LOADED, (_, d) => {
+          try {
+            const st = d.frag.stats || {}, ld = st.loading || {};
+            netSample(st.loaded || st.total || 0, (ld.end || 0) - (ld.start || 0), d.frag.duration || 0);
+          } catch (e) { /* ignore */ }
         });
         hls.on(Hls.Events.ERROR, (_, d) => {
           if (!d.fatal) return;
@@ -1898,7 +1918,7 @@
     const q = qualities().find((x) => x.group === g);
     let state = '';
     try { state = twp.isPaused() ? 'paused' : 'playing'; } catch (e) { state = 'loading'; }
-    $('q-now').textContent = state !== 'playing' ? 'Player: ' + (twEvent || state) : audioLabel ? audioLabel : (q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : 'Playing') + (net.bw ? ' · ' + (net.bw / 1e6).toFixed(1) + ' Mb/s' : '');
+    $('q-now').textContent = state !== 'playing' ? 'Player: ' + (twEvent || state) : audioLabel ? audioLabel : (q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : 'Playing') + (net.samples >= 2 ? ' · ' + (net.bw / 1e6).toFixed(1) + ' Mb/s' : '');
   }
   $('q-btn').addEventListener('click', () => {
     if ($('q-btn').dataset.mode === 'old') { $('q-btn').dataset.mode = ''; setPlayerMsg(''); retryIt = null; if (oldPlayer) oldPlayer(); return; }
@@ -1910,7 +1930,7 @@
   });
 
   function destroyPlayer() {
-    net.stalls = []; net.bw = 0; $('net-dot').hidden = true;
+    net.stalls = []; net.bw = 0; net.ratio = 0; net.samples = 0; $('net-dot').hidden = true;
     playingIt = null; stallSince = 0; ramp.on = false; smooth.holding = false; smooth.capUntil = 0; smooth.top = -1;
     if (twp && current && current.vod) { try { savePos(current.vid, twp.getCurrentTime(), twp.getDuration()); } catch (e) { /* ignore */ } }
     try { if (twp) twp.pause(); } catch (e) { /* ignore */ }
