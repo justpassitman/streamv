@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-10 c';
+const VERSION = '2026-12-10 d';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -31,6 +31,8 @@ const NO_TUNNEL = process.argv.includes('--no-tunnel');
 const TIERS = {
   hi: { h: 360, fps: 18, vb: 185, max: 225, ab: 32 },
   lo: { h: 360, fps: 13, vb: 110, max: 135, ab: 24 },
+  // audio-only mode: Opus 40 kb/s, about a tenth of Twitch's own audio-only stream (~0.35 Mb/s)
+  au: { audio: true, ab: 40 },
 };
 const ENCODER = CONF.encoder || pickEncoder();
 
@@ -52,7 +54,7 @@ function videoArgs(t) {
   return [...common, '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', Math.round(t.vb * 1.6) + 'k', '-maxrate', Math.round(t.max * 1.6) + 'k', '-bufsize', (t.max * 3) + 'k', '-g', gop, '-keyint_min', gop, '-sc_threshold', '0'];
 }
 const CODECS = ENCODER === 'libx264' ? 'avc1.4D401F,opus' : 'hvc1.1.6.L90.B0,opus';
-const audioArgs = (t) => ['-c:a', 'libopus', '-b:a', t.ab + 'k', '-ac', '2', '-ar', '48000'];
+const audioArgs = (t) => ['-c:a', 'libopus', '-b:a', t.ab + 'k', '-vbr', 'constrained', '-ac', '2', '-ar', '48000'];
 
 // ---------- source playlists (through the StreamLens worker, which already handles Twitch/Kick) ----------
 async function text(u) { const r = await fetch(u, { headers: { 'User-Agent': 'StreamLens-relay' } }); if (!r.ok) throw new Error(`source ${r.status}: ${(await r.text()).slice(0, 120)}`); return r.text(); }
@@ -68,10 +70,12 @@ async function sourceVariant(kind, pf, id, tier) {
   for (let i = 0; i < L.length; i++) {
     if (!L[i].startsWith('#EXT-X-STREAM-INF')) continue;
     const h = +((L[i].match(/RESOLUTION=\d+x(\d+)/) || [])[1] || 0); let u = L[i + 1];
-    if (h && u && !u.startsWith('#')) v.push({ h, u: new URL(u, mu).href });
+    if (u && !u.startsWith('#')) v.push({ h, u: new URL(u, mu).href });
   }
-  if (!v.length) throw new Error('no video in source');
+  if (tier.audio) { const a = v.find((x) => !x.h); if (a) return a.u; } // audio-only source if offered
+  if (!v.some((x) => x.h)) throw new Error('no video in source');
   v.sort((a, b) => a.h - b.h);
+  if (tier.audio) return v.find((x) => x.h).u; // otherwise the smallest video, its sound is the same
   return (v.find((x) => x.h >= tier.h * 1.3) || v[v.length - 1]).u;
 }
 async function mediaDuration(u) {
@@ -103,6 +107,8 @@ function ffmpeg(args, s) {
   return p;
 }
 const audioMap = ['-map', '0:v:0', '-map', '0:a:0?'];
+// what to encode for a tier: video + sound, or sound only
+const mapArgs = (t) => (t.audio ? ['-map', '0:a:0', '-vn'] : [...audioMap, ...videoArgs(t)]);
 function hlsOut(s, extra) {
   return ['-f', 'hls', '-hls_time', String(SEG), '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4',
     '-hls_segment_filename', path.join(s.dir, 's%d.m4s'), ...extra, path.join(s.dir, 'enc.m3u8')];
@@ -120,7 +126,7 @@ async function liveSession(pf, id, tierName) {
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
   const src = await sourceVariant('live', pf, id, tier);
-  s.ff = ffmpeg(['-live_start_index', '-3', '-i', src, ...audioMap, ...videoArgs(tier), ...audioArgs(tier),
+  s.ff = ffmpeg(['-live_start_index', '-3', '-i', src, ...mapArgs(tier), ...audioArgs(tier),
     ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist'])], s);
   log('live', key, ENCODER);
   return s;
@@ -148,8 +154,8 @@ function vodEncodeFrom(s, k) {
   s.from = k; s.exited = undefined;
   const t0 = k * SEG;
   // read the source a bit faster than real time so a reserve builds up, without racing hours ahead
-  s.ff = ffmpeg(['-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...audioMap, ...videoArgs(s.tier),
-    '-force_key_frames', `expr:gte(t,n_forced*${SEG})`, '-output_ts_offset', String(t0),
+  s.ff = ffmpeg(['-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...mapArgs(s.tier),
+    ...(s.tier.audio ? [] : ['-force_key_frames', `expr:gte(t,n_forced*${SEG})`]), '-output_ts_offset', String(t0),
     ...audioArgs(s.tier),
     ...hlsOut(s, ['-start_number', String(k), '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments',
       '-hls_segment_options', 'movflags=+frag_discont'])], s); // pieces keep their real position in the video
@@ -188,7 +194,7 @@ async function handle(req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   if (u.searchParams.get('k') !== CODE) return send(res, 403, 'wrong relay code');
   if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, v: VERSION, enc: ENCODER, sessions: [...sessions.keys()] }), 'application/json');
-  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(hi|lo)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
+  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(hi|lo|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
   if (file === 'master.m3u8') return send(res, 200, master(kind, pf, id), 'application/vnd.apple.mpegurl');

@@ -38,7 +38,7 @@ else
       set -- $(echo "$s" | tr '/' ' ')
       PF="Twitch"; [ "$2" = "kk" ] && PF="Kick"
       KIND="live"; [ "$1" = "vod" ] && KIND="video"
-      echo "--$PF $KIND · $3 · 360p ($4)"
+      echo "--$PF $KIND · $3 · $([ "$4" = au ] && echo "audio only" || echo "360p ($4)")"
     done
   else
     echo "StreamLens relay: running, idle"

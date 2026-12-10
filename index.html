@@ -302,7 +302,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 relay 360 outside';
+  const APP_VERSION = '2026-12-10 relay audio';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1813,11 +1813,12 @@
   async function fastPlay(it, attempt) {
     let url;
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
-    const rel = attempt === 1 && !audioOnly() ? await findRelay() : null;
+    const rel = attempt === 1 ? await findRelay() : null;
     it.viaRelay = !!rel;
     if (rel) {
       const code = store.get('relayCode', '');
-      url = rel + '/' + (it.vod ? 'vod' : 'live') + '/' + it.pf + '/' + encodeURIComponent(it.vod ? it.vid : it.login) + '/master.m3u8?k=' + code;
+      // audio-only mode: the relay sends sound only (Opus ~0.04 Mb/s), the lightest possible stream
+      url = rel + '/' + (it.vod ? 'vod' : 'live') + '/' + it.pf + '/' + encodeURIComponent(it.vod ? it.vid : it.login) + (audioOnly() ? '/au/index.m3u8?k=' : '/master.m3u8?k=') + code;
     } else if (proxy) {
       // Through your own proxy (like your friend's server): it fetches the stream address for the app.
       const segQ = CFG.proxySegments || attempt >= 2;
@@ -1835,7 +1836,8 @@
     } else { try { url = await twitchHlsUrl(it); } catch (e) { lastReason = 'Twitch blocked the request (needs the stream proxy)'; throw e; } }
     const audioMode = audioOnly();
     let pureAudio = false;
-    if (audioMode) {
+    if (audioMode && it.viaRelay) pureAudio = true;
+    else if (audioMode) {
       try { const a = await audioVariant(url); url = a.url; pureAudio = a.pure; } catch (e) { /* play the normal stream with the picture hidden */ }
     }
     if (current !== it) return true;
