@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-10 d';
+const VERSION = '2026-12-10 e';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -205,9 +205,10 @@ async function handle(req, res) {
     s.used = Date.now();
     if (file === 'index.m3u8') {
       const f = path.join(s.dir, 'enc.m3u8');
-      // first time: wait until two pieces exist, so the player starts with a small reserve
-      const end = Date.now() + 25000;
-      while (Date.now() < end) { try { const t = fs.readFileSync(f, 'utf8'); if ((t.match(/\.m4s/g) || []).length >= 2) break; } catch (e) { /* not yet */ } if (!s.ff && s.exited !== undefined) break; await sleep(200); }
+      // first time: answer as soon as one piece exists (players give up on slow playlist answers);
+      // if it isn't ready within 8 s, say so and the player asks again
+      const end = Date.now() + 8000;
+      while (Date.now() < end) { try { const t = fs.readFileSync(f, 'utf8'); if ((t.match(/\.m4s/g) || []).length >= 1) break; } catch (e) { /* not yet */ } if (!s.ff && s.exited !== undefined) break; await sleep(150); }
       if (!fs.existsSync(f)) return send(res, 503, 'stream not ready' + (s.err ? ': ' + s.err : ''));
       const body = fs.readFileSync(f, 'utf8').replace(/^(init\.mp4|s\d+\.m4s)$/gm, `$1?k=${CODE}`).replace(/URI="init\.mp4"/, `URI="init.mp4?k=${CODE}"`);
       return send(res, 200, body, 'application/vnd.apple.mpegurl');

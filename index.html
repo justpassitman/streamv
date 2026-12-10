@@ -303,7 +303,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 load info';
+  const APP_VERSION = '2026-12-10 relay sticks';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1886,7 +1886,7 @@
     const failed = new Promise((_, rej) => {
       v.addEventListener('error', () => { if (!started) { lastReason = lastReason || 'the video could not load'; rej(new Error('video error')); } });
       // through the Mac relay the first picture comes within ~10 s; if not, fall back to the direct stream sooner
-      const limit = it.viaRelay ? 18000 : 30000;
+      const limit = it.viaRelay ? 25000 : 30000;
       setTimeout(() => { if (!started) { lastReason = it.viaRelay ? 'Mac relay too slow, playing direct' : 'no video after 30 seconds'; rej(new Error('timeout')); } }, limit);
     });
     const ok = new Promise((res) => v.addEventListener('playing', () => { started = true; res(); }, { once: true }));
@@ -1924,7 +1924,7 @@
                         maxBufferLength: 40, maxMaxBufferLength: 60, maxBufferSize: 30 * 1000 * 1000, backBufferLength: 8, maxBufferHole: 1,
                         startFragPrefetch: true, enableWorker: true, testBandwidth: true,
                         abrEwmaDefaultEstimate: Math.min(3000000, Math.max(250000, (store.get('netBw', 500000) || 500000) * 0.8)), abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
-                        abrEwmaFastLive: 5, abrEwmaSlowLive: 15, fragLoadingTimeOut: 20000, manifestLoadingTimeOut: 15000,
+                        abrEwmaFastLive: 5, abrEwmaSlowLive: 15, fragLoadingTimeOut: 20000, manifestLoadingTimeOut: 20000, levelLoadingTimeOut: it.viaRelay ? 25000 : 12000, levelLoadingRetryDelay: 500,
                         fragLoadingMaxRetry: 8, levelLoadingMaxRetry: 8, fragLoadingRetryDelay: 500, ...prefetchConfig() });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           const L = hls.levels.map((l, i) => ({ i, h: l.height || 0, b: l.averageBitrate || l.bitrate || 0 })).filter((l) => l.h).sort((a, b) => (a.h - b.h) || (a.b - b.b));
@@ -2126,7 +2126,8 @@
           if (hls) { try { hls.destroy(); } catch (x) { /* ignore */ } hls = null; }
           if (ivs) { try { ivs.delete(); } catch (x) { /* ignore */ } ivs = null; }
           twp = null;
-          if (attempt < 3) { $('q-now').textContent = 'Reconnecting… (' + (attempt + 1) + '/3)'; await sleep(1500); }
+          if (it.viaRelay) toast('Mac relay didn’t answer in time (' + (lastReason || 'error') + '): playing directly', 3500);
+          if (attempt < 3) { $('q-now').textContent = 'Reconnecting… (' + (attempt + 1) + '/3)'; await sleep(it.viaRelay ? 300 : 1500); }
         }
       }
       if (current !== it) return;
