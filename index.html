@@ -302,7 +302,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 relay audio';
+  const APP_VERSION = '2026-12-10 relay fallback';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1847,7 +1847,9 @@
     let started = false;
     const failed = new Promise((_, rej) => {
       v.addEventListener('error', () => { if (!started) { lastReason = lastReason || 'the video could not load'; rej(new Error('video error')); } });
-      setTimeout(() => { if (!started) { lastReason = 'no video after 30 seconds'; rej(new Error('timeout')); } }, 30000);
+      // through the Mac relay the first picture comes within ~10 s; if not, fall back to the direct stream sooner
+      const limit = it.viaRelay ? 18000 : 30000;
+      setTimeout(() => { if (!started) { lastReason = it.viaRelay ? 'Mac relay too slow, playing direct' : 'no video after 30 seconds'; rej(new Error('timeout')); } }, limit);
     });
     const ok = new Promise((res) => v.addEventListener('playing', () => { started = true; res(); }, { once: true }));
     let engine = 'hls';
