@@ -102,7 +102,7 @@ async function kickVideos(slug) {
       uuid: vid.uuid || v.uuid || '', title: v.session_title || vid.title || 'Past broadcast',
       seconds: Math.round((+v.duration || 0) / 1000), created: v.start_time || v.created_at || vid.created_at || '',
       thumb: (v.thumbnail && (v.thumbnail.src || v.thumbnail.url)) || vid.thumbnail || '', views: +(vid.views || v.views || v.viewer_count || 0),
-      live: !!v.is_live
+      live: !!v.is_live, src: v.source || ''
     };
   }).filter((v) => v.uuid);
   return new Response(JSON.stringify(list), { headers: Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'max-age=60' }, cors()) });
