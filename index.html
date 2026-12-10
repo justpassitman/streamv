@@ -157,7 +157,13 @@
   .ui-bottom{position:absolute;left:0;right:0;bottom:0;padding:0 14px 14px}
   .time-row{display:flex;justify-content:space-between;font-size:14px;color:#ddd;font-variant-numeric:tabular-nums;padding:0 2px 6px}
   #q-now{color:#adadb8}
-  .bar{position:relative;height:4px;background:rgba(255,255,255,.3);border-radius:2px;margin-bottom:12px}
+  .bar{position:relative;display:block;width:100%;height:4px;padding:0;background:rgba(255,255,255,.3);border-radius:2px;margin-bottom:12px;pointer-events:auto}
+  .bar:focus{outline:none;height:12px;border-radius:6px;box-shadow:0 0 0 3px #fff;margin-top:-8px}
+  .bar:focus #p-dot{width:24px;height:24px;margin-left:-12px}
+  #seek-pop{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);background:rgba(0,0,0,.78);border-radius:16px;padding:10px 22px;text-align:center;z-index:25;pointer-events:none}
+  #seek-pop b{display:block;font-size:40px;font-weight:800;font-variant-numeric:tabular-nums}
+  #seek-pop span{font-size:18px;color:#bf94ff;font-weight:700}
+  .ctl.live{color:#fff;background:#eb0400;font-weight:800;letter-spacing:.5px}
   #p-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#9147ff;border-radius:2px}
   #p-dot{position:absolute;top:50%;width:13px;height:13px;margin-left:-6px;transform:translateY(-50%);background:#bf94ff;border-radius:50%;left:0}
   .ctl-row{display:flex;gap:8px}
@@ -169,7 +175,7 @@
   .spinner{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;
     border:4px solid rgba(255,255,255,.18);border-top-color:#bf94ff;animation:spin .8s linear infinite;pointer-events:none}
   @keyframes spin{to{transform:rotate(360deg)}}
-  .ui.loading .ui-mid{visibility:hidden}
+  .ui.loading #play-btn{opacity:0} /* the spinner takes its place; stays focusable so the focus isn't lost while seeking */
   #pl-box video{position:absolute;inset:0;width:100%;height:100%;background:#000;object-fit:contain}
   #fav-btn.on{color:#ffd23f}
   #audio-btn.on{color:#bf94ff}
@@ -265,13 +271,13 @@
         <div class="text"><div id="p-title"></div><div id="p-sub"></div></div>
       </div>
       <div class="ui-mid">
-        <button class="round" id="rew-btn" type="button" aria-label="Back 10 seconds"></button>
+        <button class="round" id="rew-btn" type="button" aria-label="Back (press again for bigger jumps)"></button>
         <button class="round big" id="play-btn" type="button" aria-label="Play or pause"></button>
-        <button class="round" id="fwd-btn" type="button" aria-label="Forward 10 seconds"></button>
+        <button class="round" id="fwd-btn" type="button" aria-label="Forward (press again for bigger jumps)"></button>
       </div>
       <div class="ui-bottom">
         <div class="time-row"><span id="t-cur"></span><span id="q-now"></span><span id="t-dur"></span></div>
-        <div class="bar" id="p-bar"><div id="p-fill"></div><div id="p-dot"></div></div>
+        <button class="bar" id="p-bar" type="button" aria-label="Seek: swipe left or right"><div id="p-fill"></div><div id="p-dot"></div></button>
         <div class="ctl-row">
           <button class="ctl" id="back-btn" type="button" aria-label="Back"></button>
           <button class="ctl" id="vdown-btn" type="button" aria-label="Volume down"></button>
@@ -279,10 +285,12 @@
           <button class="ctl" id="touch-btn" type="button" aria-label="Use the Twitch player buttons"></button>
           <button class="ctl" id="audio-btn" type="button" aria-label="Audio only"></button>
           <button class="ctl" id="fav-btn" type="button" aria-label="Favorite"></button>
+          <button class="ctl live" id="live-btn" type="button" aria-label="Back to live" hidden>LIVE</button>
           <button class="ctl q" id="q-btn" type="button" aria-label="Video quality"></button>
         </div>
       </div>
     </div>
+    <div id="seek-pop" hidden><b id="seek-t"></b><span id="seek-d"></span></div>
     <div id="player-msg" hidden></div>
   </section>
 
@@ -294,7 +302,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 smooth dot';
+  const APP_VERSION = '2026-12-10 fast seek';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -309,8 +317,8 @@
     user: S('<circle cx="12" cy="8.5" r="4" ' + st + '/><path d="M4.5 20a7.5 7.5 0 0 1 15 0" ' + st + '/>'),
     play: S('<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>'),
     pause: S('<path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z" fill="currentColor"/>'),
-    rew: S('<path d="M12 5a7.5 7.5 0 1 1-7 4.8" ' + st + '/><path d="M12 1.8v6.4L8 5z" fill="currentColor"/><text x="12.2" y="16" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" font-family="Arial">10</text>'),
-    fwd: S('<path d="M12 5a7.5 7.5 0 1 0 7 4.8" ' + st + '/><path d="M12 1.8v6.4L16 5z" fill="currentColor"/><text x="11.8" y="16" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" font-family="Arial">10</text>'),
+    rew: S('<path d="M11.5 6.5v11L3.5 12z" fill="currentColor"/><path d="M20.5 6.5v11L12.5 12z" fill="currentColor"/>'),
+    fwd: S('<path d="M12.5 6.5v11l8-5.5z" fill="currentColor"/><path d="M3.5 6.5v11l8-5.5z" fill="currentColor"/>'),
     volDown: S('<path d="M3.5 9h4l5-4v14l-5-4h-4z" fill="currentColor"/><path d="M16 9.5a3.5 3.5 0 0 1 0 5" ' + st + '/>'),
     volUp: S('<path d="M3.5 9h4l5-4v14l-5-4h-4z" fill="currentColor"/><path d="M16 9a4.5 4.5 0 0 1 0 6M18.6 6.4a8 8 0 0 1 0 11.2" ' + st + '/>'),
     headphones: S('<path d="M4 15.5V12a8 8 0 0 1 16 0v3.5" ' + st + '/><rect x="3" y="13.5" width="4.6" height="7" rx="1.6" fill="currentColor"/><rect x="16.4" y="13.5" width="4.6" height="7" rx="1.6" fill="currentColor"/>'),
@@ -871,9 +879,12 @@
   document.addEventListener('keydown', (e) => {
     const k = e.key;
     if (view === 'player') {
+      // controls hidden on a video: swipe left/right seeks straight away (no need to wake the controls first)
+      if (uiHidden && current && current.vod && twp && (k === 'ArrowLeft' || k === 'ArrowRight')) { e.preventDefault(); focusEl($('p-bar')); seekStep(k === 'ArrowRight' ? 1 : -1); return; }
       if (uiHidden && NAV_KEYS.includes(k)) { e.preventDefault(); showUI(); return; } // first press only wakes the controls
       showUI();
     }
+    if (view === 'player' && document.activeElement === $('p-bar') && (k === 'ArrowLeft' || k === 'ArrowRight')) { e.preventDefault(); seekStep(k === 'ArrowRight' ? 1 : -1); return; }
     if (k.startsWith('Arrow')) { e.preventDefault(); moveFocus(k); return; }
     if (e.target === qInput) {
       if (k === 'Enter') { e.preventDefault(); runSearch(qInput.value); }
@@ -1817,7 +1828,8 @@
       twp = videoAdapter(v);
       const pr = v.play(); if (pr && pr.catch) pr.catch((e) => { if (e && e.name === 'NotAllowedError') onPlayBlocked(); });
     }
-    if (it.vod) { const pos = getPos(it.vid); if (pos > 5) { v.addEventListener('loadedmetadata', () => { try { twp.seek(pos); } catch (e) { v.currentTime = pos; } }, { once: true }); toast('Resuming at ' + fmtTime(pos)); } }
+    if (it.startNearEnd) v.addEventListener('loadedmetadata', () => { const d = seekDur(); if (d > 90) { try { twp.seek(d - 60); } catch (e) { v.currentTime = d - 60; } toast('1 min behind live · swipe the bar to go further back', 3500); } }, { once: true });
+    else if (it.vod) { const pos = getPos(it.vid); if (pos > 5) { v.addEventListener('loadedmetadata', () => { try { twp.seek(pos); } catch (e) { v.currentTime = pos; } }, { once: true }); toast('Resuming at ' + fmtTime(pos)); } }
     v.addEventListener('playing', () => { setLoading(false); if (audioMode) twEvent = ''; });
     audioLabel = audioMode ? (pureAudio ? 'Audio only' : 'Audio only (video hidden)') : '';
     v.addEventListener('playing', () => { if (boost.gain && boost.ctx && boost.ctx.state !== 'running' && !needsSoundTap) { needsSoundTap = true; toast('Select Vol+ for sound', 3500); focusEl($('vup-btn')); } twEvent = ''; setPlayerMsg(''); $('play-btn').innerHTML = ICON.pause; try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ } showUI(); });
@@ -1900,7 +1912,10 @@
 
   function setControls(full, it) {
     const vod = !!it.vod;
-    $('rew-btn').hidden = !(full && vod); $('fwd-btn').hidden = !(full && vod);
+    $('rew-btn').hidden = !full; $('fwd-btn').hidden = !(full && vod);
+    $('rew-btn').setAttribute('aria-label', vod ? 'Back' : 'Rewind this broadcast');
+    $('live-btn').hidden = !(full && it.fromLive);
+    $('p-bar').disabled = !(full && vod);
     $('play-btn').hidden = !full; $('vdown-btn').hidden = !full; $('vup-btn').hidden = !full;
     $('q-btn').hidden = true;
     $('touch-btn').hidden = full; // the hand is only needed for Twitch's/Kick's own player
@@ -2104,6 +2119,7 @@
     $('pl-box').textContent = '';
   }
   function leavePlayer() {
+    clearTimeout(sk.timer); sk.target = null; $('seek-pop').hidden = true;
     clearTimeout(gateTimer); stopTouch();
     clearTimeout(uiTimer); uiHidden = false; $('ui').classList.remove('off');
     destroyPlayer();
@@ -2123,6 +2139,55 @@
       twp.seek(t); updateProgress(t, dur);
     } catch (e) { /* ignore */ }
   }
+  // ===== Fast seeking for the Neural Band =====
+  // Each swipe (on the seek bar) or pinch (on ⏪ ⏩) jumps; repeating in the same direction within 1.5 s
+  // makes the jumps bigger: 10 s, 30 s, 1 min, 2 min, 5 min, 10 min, 15 min. The jumps add up on a preview
+  // first and the video moves once, 0.9 s after the last one, so 8-hour videos are crossed in a few swipes.
+  const SEEK_STEPS = [10, 30, 60, 120, 300, 600, 900];
+  const sk = { dir: 0, idx: 0, t: 0, target: null, timer: null };
+  function seekDur() { let d = 0; try { d = twp.getDuration(); } catch (e) { /* ignore */ } if (!isFinite(d) || !d) { const v = $('pl-box').querySelector('video'); try { d = v.seekable.end(v.seekable.length - 1); } catch (e) { d = current.seconds || 0; } } return d || current.seconds || 0; }
+  function fmtStep(s) { return s < 60 ? s + ' s' : (s / 60) + ' min'; }
+  function seekStep(dir) {
+    if (!twp || !current || !current.vod) return;
+    const now = Date.now();
+    sk.idx = sk.dir === dir && now - sk.t < 1500 ? Math.min(SEEK_STEPS.length - 1, sk.idx + 1) : 0;
+    sk.dir = dir; sk.t = now;
+    const dur = seekDur();
+    let base = sk.target; if (base == null) { try { base = twp.getCurrentTime(); } catch (e) { base = 0; } }
+    const step = SEEK_STEPS[sk.idx];
+    sk.target = Math.max(0, Math.min(Math.max(0, dur - 3), base + dir * step));
+    $('seek-t').textContent = fmtTime(sk.target) + (dur ? ' / ' + fmtTime(dur) : '');
+    $('seek-d').textContent = (dir > 0 ? '+' : '−') + fmtStep(step) + (sk.idx < SEEK_STEPS.length - 1 ? '  ·  keep going for bigger jumps' : '');
+    $('seek-pop').hidden = false;
+    updateProgress(sk.target, dur);
+    clearTimeout(sk.timer); sk.timer = setTimeout(commitSeek, 900);
+    holdUI(8000);
+  }
+  function commitSeek() {
+    clearTimeout(sk.timer);
+    if (sk.target == null) return;
+    const t = sk.target; sk.target = null;
+    try { twp.seek(t); } catch (e) { /* ignore */ }
+    setTimeout(() => { if (sk.target == null) $('seek-pop').hidden = true; }, 700);
+    holdUI(6000);
+  }
+  // keep the controls up while seeking, so the next swipe seeks instead of just waking the controls
+  function holdUI(ms) { clearTimeout(uiTimer); uiHidden = false; $('ui').classList.remove('off'); uiTimer = setTimeout(hideUI, ms); }
+
+  // ===== Live: rewind = watch this broadcast from its replay, LIVE = back to live =====
+  async function liveRewind() {
+    const it = current; if (!it || it.vod) return;
+    toast('Opening this broadcast’s replay…', 2500);
+    let rep = null;
+    try {
+      if (it.pf === 'tw') { const id = it.id || (await twUserByLogin(it.login) || {}).id; if (id) rep = (await twVodsPage(id, 'archive')).items.find((v) => v.nowLive) || null; }
+      else rep = (await kickVodsPage(it.login, it.name)).items.find((v) => v.nowLive) || null;
+    } catch (e) { /* none */ }
+    if (current !== it) return;
+    if (!rep) { toast('No replay of this broadcast yet (the streamer may have replays turned off)', 3500); return; }
+    Object.assign(rep, { avatar: it.avatar, fromLive: it, startNearEnd: true });
+    await startPlayer(rep);
+  }
   function volume(d) {
     if (!twp) return;
     if (needsSoundTap) { needsSoundTap = false; try { if (boost.ctx) boost.ctx.resume(); twp.setMuted(false); twp.play(); } catch (e) { /* ignore */ } toast('Sound on', 1200); return; }
@@ -2136,8 +2201,10 @@
     } catch (e) { /* ignore */ }
   }
   $('play-btn').addEventListener('click', () => { if (!twp && retryIt && current === retryIt) { const it = retryIt; retryIt = null; setPlayerMsg(''); $('q-btn').dataset.mode = ''; current = null; startPlayer(it); return; } if (!twp) return; try { if (twp.isPaused()) { userPaused = false; twp.setMuted(false); twp.play(); } else { userPaused = true; twp.pause(); } } catch (e) { /* ignore */ } });
-  $('rew-btn').addEventListener('click', () => seek(-10));
-  $('fwd-btn').addEventListener('click', () => seek(10));
+  $('rew-btn').addEventListener('click', () => { if (current && !current.vod) liveRewind(); else seekStep(-1); });
+  $('fwd-btn').addEventListener('click', () => seekStep(1));
+  $('p-bar').addEventListener('click', () => commitSeek());
+  $('live-btn').addEventListener('click', () => { if (current && current.fromLive) startPlayer(current.fromLive); });
   $('vdown-btn').addEventListener('click', () => volume(-0.1));
   $('vup-btn').addEventListener('click', () => volume(0.1));
   $('back-btn').addEventListener('click', () => history.back());
