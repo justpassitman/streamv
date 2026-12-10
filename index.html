@@ -180,6 +180,7 @@
   #pl-box video{position:absolute;inset:0;width:100%;height:100%;background:#000;object-fit:contain}
   #fav-btn.on{color:#ffd23f}
   #audio-btn.on{color:#bf94ff}
+  #mute-btn.on{color:#ff4b4b}
   #audio-btn.on:focus{color:#0e0e10}
   #app.audio-mode #pl-box video{visibility:hidden}
   #fav-btn.on:focus{color:#0e0e10}
@@ -283,6 +284,7 @@
           <button class="ctl" id="back-btn" type="button" aria-label="Back"></button>
           <button class="ctl" id="vdown-btn" type="button" aria-label="Volume down"></button>
           <button class="ctl" id="vup-btn" type="button" aria-label="Volume up"></button>
+          <button class="ctl" id="mute-btn" type="button" aria-label="Mute"></button>
           <button class="ctl" id="touch-btn" type="button" aria-label="Use the Twitch player buttons"></button>
           <button class="ctl" id="audio-btn" type="button" aria-label="Audio only"></button>
           <button class="ctl" id="fav-btn" type="button" aria-label="Favorite"></button>
@@ -303,7 +305,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 relay steady';
+  const APP_VERSION = '2026-12-10 mute';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -321,6 +323,7 @@
     rew: S('<path d="M11.5 6.5v11L3.5 12z" fill="currentColor"/><path d="M20.5 6.5v11L12.5 12z" fill="currentColor"/>'),
     fwd: S('<path d="M12.5 6.5v11l8-5.5z" fill="currentColor"/><path d="M3.5 6.5v11l8-5.5z" fill="currentColor"/>'),
     volDown: S('<path d="M3.5 9h4l5-4v14l-5-4h-4z" fill="currentColor"/><path d="M16 9.5a3.5 3.5 0 0 1 0 5" ' + st + '/>'),
+    mute: S('<path d="M3.5 9h4l5-4v14l-5-4h-4z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5" ' + st + '/>'),
     volUp: S('<path d="M3.5 9h4l5-4v14l-5-4h-4z" fill="currentColor"/><path d="M16 9a4.5 4.5 0 0 1 0 6M18.6 6.4a8 8 0 0 1 0 11.2" ' + st + '/>'),
     headphones: S('<path d="M4 15.5V12a8 8 0 0 1 16 0v3.5" ' + st + '/><rect x="3" y="13.5" width="4.6" height="7" rx="1.6" fill="currentColor"/><rect x="16.4" y="13.5" width="4.6" height="7" rx="1.6" fill="currentColor"/>'),
     star: S('<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z" ' + st + '/>'),
@@ -338,7 +341,7 @@
   setIcon('home-favs', 'starOn'); setIcon('home-search', 'search'); setIcon('home-account', 'user');
   ['search-back', 'results-back', 'channel-back', 'account-back', 'login-back', 'favs-back', 'back-btn'].forEach((id) => setIcon(id, 'back'));
   setIcon('rew-btn', 'rew'); setIcon('play-btn', 'pause'); setIcon('fwd-btn', 'fwd');
-  setIcon('touch-btn', 'hand'); setIcon('vdown-btn', 'volDown'); setIcon('vup-btn', 'volUp');
+  setIcon('touch-btn', 'hand'); setIcon('vdown-btn', 'volDown'); setIcon('vup-btn', 'volUp'); setIcon('mute-btn', 'mute');
 
   // ================= helpers =================
   const store = {
@@ -1475,7 +1478,7 @@
     return {
       isPaused: () => v.paused, play: () => { const p = v.play(); if (p && p.catch) p.catch(onPlayBlocked); }, pause: () => v.pause(),
       getCurrentTime: () => v.currentTime || 0, getDuration: () => (isFinite(v.duration) ? v.duration : 0), seek: (t) => { v.currentTime = t; },
-      setVolume: (x) => boostVol.set(v, x), getVolume: () => boostVol.get(v), setMuted: (m) => { v.muted = !!m; }, getMuted: () => v.muted,
+      setVolume: (x) => boostVol.set(v, x), getVolume: () => boostVol.get(v), setMuted: (m) => { v.muted = muteLock || !!m; }, getMuted: () => v.muted,
       getQualities: () => (hls ? hls.levels.map((l, i) => ({ name: (l.height ? l.height + 'p' : 'Source') + (l.frameRate > 40 ? '60' : ''), group: String(i) })) : []),
       getQuality: () => (hls ? String(hls.currentLevel) : ''), setQuality: (g) => { if (hls) hls.currentLevel = g === 'auto' ? -1 : +g; }
     };
@@ -1485,7 +1488,7 @@
     return {
       isPaused: () => p.isPaused(), play: () => { try { p.play(); } catch (e) { onPlayBlocked(); } }, pause: () => p.pause(),
       getCurrentTime: () => p.getPosition() || 0, getDuration: () => { const d = p.getDuration(); return isFinite(d) ? d : 0; }, seek: (t) => p.seekTo(t),
-      setVolume: (x) => boostVol.set(v, x), getVolume: () => boostVol.get(v), setMuted: (m) => p.setMuted(!!m), getMuted: () => p.isMuted(),
+      setVolume: (x) => boostVol.set(v, x), getVolume: () => boostVol.get(v), setMuted: (m) => p.setMuted(muteLock || !!m), getMuted: () => p.isMuted(),
       getQualities: () => (p.getQualities() || []).map((q) => ({ name: name(q), group: q.name })),
       getQuality: () => { const q = p.getQuality(); return q ? q.name : ''; },
       setQuality: (g) => { if (g === 'auto') p.setAutoQualityMode(true); }
@@ -1721,7 +1724,7 @@
   // Starting: each step ("Checking your Mac relay…", "Getting the stream…"), then how much of the first
   // video is loaded. Buffering: % of the reserve it waits for, and the time left at the measured speed.
   const load = { stage: '', need: 2 };
-  function loadStage(t) { load.stage = t; loadTick(); }
+  function loadStage(t) { if (t !== load.stage) load.t = performance.now(); load.stage = t; loadTick(); }
   function curRate() {
     try { const i = hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel; const l = hls.levels[i >= 0 ? i : 0]; return l.averageBitrate || l.bitrate || 0; } catch (e) { return 0; }
   }
@@ -1729,23 +1732,30 @@
     const m = $('load-msg');
     if ($('spinner').hidden || view !== 'player') { m.hidden = true; return; }
     const v = $('pl-box').querySelector('video');
-    let text = load.stage;
-    if (v && hls && (v.readyState > 0 || smooth.holding || net.samples)) {
-      const need = smooth.holding ? load.need : 2;
-      const ahead = Math.min(need, aheadOf(v));
-      const pct = Math.max(0, Math.min(99, Math.round(ahead / need * 100)));
-      const rate = curRate(), cap = net.cap || net.bw;
-      let eta = '';
-      if (rate && cap) {
-        const left = (need - ahead) * rate / cap + (net.ttfb || 500) / 1000; // seconds of video still to load ÷ loading speed
-        eta = left < 1 ? ' · almost there' : left > 90 ? ' · about ' + Math.round(left / 60) + ' min left' : ' · about ' + Math.ceil(left) + ' s left';
-      }
-      text = (smooth.holding ? 'Buffering ' : (load.stage || 'Loading video') + ' ') + pct + '%' + eta;
-    }
-    m.textContent = text || 'Loading…';
+    const now = performance.now();
+    let text = load.stage || 'Loading…';
+    const pr = dl.prog;
+    if (v && hls && pr) {
+      const dur = net.fragDur || 2;
+      const need = smooth.holding ? load.need : dur;                      // seconds of video it waits for
+      const ahead = smooth.holding ? Math.min(need, aheadOf(v)) : 0;
+      const frac = pr.total ? Math.min(1, pr.loaded / pr.total) : 0;     // part of the piece already received
+      const pct = Math.max(0, Math.min(99, Math.floor((ahead + frac * dur) / need * 100)));
+      // speed over the last ~1.5 s of real bytes
+      dl.hist.push([now, pr.loaded]); while (dl.hist.length > 2 && now - dl.hist[0][0] > 1500) dl.hist.shift();
+      const h0 = dl.hist[0], bps = dl.hist.length > 1 && now > h0[0] ? (pr.loaded - h0[1]) / ((now - h0[0]) / 1000) : 0;
+      const label = smooth.holding ? 'Buffering' : (load.stage || 'Loading');
+      if (!pr.first) text = label + ' · waiting for the server ' + ((now - dl.t0) / 1000).toFixed(1) + ' s';
+      else if (pr.total && bps > 0) {
+        const piecesLeft = Math.max(0, Math.ceil((need - ahead) / dur) - 1);  // whole pieces still needed after this one
+        const left = ((pr.total - pr.loaded) + piecesLeft * pr.total) / bps;
+        text = label + ' ' + pct + '% · ' + (left < 1 ? 'almost there' : Math.ceil(left) + ' s left');
+      } else text = label + ' ' + pct + '%';
+    } else if (load.stage) text = load.stage + ' ' + ((now - (load.t || now)) / 1000).toFixed(0) + ' s';
+    if (m.textContent !== text) m.textContent = text;
     m.hidden = false;
   }
-  setInterval(loadTick, 400);
+  setInterval(loadTick, 250);
 
   function onPlayBlocked() {
     // The glasses refused sound: play muted and ask for one press of Vol+.
@@ -1781,44 +1791,68 @@
   // On the glasses every request waits ~1 s before data starts flowing (0.5 s+ outside). Asking for piece N+1
   // while piece N downloads hides that wait, and outside it also uses the extra speed of two downloads at once
   // (SpeedLens: 0.33 Mb/s with one, 0.49 Mb/s with several). Any problem in this path falls back to the normal loader.
-  const pf = new Map(); // url -> Promise<{ buf, first }>
+  // ===== Video piece loader: real download progress + downloading the next piece early =====
+  // Pieces are read as they arrive, so the loading text shows the real bytes received (not a guess), and the
+  // next piece starts while the current one finishes (hides the ~1 s wait each request has on the glasses).
+  // Light on the glasses: one counter updated per received chunk, the text redrawn 4 times a second while visible.
+  const pf = new Map(); // url -> { p: Promise<{ buf, first }>, prog }
+  const dl = { prog: null, t0: 0, hist: [] }; // the piece the player is waiting for
+  function fetchPiece(url, prog, signal) {
+    return fetch(url, { credentials: 'omit', signal }).then(async (r) => {
+      if (!r.ok) { const e = new Error('HTTP ' + r.status); e.code = r.status; throw e; }
+      const first = performance.now(); prog.first = first;
+      prog.total = +r.headers.get('content-length') || 0;
+      if (!r.body || !r.body.getReader) { const b = await r.arrayBuffer(); prog.loaded = b.byteLength; return { buf: b, first }; }
+      const rd = r.body.getReader(); const chunks = []; let n = 0;
+      for (;;) { const x = await rd.read(); if (x.done) break; chunks.push(x.value); n += x.value.length; prog.loaded = n; }
+      const out = new Uint8Array(n); let o = 0; chunks.forEach((c) => { out.set(c, o); o += c.length; });
+      return { buf: out.buffer, first };
+    });
+  }
   function prefetchConfig() {
-    if (!TUNE.prefetch || !window.Hls || !Hls.DefaultConfig || !Hls.DefaultConfig.loader) return {};
+    if (!window.Hls || !Hls.DefaultConfig || !Hls.DefaultConfig.loader) return {};
     const Base = Hls.DefaultConfig.loader;
-    class PrefetchLoader extends Base {
+    class PieceLoader extends Base {
       load(context, config, callbacks) {
         const frag = context.frag, url = context.url;
         const plain = frag && frag.type === 'main' && !context.rangeEnd && typeof frag.sn === 'number';
-        const next = () => { if (plain) try { prefetchAfter(frag); } catch (e) { /* ignore */ } };
-        const p = plain && pf.get(url);
-        if (p) {
-          pf.delete(url);
-          const st = this.stats; st.loading.start = performance.now();
-          p.then(({ buf, first }) => {
-            st.loading.first = Math.max(st.loading.start, first); st.loading.end = performance.now();
-            st.loaded = st.total = buf.byteLength;
-            callbacks.onSuccess({ url, data: buf }, st, context, null); next();
-          }).catch(() => super.load(context, config, callbacks)); // prefetch failed: load it the normal way
-          return;
-        }
-        const ok = callbacks.onSuccess;
-        super.load(context, config, Object.assign({}, callbacks, { onSuccess: (...a) => { ok(...a); next(); } }));
+        if (!plain) return super.load(context, config, callbacks); // headers, audio-only tracks: the normal way
+        const st = this.stats; st.loading.start = performance.now();
+        let entry = pf.get(url);
+        if (entry) pf.delete(url);
+        else { this.ac = new AbortController(); const prog = { loaded: 0, total: 0, first: 0 }; entry = { prog, p: fetchPiece(url, prog, this.ac.signal) }; }
+        dl.prog = entry.prog; dl.t0 = st.loading.start; dl.hist = [];
+        const limit = (config.loadPolicy && config.loadPolicy.maxLoadTimeMs) || config.timeout || 20000;
+        let done = false;
+        const timer = setTimeout(() => { if (done) return; done = true; try { this.ac && this.ac.abort(); } catch (e) { /* ignore */ } callbacks.onTimeout(st, context, null); }, limit);
+        this.cancel = () => { done = true; clearTimeout(timer); };
+        entry.p.then(({ buf, first }) => {
+          if (done) return; done = true; clearTimeout(timer);
+          st.loading.first = Math.max(st.loading.start, first); st.loading.end = performance.now();
+          st.loaded = st.total = buf.byteLength;
+          if (dl.prog === entry.prog) dl.prog = null;
+          callbacks.onSuccess({ url, data: buf }, st, context, null);
+          if (TUNE.prefetch) try { prefetchAfter(frag); } catch (e) { /* ignore */ }
+        }).catch((e) => {
+          if (done) return; done = true; clearTimeout(timer);
+          callbacks.onError({ code: e.code || 0, text: String(e.message || e) }, context, null, st);
+        });
       }
+      abort() { if (this.cancel) this.cancel(); try { this.ac && this.ac.abort(); } catch (e) { /* ignore */ } this.stats.aborted = true; }
+      destroy() { this.abort(); }
     }
-    return { fLoader: PrefetchLoader };
+    return { fLoader: PieceLoader };
   }
   function prefetchAfter(frag) {
     if (!hls || pf.size >= 2) return;
     const det = hls.levels[frag.level] && hls.levels[frag.level].details;
     const nf = det && det.fragments.find((f) => f.sn === frag.sn + 1);
     if (!nf || !nf.url || pf.has(nf.url)) return;
-    const p = fetch(nf.url, { credentials: 'omit' }).then(async (r) => {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const first = performance.now(); return { buf: await r.arrayBuffer(), first };
-    });
-    p.catch(() => {});
-    pf.set(nf.url, p);
-    setTimeout(() => { if (pf.get(nf.url) === p) pf.delete(nf.url); }, 60000); // never used (seek, level change)
+    const prog = { loaded: 0, total: 0, first: 0 };
+    const entry = { prog, p: fetchPiece(nf.url, prog) };
+    entry.p.catch(() => {});
+    pf.set(nf.url, entry);
+    setTimeout(() => { if (pf.get(nf.url) === entry) pf.delete(nf.url); }, 60000); // never used (seek, level change)
   }
 
   // ===== Mac relay =====
@@ -1902,6 +1936,7 @@
     if (current !== it) return true;
     loadStage(it.viaRelay ? 'Mac relay encoding' : 'Loading video');
     const v = document.createElement('video');
+    v.muted = muteLock; setTimeout(applyMute, 0);
     v.setAttribute('playsinline', ''); v.autoplay = true; v.preload = 'auto'; v.tabIndex = -1;
     const box = $('pl-box'); box.textContent = ''; box.appendChild(v);
     let started = false;
@@ -2281,7 +2316,7 @@
   });
 
   function destroyPlayer() {
-    pf.clear();
+    pf.clear(); dl.prog = null;
     fbSend(); fb.t0 = 0; fb.last = 0;
     net.aheadHist = []; net.stalls = []; net.bw = 0; net.cap = 0; net.ttfb = 0; net.ratio = 0; net.samples = 0; $('net-dot').hidden = true;
     playingIt = null; stallSince = 0; ramp.on = false; smooth.holding = false; smooth.capUntil = 0; smooth.top = -1;
@@ -2370,8 +2405,24 @@
     Object.assign(rep, { avatar: it.avatar, fromLive: it, startNearEnd: true });
     await startPlayer(rep);
   }
+  // ===== Mute: stays muted whatever happens (new stream, Vol+, restarts) until you press it again =====
+  let muteLock = !!store.get('muteLock', false);
+  function applyMute() {
+    const v = $('pl-box').querySelector('video');
+    if (v) v.muted = muteLock;
+    try { if (twp) twp.setMuted(muteLock); } catch (e) { /* ignore */ }
+    $('mute-btn').classList.toggle('on', muteLock);
+    $('mute-btn').setAttribute('aria-label', muteLock ? 'Unmute' : 'Mute');
+  }
+  $('mute-btn').addEventListener('click', () => {
+    muteLock = !muteLock; store.set('muteLock', muteLock); applyMute();
+    toast(muteLock ? 'Muted' : 'Sound on', 1200);
+  });
+  // anything that turns the sound back on while muted is undone at once
+  document.addEventListener('volumechange', (e) => { if (muteLock && e.target.tagName === 'VIDEO' && !e.target.muted) e.target.muted = true; }, true);
   function volume(d) {
     if (!twp) return;
+    if (muteLock) { toast('Muted: press the mute button to hear it', 1800); return; }
     if (needsSoundTap) { needsSoundTap = false; try { if (boost.ctx) boost.ctx.resume(); twp.setMuted(false); twp.play(); } catch (e) { /* ignore */ } toast('Sound on', 1200); return; }
     try {
       twp.setMuted(false);
