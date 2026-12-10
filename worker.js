@@ -5,6 +5,7 @@
 //
 // Endpoints:
 //   /twitch/live/<channel>.m3u8    /twitch/vod/<id>.m3u8    /kick/<channel>.m3u8
+//   /kick/videos/<channel>   (JSON list of Kick past broadcasts)    /kick/vod/<uuid>.m3u8
 //   /p?u=<playlist url>   (playlists, rewritten)          /s?u=<segment url>  (segments, passed through)
 // Add ?seg=1 to an endpoint to route video segments through the proxy as well.
 
@@ -32,6 +33,8 @@ async function handle(req) {
       const seg = url.searchParams.get('seg') === '1';
       if ((m = url.pathname.match(/^\/twitch\/live\/([a-z0-9_]{2,40})\.m3u8$/i))) return await playlist(await twitchUrl(m[1].toLowerCase(), false), url.origin, seg);
       if ((m = url.pathname.match(/^\/twitch\/vod\/(\d{3,20})\.m3u8$/))) return await playlist(await twitchUrl(m[1], true), url.origin, seg);
+      if ((m = url.pathname.match(/^\/kick\/videos\/([a-z0-9_-]{2,40})$/i))) return await kickVideos(m[1].toLowerCase());
+      if ((m = url.pathname.match(/^\/kick\/vod\/([0-9a-f-]{20,40})\.m3u8$/i))) return await playlist(await kickVodUrl(m[1].toLowerCase()), url.origin, seg);
       if ((m = url.pathname.match(/^\/kick\/([a-z0-9_-]{2,40})\.m3u8$/i))) return await playlist(await kickUrl(m[1].toLowerCase()), url.origin, seg);
       if (url.pathname === '/p') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return await playlist(u, url.origin, seg); }
       if (url.pathname === '/s') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return await segment(u, req); }
@@ -86,6 +89,31 @@ async function kickUrl(slug) {
   const j = await r.json();
   if (!j.playback_url) throw new Error('Channel offline');
   return j.playback_url;
+}
+
+// Kick past broadcasts of a channel, trimmed to what the app shows.
+async function kickVideos(slug) {
+  const r = await fetch('https://kick.com/api/v2/channels/' + slug + '/videos', { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+  if (!r.ok) throw new Error('Kick videos request failed (' + r.status + ')');
+  const j = await r.json();
+  const list = (Array.isArray(j) ? j : (j.data || [])).map((v) => {
+    const vid = v.video || {};
+    return {
+      uuid: vid.uuid || v.uuid || '', title: v.session_title || vid.title || 'Past broadcast',
+      seconds: Math.round((+v.duration || 0) / 1000), created: v.start_time || v.created_at || vid.created_at || '',
+      thumb: (v.thumbnail && (v.thumbnail.src || v.thumbnail.url)) || vid.thumbnail || '', views: +(vid.views || v.views || v.viewer_count || 0),
+      live: !!v.is_live
+    };
+  }).filter((v) => v.uuid);
+  return new Response(JSON.stringify(list), { headers: Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'max-age=60' }, cors()) });
+}
+async function kickVodUrl(uuid) {
+  const r = await fetch('https://kick.com/api/v1/video/' + uuid, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+  if (!r.ok) throw new Error('Kick video request failed (' + r.status + ')');
+  const j = await r.json();
+  const src = j.source || (j.livestream && j.livestream.source);
+  if (!src) throw new Error('This Kick video has no playable source');
+  return src;
 }
 
 // Fetch a playlist and rewrite every address in it: nested playlists go through this proxy,
