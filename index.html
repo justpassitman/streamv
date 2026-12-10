@@ -302,7 +302,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-10 seek fix';
+  const APP_VERSION = '2026-12-10 kick seek';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1650,7 +1650,8 @@
   // Every 2 minutes of watching, and when you leave the player, a short summary of how the video pieces
   // downloaded is sent to the SpeedLens database, so the player can be tuned to the glasses' real link.
   const FEEDBACK_URL = 'https://speedlens.sy91es.workers.dev/report';
-  const fb = { pieces: [], stalls: 0, t0: 0, last: 0 };
+  const fb = { pieces: [], stalls: 0, t0: 0, last: 0, errors: [] };
+  function fbError(e) { if (!fb.t0) fb.t0 = Date.now(); if (fb.errors.length < 40) fb.errors.push(e); }
   function fbPiece(level, bytes, ttfb, total, dur) {
     if (!fb.t0) fb.t0 = Date.now();
     let h = 0; try { h = hls.levels[level].height || 0; } catch (e) { /* ignore */ }
@@ -1659,11 +1660,11 @@
     if (Date.now() - (fb.last || fb.t0) > 120000) fbSend();
   }
   function fbSend() {
-    if (fb.pieces.length < 3) return;
+    if (fb.pieces.length < 3 && !fb.errors.length) return;
     const body = JSON.stringify({ app: 'streamlens', v: APP_VERSION, tune: TUNE.version, slow: slowLink(), cap: Math.round(net.cap), ttfb: Math.round(net.ttfb), label: 'watching', engine: hls ? 'hls' : ivs ? 'ivs' : '?',
       audio: !!audioLabel, secs: Math.round((Date.now() - (fb.last || fb.t0)) / 1000), stalls: fb.stalls,
-      bw: Math.round(net.bw), best: Math.round(net.best), pieces: fb.pieces, cols: ['height', 'bytes', 'ttfbMs', 'totalMs', 'durS'] });
-    fb.pieces = []; fb.stalls = 0; fb.last = Date.now();
+      bw: Math.round(net.bw), best: Math.round(net.best), pf: current ? current.pf : '', vod: !!(current && current.vod), errors: fb.errors, pieces: fb.pieces, cols: ['height', 'bytes', 'ttfbMs', 'totalMs', 'durS'] });
+    fb.pieces = []; fb.stalls = 0; fb.errors = []; fb.last = Date.now();
     try { fetch(FEEDBACK_URL, { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'text/plain' } }).catch(() => {}); } catch (e) { /* ignore */ }
   }
   function netTick() {
@@ -1816,10 +1817,20 @@
             fbPiece(d.frag.level, st.loaded || st.total || 0, (ld.first || 0) - (ld.start || 0), (ld.end || 0) - (ld.start || 0), d.frag.duration || 0);
           } catch (e) { /* ignore */ }
         });
+        let netFails = [];
         hls.on(Hls.Events.ERROR, (_, d) => {
+          const code = (d.response && d.response.code) || 0;
+          let host = ''; try { host = new URL((d.frag && d.frag.url) || (d.context && d.context.url) || d.url || '').host; } catch (e) { /* ignore */ }
+          fbError([d.details || d.type, code, host.replace(/^[^.]+\./, '*.'), d.fatal ? 1 : 0, Math.round(v.currentTime)]);
           if (!d.fatal) return;
           if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); } catch (e) { /* ignore */ } }
-          else if (started && d.type === Hls.ErrorTypes.NETWORK_ERROR) { try { hls.startLoad(); } catch (e) { /* ignore */ } }
+          else if (started && d.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            const now = Date.now(); netFails = netFails.filter((t) => now - t < 30000).concat(now);
+            // an expired or refused address (Kick videos get a fresh one per view): get a new one and continue
+            // from the same spot; otherwise just retry the download
+            if ([401, 403, 404, 410].includes(code) || (it.pf === 'kk' && it.vod) || netFails.length >= 2) reloadStream('refreshing the video');
+            else { try { hls.startLoad(); } catch (e) { /* ignore */ } }
+          }
           else if (!started) v.dispatchEvent(new Event('error'));
         });
         hls.loadSource(url); hls.attachMedia(v);
