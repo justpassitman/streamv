@@ -306,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 real rates';
+  const APP_VERSION = '2026-12-11 calm switching';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2101,7 +2101,7 @@
           const use = it.viaRelay || !tall.length ? L.filter((l) => l.h <= TOP_H) : tall;
           smooth.order = use.map((l) => l.i); smooth.pos = 0; smooth.goodSince = 0;
           // direct: 160p first (always keeps up). Mac relay: straight to the level your measured link carries.
-          if (it.viaRelay) smooth.pos = Math.min(smooth.order.length - 1, relayTierIndex());
+          if (it.viaRelay) { smooth.pos = Math.min(smooth.order.length - 1, relayTierIndex()); if (!relaySwitchAt) relaySwitchAt = Date.now(); } // no level change in the first 20 s, no step up in the first 3 min
           hls.startLevel = smooth.order[smooth.pos];
           try { hls.currentLevel = smooth.order[smooth.pos]; } catch (e) { /* ignore */ } // manual: the picker below decides
         });

@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 g';
+const VERSION = '2026-12-11 h';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -113,15 +113,19 @@ async function sourceVariant(kind, pf, id, tier) {
   for (let i = 0; i < L.length; i++) {
     if (!L[i].startsWith('#EXT-X-STREAM-INF')) continue;
     const h = +((L[i].match(/RESOLUTION=\d+x(\d+)/) || [])[1] || 0); let u = L[i + 1];
-    if (u && !u.startsWith('#')) v.push({ h, u: new URL(u, mu).href });
+    const bw = +((L[i].match(/[^-]BANDWIDTH=(\d+)/) || [])[1] || 0);
+    if (u && !u.startsWith('#')) v.push({ h, bw, u: new URL(u, mu).href });
   }
   if (tier.audio) { const a = v.find((x) => !x.h); if (a) return a.u; } // audio-only source if offered
   if (!v.some((x) => x.h)) throw new Error('no video in source');
-  v.sort((a, b) => a.h - b.h);
+  v.sort((a, b) => (a.h - b.h) || (a.bw - b.bw));
   if (tier.audio) return v.find((x) => x.h).u; // otherwise the smallest video, its sound is the same
-  // sources: 720p for the 30 fps level (more detail survives, decoded by the Mac's video chip), 480p for 20 fps,
-  // 360p for 15 fps (keeps the Mac's download small when the link is weak anyway)
-  return (v.find((x) => x.h >= tier.h * (tier.fps >= 30 ? 2 : tier.fps >= 20 ? 1.3 : 1)) || v[v.length - 1]).u;
+  // The SMALLEST source that covers the lens: 360p (~0.7-1 Mb/s download) for every level, 480p (~1.5 Mb/s) for
+  // the 30 fps one. 12-11: the 30 fps level pulled Twitch's 720p60 (~6 Mb/s) while another level still ran; with
+  // Chrome streams on the Mac at the same time the home line saturated and everything on the Mac dropped.
+  // Detail lost is nil: the output is 600x338 at ~0.1-0.25 Mb/s.
+  const need = tier.fps >= 30 ? 450 : tier.h;
+  return (v.find((x) => x.h >= need) || v.find((x) => x.h >= tier.h) || v[v.length - 1]).u;
 }
 async function mediaDuration(u) {
   const m = await text(u); let d = 0;
@@ -156,7 +160,16 @@ function stopSession(s) {
   fs.rm(s.dir, { recursive: true, force: true }, () => {});
   log('stop', s.key); keepAwake();
 }
-setInterval(() => { const now = Date.now(); for (const s of sessions.values()) if (now - s.used > 45000) stopSession(s); }, 5000);
+// unused pieces of work stop after 45 s; a live level the player has left (another level of the same channel is
+// in use) stops after 12 s, so the Mac never downloads two sources of one stream for long
+setInterval(() => {
+  const now = Date.now();
+  for (const s of [...sessions.values()]) {
+    const idle = now - s.used;
+    const replaced = s.kind === 'live' && [...sessions.values()].some((o) => o !== s && o.kind === 'live' && o.key.slice(0, o.key.lastIndexOf('/')) === s.key.slice(0, s.key.lastIndexOf('/')) && o.used > s.used);
+    if (idle > 45000 || (replaced && idle > 12000)) stopSession(s);
+  }
+}, 3000);
 
 function ffmpeg(args, s) {
   const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -404,7 +417,7 @@ async function register() {
 let tunnelProc = null, tunnelFails = 0;
 function tunnel() {
   const p = tunnelProc = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${PORT}`], { stdio: ['ignore', 'ignore', 'pipe'] });
-  p.stderr.on('data', (d) => { const m = String(d).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/); if (m && m[0] !== tunnelUrl) { tunnelUrl = m[0]; register(); } });
+  p.stderr.on('data', (d) => { const m = String(d).match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/); if (m && m[0] !== tunnelUrl) { tunnelUrl = m[0]; register(); } });
   p.on('exit', (c, sig) => { if (exitReason) return; log('tunnel stopped (' + (sig || c) + '), restarting in 5 s'); tunnelUrl = ''; tunnelProc = null; setTimeout(tunnel, 5000); });
 }
 // the tunnel can stay up while its public address stops working: check the address from outside every 5 min
