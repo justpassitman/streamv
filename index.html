@@ -306,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 5% steps';
+  const APP_VERSION = '2026-12-11 sound check';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1706,7 +1706,7 @@
   function fbSend() {
     if (fb.pieces.length < 3 && !fb.errors.length) return;
     const body = JSON.stringify({ app: 'streamlens', v: APP_VERSION, tune: TUNE.version, slow: slowLink(), cap: Math.round(net.cap), ttfb: Math.round(net.ttfb), label: 'watching', engine: (current && current.viaRelay ? 'relay-' : '') + (hls ? 'hls' : ivs ? 'ivs' : '?'),
-      audio: !!audioLabel, secs: Math.round((Date.now() - (fb.last || fb.t0)) / 1000), stalls: fb.stalls,
+      audio: !!audioLabel, snd: (() => { try { const v = $('pl-box').querySelector('video'); return { vol: v ? +v.volume.toFixed(2) : null, muted: v ? v.muted : null, paused: v ? v.paused : null, want: wantVol(), lock: muteLock, boost: !!boost.gain, tap: needsSoundTap }; } catch (e) { return null; } })(), secs: Math.round((Date.now() - (fb.last || fb.t0)) / 1000), stalls: fb.stalls,
       bw: Math.round(net.bw), best: Math.round(net.best), pf: current ? current.pf : '', vod: !!(current && current.vod), errors: fb.errors, pieces: fb.pieces, cols: ['height', 'bytes', 'ttfbMs', 'totalMs', 'durS'] });
     fb.pieces = []; fb.stalls = 0; fb.errors = []; fb.last = Date.now();
     try { fetch(FEEDBACK_URL, { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'text/plain' } }).catch(() => {}); } catch (e) { /* ignore */ }
@@ -2423,6 +2423,7 @@
       armGateHint(it);
     });
     twp.addEventListener(P.PLAYING, () => {
+      soundHint();
       twEvent = '';
       clearTimeout(gateTimer);
       stopTouch();
@@ -2604,11 +2605,17 @@
   });
   // anything that turns the sound back on while muted is undone at once
   document.addEventListener('volumechange', (e) => { if (muteLock && e.target.tagName === 'VIDEO' && !e.target.muted) e.target.muted = true; }, true);
+  let soundHinted = null;
+  function soundHint() {
+    if (soundHinted === current) return; soundHinted = current;
+    if (muteLock) toast('Sound off: the mute button is on (press it to hear)', 3500);
+    else if (wantVol() <= 0.15) toast('Volume ' + Math.round(wantVol() * 100) + '% (Vol+ to raise it)', 3000);
+  }
   // ===== Volume lock: the stream stays at YOUR level =====
   // 12-11: the volume kept climbing back to 60-70% after being turned down. Every restart of the stream (quality
   // change, reconnect, Mac relay switch) and the Kick player (IVS) put the video's volume back to 100% or to an
   // old value. Now the level set with Vol-/Vol+ (5% steps) is the only one: any other change is undone at once.
-  function wantVol() { return Math.max(0, Math.min(1, +store.get('volume', 0.5))); }
+  function wantVol() { const x = +store.get('volume', 0.5); return isFinite(x) ? Math.max(0.05, Math.min(1, x)) : 0.5; } // never 0: silence is the mute button
   function applyVolLock() {
     const v = $('pl-box').querySelector('video');
     if (v && !boost.gain && Math.abs(v.volume - wantVol()) > 0.004) v.volume = wantVol();
@@ -2618,7 +2625,7 @@
     const v = e.target; if (!v || v.tagName !== 'VIDEO' || boost.gain) return;
     if (Math.abs(v.volume - wantVol()) > 0.004) v.volume = wantVol();
   }, true);
-  document.addEventListener('playing', () => applyVolLock(), true);
+  document.addEventListener('playing', () => { applyVolLock(); soundHint(); }, true);
   function volume(d) {
     if (!twp) return;
     if (muteLock) { toast('Muted: press the mute button to hear it', 1800); return; }
@@ -2634,7 +2641,7 @@
       }
       const boosted = !!boost.gain && vid;
       const step = boosted ? d / 2 : d;
-      const v = Math.max(0, Math.min(1, Math.round((twp.getVolume() + step) * 20) / 20));
+      const v = Math.max(boosted ? 0 : 0.05, Math.min(1, Math.round((twp.getVolume() + step) * 20) / 20));
       if (!boosted) store.set('volume', v); twp.setVolume(v);
       toast('Volume ' + Math.round(v * (boosted ? 200 : 100)) + '%', 1200);
     } catch (e) { /* ignore */ }
