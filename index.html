@@ -306,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 no prewarm';
+  const APP_VERSION = '2026-12-11 streamlens server';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1682,8 +1682,8 @@
 
   // ===== Anonymous speed feedback (numbers only, no channel names) =====
   // Every 2 minutes of watching, and when you leave the player, a short summary of how the video pieces
-  // downloaded is sent to the SpeedLens database, so the player can be tuned to the glasses' real link.
-  const FEEDBACK_URL = 'https://speedlens.sy91es.workers.dev/report';
+  // downloaded is sent to the StreamLens server, so the player can be tuned to the glasses' real link.
+  const FEEDBACK_URL = 'https://streamlens.sy91es.workers.dev/report';
   // Bugs in the app itself (script errors) are reported right away (at most 5 per visit), so the automatic
   // self-review can see whether an update broke something on the glasses and fix it.
   let jsErrs = 0;
@@ -1953,7 +1953,7 @@
     if (!force && Date.now() - relay.t < 60000) return relay.ok ? relay.url : null;
     relay.t = Date.now(); relay.ok = false;
     try {
-      const r = await fetchT('https://speedlens.sy91es.workers.dev/relay?code=' + code, {}, 5000);
+      const r = await fetchT('https://streamlens.sy91es.workers.dev/relay?code=' + code, {}, 5000);
       const j = await r.json();
       relay.off = !!(j && (j.mode === 'off' || (!j.mode && j.enabled === 0)));
       if (j && j.url && !relay.off) {
@@ -1965,7 +1965,7 @@
   }
   // Automatic relay: StreamLens opening on the glasses wakes the Mac relay; closing StreamLens lets it rest
   // 3 minutes later (the glasses' screen turning off is not closing). Nothing is sent from a computer browser.
-  const RELAY_API = 'https://speedlens.sy91es.workers.dev/relay';
+  const RELAY_API = 'https://streamlens.sy91es.workers.dev/relay';
   let lastWake = 0;
   // The resting Mac has no tunnel: a wake starts it, and the server answers once the Mac's new tunnel is up
   // (usually 4-10 s). A play pressed meanwhile waits for this same wake instead of giving up on the relay.

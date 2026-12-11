@@ -30,7 +30,7 @@ owner opens in those tasks' sessions. They don't share memory, so they coordinat
    - Script errors on the glasses arrive in `reports` as app 'streamlens', label 'jserror'.
    - `index.html`, `config.js`: any session; bump `APP_VERSION` in index.html and `version.json` (same text).
    - `relay/relay.js`: any session; bump `VERSION`, then publish the update to the owner's Mac by opening
-     `https://speedlens.sy91es.workers.dev/relay/notify` once Cloudflare Pages has deployed (~1 min).
+     `https://streamlens.sy91es.workers.dev/relay/notify` once Cloudflare Pages has deployed (~1 min).
      The Mac updates when no stream is playing. From relay `2026-12-11 d` on, `menubar.sh`, `watchdog.sh`,
      `relayctl.sh`, `autoupdate.sh` update together with relay.js; only `install.sh` changes (and launchd plists) need the
      owner to rerun the installer: tell them.
@@ -43,13 +43,20 @@ owner opens in those tasks' sessions. They don't share memory, so they coordinat
      While streaming, the network guard (relay.js) must stay: one source at a time, sources <= 2.5 Mb/s, <= 6 encoder
      starts a minute, circuit breaker on failures. Never weaken it.
    - `worker.js` (stream proxy, Workers Builds deploys it from this repo on push).
+   - `server/worker.js`: the StreamLens server (worker `streamlens`, https://streamlens.sy91es.workers.dev): reports,
+     relay registry, hub WebSocket (RelayHub Durable Object), wake/leave/switch/notify. Any session may fix it; it is
+     deployed through the Cloudflare API (PUT /workers/scripts/streamlens, bindings exactly as server/wrangler.jsonc:
+     D1 `DB` + Durable Object `HUB` class RelayHub, observability on, no new migration); verify /ping after.
+   - Naming: StreamLens things are named StreamLens. SpeedLens (the connection tester, worker `speedlens`, repo
+     justpassitman/speedlens) is a separate project: don't change it or route StreamLens through it. Its old
+     /relay/* routes only forward to the StreamLens server for old app copies.
 5. Relay on/off. Default mode is 'auto': the Mac relay rests (no tunnel) until StreamLens opens on the glasses
    (app calls /relay/wake, pushed to the Mac over its hub WebSocket; the answer comes once its tunnel is up),
    and rests again 3 minutes after StreamLens is closed (/relay/leave on pagehide; screen off doesn't count), or
    after an hour without stream requests. When the owner asks to force it, use
-   `https://speedlens.sy91es.workers.dev/relay/switch?code=<relay code>&on=1` (always on), `on=0` (always off)
+   `https://streamlens.sy91es.workers.dev/relay/switch?code=<relay code>&on=1` (always on), `on=0` (always off)
    or `on=auto` (back to automatic). Relay code: D1 table `relays` (columns code, url, enabled, mode).
-6. Data: Cloudflare D1 `speedlens` (id ab9afa56-9a56-463e-8c9f-29841ed735d9): `reports` (SpeedLens tests
-   and StreamLens sessions), `relays` (code, tunnel url, enabled), `meta`. StreamLens sessions with
+6. Data: Cloudflare D1 (id ab9afa56-9a56-463e-8c9f-29841ed735d9; its name 'speedlens' is historical, D1 can't rename
+   it, the scheduled tasks use this id): `reports` (StreamLens sessions, relay reports, also SpeedLens tests), `relays` (code, tunnel url, enabled), `meta`. StreamLens sessions with
    `engine` starting with `relay-` went through the Mac relay (4 s pieces, 600x338 HEVC, levels lo/hi/max);
    others are direct Twitch/Kick (2 s pieces for Twitch, 10 s for Kick videos).
