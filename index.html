@@ -306,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 kick relay';
+  const APP_VERSION = '2026-12-11 no prewarm';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -679,7 +679,8 @@
   function liveCard(it, onPick) {
     const b = el('button', 'card'); b.type = 'button';
     let warm = null;
-    b.addEventListener('focus', () => { clearTimeout(warm); warm = setTimeout(() => relayPrewarm(it), 1200); });
+    // no relay prewarm while browsing (12-11: scrolling the list started a Twitch download on the Mac for every
+    // card that kept focus; the Mac now downloads only what you actually play)
     b.addEventListener('blur', () => clearTimeout(warm));
     const th = el('div', 'thumb');
     if (it.thumb) th.appendChild(img(it.thumb));
