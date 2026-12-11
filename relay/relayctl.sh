@@ -21,6 +21,34 @@ case "$1" in
     say "stopped from the menu bar"
     launchctl bootout "gui/$UIDN" "$PLIST" 2>/dev/null
     ;;
+  turbo)
+    # Twitch Turbo: paste the login token from twitch.tv (Chrome), saved only in this Mac's relay settings
+    T="$(osascript <<'OSA' 2>/dev/null
+set msg to "Twitch Turbo for StreamLens (no ads through your Mac relay)" & return & return & "1. In Chrome, open twitch.tv (logged in)." & return & "2. Press Option-Command-J (console)." & return & "3. Paste this line and press Enter:" & return & "document.cookie.split('; ').find(c=>c.startsWith('auth-token=')).split('=')[1]" & return & "4. Copy the result (without quotes) and paste it below." & return & return & "It stays on this Mac: only Twitch ever receives it. Logging out of twitch.tv cancels it."
+text returned of (display dialog msg default answer "" with hidden answer buttons {"Cancel", "Save"} default button "Save" with title "StreamLens relay")
+OSA
+)"
+    T="$(printf '%s' "$T" | tr -d "\"' \n\r")"
+    [ -z "$T" ] && exit 0
+    if ! printf '%s' "$T" | grep -Eq '^[a-z0-9]{20,40}$'; then osascript -e 'display alert "That does not look like a Twitch token (about 30 letters and digits). Nothing was saved."' 2>/dev/null; exit 0; fi
+    /usr/bin/python3 - "$D/config.json" "$T" <<'PY'
+import json, sys
+f, t = sys.argv[1], sys.argv[2]
+c = json.load(open(f)); c['twitchAuth'] = t
+open(f + '.new', 'w').write(json.dumps(c)); import os; os.chmod(f + '.new', 0o600); os.replace(f + '.new', f)
+PY
+    say "Twitch Turbo token saved"
+    launchctl kickstart -k "$JOB"
+    ;;
+  turbo-off)
+    /usr/bin/python3 - "$D/config.json" <<'PY'
+import json, sys, os
+f = sys.argv[1]; c = json.load(open(f)); c.pop('twitchAuth', None)
+open(f + '.new', 'w').write(json.dumps(c)); os.replace(f + '.new', f)
+PY
+    say "Twitch Turbo token removed"
+    launchctl kickstart -k "$JOB"
+    ;;
   sendlog)
     # the relay sends it if it runs; otherwise send it from here
     if launchctl print "$JOB" 2>/dev/null | grep -q "state = running"; then touch "$D/send-log"; else

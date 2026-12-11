@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 h';
+const VERSION = '2026-12-11 i';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -106,9 +106,39 @@ function sourceMaster(kind, pf, id) {
   return kind === 'live' ? `${SOURCE}/kick/${encodeURIComponent(id)}.m3u8` : `${SOURCE}/kick/vod/${encodeURIComponent(id)}.m3u8`;
 }
 // pick the smallest source variant that is still sharper than what we make (saves the Mac's bandwidth and work)
+// ---------- Twitch Turbo (no ads) ----------
+// With your Twitch login token saved on this Mac (menu bar: "Twitch Turbo"), the relay asks Twitch for the stream
+// as you, straight from this Mac, so Turbo applies: no ads. The token never leaves this Mac except to Twitch
+// (not to the StreamLens server, not to the glasses, never logged). Without it, or if Twitch refuses it, the
+// relay gets the stream anonymously as before.
+let turbo = CONF.twitchAuth ? 'checking' : 'off';
+async function twitchAsYou(kind, id) {
+  const vod = kind !== 'live';
+  const query = 'query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $vodID: ID!, $isVod: Boolean!, $playerType: String!) {' +
+    ' streamPlaybackAccessToken(channelName: $login, params: {platform: "web", playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isLive) { value signature __typename }' +
+    ' videoPlaybackAccessToken(id: $vodID, params: {platform: "web", playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isVod) { value signature __typename } }';
+  const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST',
+    headers: { 'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko', Authorization: 'OAuth ' + CONF.twitchAuth, 'Content-Type': 'text/plain;charset=UTF-8',
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' },
+    body: JSON.stringify({ operationName: 'PlaybackAccessToken_Template', query, variables: { isLive: !vod, login: vod ? '' : id, isVod: vod, vodID: vod ? id : '', playerType: 'site' } }) });
+  if (r.status === 401 || r.status === 403) { turbo = 'refused (log in to twitch.tv again and set a new token)'; throw new Error('token refused'); }
+  if (!r.ok) throw new Error('Twitch ' + r.status);
+  const j = await r.json();
+  const t = j && j.data && (vod ? j.data.videoPlaybackAccessToken : j.data.streamPlaybackAccessToken);
+  if (!t || !t.value) { const e = JSON.stringify((j && j.errors) || '').slice(0, 160); if (/auth|token|unauthor/i.test(e)) turbo = 'refused (log in to twitch.tv again and set a new token)'; throw new Error('no token ' + e); }
+  // what Twitch says about this request: logged in as you, with Turbo or not
+  let info = {}; try { info = JSON.parse(t.value); } catch (e) { /* unknown format */ }
+  turbo = info.turbo === true ? 'active: no ads' : info.user_id ? 'signed in, but Twitch says this account has no Turbo' : 'signed in';
+  const q = new URLSearchParams({ sig: t.signature, token: t.value, allow_source: 'true', allow_audio_only: 'true', fast_bread: 'true',
+    p: String(Math.floor(Math.random() * 999999)), player_backend: 'mediaplayer', playlist_include_framerate: 'true', supported_codecs: 'avc1' });
+  return vod ? 'https://usher.ttvnw.net/vod/' + id + '.m3u8?' + q : 'https://usher.ttvnw.net/api/channel/hls/' + id + '.m3u8?' + q;
+}
 async function sourceVariant(kind, pf, id, tier) {
-  const mu = sourceMaster(kind, pf, id);
-  const m = await text(mu);
+  let mu = sourceMaster(kind, pf, id), m = null;
+  if (pf === 'tw' && CONF.twitchAuth) {
+    try { const u = await twitchAsYou(kind, id); m = await text(u); mu = u; } catch (e) { log('Twitch Turbo: using the normal stream (' + e.message.replace(/OAuth \S+/g, '') + ')'); if (turbo === 'checking' || turbo.startsWith('active') || turbo.startsWith('signed')) turbo = 'not used for the last stream (' + e.message.slice(0, 60) + ')'; }
+  }
+  if (m === null) m = await text(mu);
   const L = m.split('\n').map((s) => s.trim()); const v = [];
   for (let i = 0; i < L.length; i++) {
     if (!L[i].startsWith('#EXT-X-STREAM-INF')) continue;
@@ -440,7 +470,7 @@ function liveSpeed() {
   return 0;
 }
 function writeStatus() {
-  const lines = [`version=${VERSION}`, `autoupdate=${CONF.autoUpdate !== false ? 'on' : 'off'}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${mode === 'off' ? 'off' : paused ? 'resting' : sessions.size ? 'encoding' : 'idle'}`, `mode=${mode}`,
+  const lines = [`turbo=${turbo}`, `version=${VERSION}`, `autoupdate=${CONF.autoUpdate !== false ? 'on' : 'off'}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${mode === 'off' ? 'off' : paused ? 'resting' : sessions.size ? 'encoding' : 'idle'}`, `mode=${mode}`,
     `speed=${liveSpeed() || ''}`, ...[...sessions.keys()].map((k) => `session=${k}`)];
   fs.writeFile(path.join(HOME, 'status.txt'), lines.join('\n') + '\n', () => {});
 }

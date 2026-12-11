@@ -71,6 +71,15 @@ echo "Relay code: $CODE | font=Menlo"
 echo "Copy StreamLens setup link | bash=/bin/bash param1=-c param2='printf https://streamlens.pages.dev/?relay=$CODE | pbcopy' terminal=false"
 echo "Open log | bash=/usr/bin/open param1=-a param2=Console param3=$D/relay.log terminal=false"
 echo "Send log to Claude (for a problem) | bash=$CTL param1=sendlog terminal=false"
+TURBO="$(echo "$STATUS" | sed -n 's/^turbo=//p')"
+if [ -z "$TURBO" ] || [ "$TURBO" = "off" ]; then
+  echo "Twitch Turbo: not set (ads) · Set up… | bash=$CTL param1=turbo terminal=false refresh=true"
+else
+  case "$TURBO" in active*) C="#2bd96b";; refused*|*"no Turbo"*|"not used"*) C="#ffa31a";; *) C="#888888";; esac
+  echo "Twitch Turbo: $TURBO | color=$C"
+  echo "--Paste a new token… | bash=$CTL param1=turbo terminal=false refresh=true"
+  echo "--Remove token | bash=$CTL param1=turbo-off terminal=false refresh=true"
+fi
 AU="$(echo "$STATUS" | sed -n 's/^autoupdate=//p')"
 if [ "$AU" = "off" ]; then
   echo "Automatic updates: off (turn on) | bash=$D/autoupdate.sh param1=on terminal=false refresh=true"
