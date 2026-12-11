@@ -306,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 review fixes';
+  const APP_VERSION = '2026-12-11 kick relay';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1626,7 +1626,7 @@
       if (now - relaySwitchAt < (up ? 180000 : 20000) || reloading) return;
       relaySwitchAt = now; relayTierPref = pos; smooth.pos = pos; smooth.goodSince = 0;
       const rel = relay.url, it = current;
-      if (rel) fetch(rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + RELAY_TIERS[pos] + '/index.m3u8?k=' + relayCode()).catch(() => {});
+      if (rel) fetch(rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + RELAY_TIERS[pos] + '/index.m3u8?k=' + relayCode() + relaySrc(it)).catch(() => {});
       setTimeout(() => { if (current === it) reloadStream(up ? 'better quality' : 'lighter quality'); }, up ? 3000 : 500);
       return;
     }
@@ -1969,6 +1969,9 @@
   // The resting Mac has no tunnel: a wake starts it, and the server answers once the Mac's new tunnel is up
   // (usually 4-10 s). A play pressed meanwhile waits for this same wake instead of giving up on the relay.
   let wakeP = null;
+  // Kick live: the glasses already got the stream address from Kick (Kick refuses the server's own request with
+  // 403); hand it to the Mac so it doesn't have to ask Kick itself
+  function relaySrc(it) { return it && it.pf === 'kk' && !it.vod && it.hls ? '&src=' + encodeURIComponent(it.hls) : ''; }
   function relayWake() {
     const code = relayCode(); if (!code) return Promise.resolve();
     if (wakeP) return wakeP;
@@ -2004,7 +2007,7 @@
     if (!it || it.vod || audioOnly() || view === 'player') return;
     const rel = relay.ok ? relay.url : await findRelay(); if (!rel) return;
     const key = it.pf + '/' + it.login; if (key === lastWarm) return; lastWarm = key;
-    const u = rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + RELAY_TIERS[relayTierIndex()] + '/index.m3u8?k=' + relayCode();
+    const u = rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + RELAY_TIERS[relayTierIndex()] + '/index.m3u8?k=' + relayCode() + relaySrc(it);
     fetch(u).catch(() => {}); // the Mac starts encoding; stops by itself after 45 s if you don't open it
     setTimeout(() => { if (lastWarm === key) lastWarm = ''; }, 40000);
   }
@@ -2031,7 +2034,7 @@
     if (rel) {
       const code = relayCode();
       // audio-only mode: the relay sends sound only (Opus ~0.04 Mb/s), the lightest possible stream
-      url = rel + '/' + (it.vod ? 'vod' : 'live') + '/' + it.pf + '/' + encodeURIComponent(it.vod ? it.vid : it.login) + (audioOnly() ? '/au/index.m3u8?k=' : '/master.m3u8?k=') + code;
+      url = rel + '/' + (it.vod ? 'vod' : 'live') + '/' + it.pf + '/' + encodeURIComponent(it.vod ? it.vid : it.login) + (audioOnly() ? '/au/index.m3u8?k=' : '/master.m3u8?k=') + code + relaySrc(it);
     } else if (proxy) {
       // Through your own proxy (like your friend's server): it fetches the stream address for the app.
       const segQ = CFG.proxySegments || attempt >= 2;

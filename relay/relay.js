@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 m';
+const VERSION = '2026-12-11 n';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -101,7 +101,15 @@ const audioArgs = (t) => ['-c:a', 'libopus', '-b:a', t.ab + 'k', '-vbr', 'constr
 
 // ---------- source playlists (through the StreamLens worker, which already handles Twitch/Kick) ----------
 async function text(u) { const r = await fetch(u, { headers: { 'User-Agent': 'StreamLens-relay' } }); if (!r.ok) throw new Error(`source ${r.status}: ${(await r.text()).slice(0, 120)}`); return r.text(); }
+// Kick live: the glasses pass the stream address they got from Kick (?src=); Kick answers the server's own
+// request with 403. Only Kick/IVS stream hosts are accepted.
+const srcHint = new Map();
+function noteSrc(pf, id, src) {
+  if (pf !== 'kk' || !src) return;
+  try { const h = new URL(src); if (h.protocol === 'https:' && /(^|\.)(live-video\.net|kick\.com)$/.test(h.hostname)) srcHint.set(id.toLowerCase(), src); } catch (e) { /* ignore */ }
+}
 function sourceMaster(kind, pf, id) {
+  if (pf === 'kk' && kind === 'live' && srcHint.has(id.toLowerCase())) return srcHint.get(id.toLowerCase());
   if (pf === 'tw') return `${SOURCE}/twitch/${kind === 'live' ? 'live' : 'vod'}/${encodeURIComponent(id)}.m3u8`;
   return kind === 'live' ? `${SOURCE}/kick/${encodeURIComponent(id)}.m3u8` : `${SOURCE}/kick/vod/${encodeURIComponent(id)}.m3u8`;
 }
@@ -321,6 +329,8 @@ function guardCheck() {
   guard.starts.push(now);
 }
 async function guardFail(why) {
+  // only network-type failures count: Kick or Twitch refusing a request (4xx) is not network trouble
+  if (/\b4\d\d\b/.test(String(why)) && !/\b5\d\d\b.*fetch failed/.test(String(why))) return;
   guard.fails++;
   if (guard.fails < 2 && (await online())) return;
   for (const s of [...sessions.values()]) stopSession(s);
@@ -493,6 +503,9 @@ async function handle(req, res) {
   const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(max|hi|lo|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
+  noteSrc(pf, id, u.searchParams.get('src'));
+  // a stream is being watched: a 'closed' message that arrived out of order must not rest the relay
+  if (leaveTimer && mode === 'auto') { clearTimeout(leaveTimer); leaveTimer = null; awake = true; }
   if (file === 'master.m3u8') return send(res, 200, master(kind, pf, id), 'application/vnd.apple.mpegurl');
   if (!tierName) return send(res, 404, 'tier missing');
 
@@ -586,7 +599,19 @@ function tunnel() {
   p.on('error', (e) => log('tunnel could not start:', e.message));
   p.stderr.on('data', async (d) => {
     const m = String(d).match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/);
-    if (m && m[0] !== tunnelUrl && tunnelProc === p) { tunnelUrl = m[0]; if (await register()) sayReady(); }
+    if (m && m[0] !== tunnelUrl && tunnelProc === p) {
+      tunnelUrl = m[0];
+      if (!(await register())) return;
+      // a new tunnel takes a few seconds before it answers from outside: say 'ready' only once it does (up to
+      // 20 s), so the glasses don't try it too early and fall back to direct (12-11 06:01)
+      const t0 = Date.now();
+      while (Date.now() - t0 < 20000 && tunnelProc === p) {
+        try { const r = await fetch(tunnelUrl + '/health?k=' + CODE, { signal: AbortSignal.timeout(4000) }); if (r.ok) break; } catch (e) { /* not yet */ }
+        await sleep(1000);
+      }
+      log('tunnel answering from outside after', ((Date.now() - t0) / 1000).toFixed(1), 's');
+      sayReady();
+    }
   });
   p.on('exit', async (c, sig) => {
     if (exitReason || tunnelProc !== p) return;
