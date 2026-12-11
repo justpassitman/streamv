@@ -105,7 +105,7 @@ async function kickVideos(slug, raw) {
         const items = (wj.data || wj.videos || []).map((v) => ({
           uuid: v.id || v.uuid || '', title: v.title || v.session_title || 'Past broadcast',
           seconds: Math.round((+v.duration || 0) / (+v.duration > 100000 ? 1000 : 1)), created: v.start_time || v.created_at || '',
-          thumb: (v.thumbnail && (v.thumbnail.src || v.thumbnail.url)) || '', views: +(v.views || v.view_count || 0), live: !!v.is_live, src: ''
+          thumb: (v.thumbnail && (v.thumbnail.src || v.thumbnail.url)) || '', views: +(v.views || v.view_count || v.viewer_count || 0), live: !!v.is_live, src: ''
         })).filter((v) => v.uuid);
         if (items.length) return new Response(JSON.stringify(items), { headers: Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'max-age=60' }, cors()) });
       }

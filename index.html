@@ -306,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 kick videos';
+  const APP_VERSION = '2026-12-11 kick views';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2034,6 +2034,15 @@
     }
     if (attempt === 1 && !rel && relayCode() && !relay.off) toast('Mac relay not reachable (Mac asleep, or relay stopped in its menu): playing directly', 4000);
     loadStage(rel ? 'Mac relay is preparing the stream…' : 'Getting the stream from ' + (it.pf === 'kk' ? 'Kick' : 'Twitch') + '…');
+    // Kick videos: ask Kick from the glasses' own browser first (Kick refuses the proxy's requests since 12-11).
+    // If Kick's site allows it, the address goes to the relay or the player; if not, the proxy is tried as before.
+    if (it.pf === 'kk' && it.vod && !it.src) {
+      try {
+        const r = await fetchT('https://web.kick.com/api/v1/stream/' + encodeURIComponent(it.vid) + '/playback', { method: 'POST', credentials: 'omit',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ video_player: { player: {} }, video_session: {}, user_session: { non_personalised_ads: true } }) }, 8000);
+        if (r.ok) { const j = await r.json(); const u = (j.playback_url && j.playback_url.vod) || (j.data && j.data.playback_url && j.data.playback_url.vod) || ''; if (u) it.src = u; }
+      } catch (e) { /* not allowed from this page: the proxy is tried */ }
+    }
     it.viaRelay = !!rel;
     if (rel) {
       const code = relayCode();
@@ -2047,7 +2056,8 @@
         : proxy + (it.pf === 'kk' ? (it.vod ? '/kick/vod/' + encodeURIComponent(it.vid) : '/kick/' + encodeURIComponent(it.login)) : it.vod ? '/twitch/vod/' + encodeURIComponent(it.vid) : '/twitch/live/' + encodeURIComponent(it.login)) +
             '.m3u8?' + (segQ ? 'seg=1&' : '') + (it.pf === 'kk' && it.vod ? 'ch=' + encodeURIComponent(it.login) : ''); // retries send the video itself through the proxy too // retries send the video itself through the proxy too
       let r;
-      try { r = await fetchT(url, {}, 10000); } catch (e) { lastReason = 'proxy unreachable'; throw e; }
+      // Kick videos: the proxy may retry Kick and look in the channel's list (several seconds): wait up to 20 s
+      try { r = await fetchT(url, {}, it.pf === 'kk' && it.vod ? 20000 : 10000); } catch (e) { lastReason = 'proxy did not answer in time'; throw e; }
       if (!r.ok) { lastReason = (await r.text().catch(() => '')).slice(0, 80) || ('proxy error ' + r.status); throw new Error(lastReason); }
     } else if (it.pf === 'kk') {
       const info = await kickInfo(it.login);
