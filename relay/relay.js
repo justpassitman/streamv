@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 o';
+const VERSION = '2026-12-11 p';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -104,12 +104,33 @@ async function text(u) { const r = await fetch(u, { headers: { 'User-Agent': 'St
 // Kick live: the glasses pass the stream address they got from Kick (?src=); Kick answers the server's own
 // request with 403. Only Kick/IVS stream hosts are accepted.
 const srcHint = new Map();
-function noteSrc(pf, id, src) {
-  if (pf !== 'kk' || !src) return;
-  try { const h = new URL(src); if (h.protocol === 'https:' && /(^|\.)(live-video\.net|kick\.com)$/.test(h.hostname)) srcHint.set(id.toLowerCase(), src); } catch (e) { /* ignore */ }
+const chHint = new Map(); // Kick video id -> its channel (lets the proxy fall back to the channel's video list)
+function noteSrc(pf, id, src, ch, kind) {
+  if (pf !== 'kk') return;
+  const k = (kind === 'vod' ? 'vod:' : '') + id.toLowerCase();
+  if (ch && /^[a-z0-9_-]{2,40}$/i.test(ch)) chHint.set(id.toLowerCase(), ch.toLowerCase());
+  if (!src) return;
+  try { const h = new URL(src); if (h.protocol === 'https:' && /(^|\.)(live-video\.net|kick\.com|cloudfront\.net)$/.test(h.hostname)) srcHint.set(k, src); } catch (e) { /* ignore */ }
+}
+// Last resort for Kick videos when the proxy is refused: ask Kick from this Mac (like a browser would), once
+async function macKickVod(uuid) {
+  const r = await fetch('https://web.kick.com/api/v1/stream/' + uuid + '/playback', { method: 'POST', signal: AbortSignal.timeout(10000),
+    headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', Accept: 'application/json', 'Content-Type': 'application/json', Origin: 'https://kick.com', Referer: 'https://kick.com/' },
+    body: JSON.stringify({ video_player: { player: {} }, video_session: {}, user_session: { non_personalised_ads: true } }) });
+  if (!r.ok) throw new Error('Kick video request failed from the Mac too (' + r.status + ')');
+  const j = await r.json();
+  const src = (j.playback_url && j.playback_url.vod) || (j.data && j.data.playback_url && j.data.playback_url.vod) || '';
+  if (!src) throw new Error('Kick gave no address for this video');
+  srcHint.set('vod:' + uuid.toLowerCase(), src);
+  return src;
 }
 function sourceMaster(kind, pf, id) {
   if (pf === 'kk' && kind === 'live' && srcHint.has(id.toLowerCase())) return srcHint.get(id.toLowerCase());
+  if (pf === 'kk' && kind !== 'live') {
+    if (srcHint.has('vod:' + id.toLowerCase())) return srcHint.get('vod:' + id.toLowerCase());
+    const ch = chHint.get(id.toLowerCase());
+    return `${SOURCE}/kick/vod/${encodeURIComponent(id)}.m3u8` + (ch ? '?ch=' + ch : '');
+  }
   if (pf === 'tw') return `${SOURCE}/twitch/${kind === 'live' ? 'live' : 'vod'}/${encodeURIComponent(id)}.m3u8`;
   return kind === 'live' ? `${SOURCE}/kick/${encodeURIComponent(id)}.m3u8` : `${SOURCE}/kick/vod/${encodeURIComponent(id)}.m3u8`;
 }
@@ -234,7 +255,14 @@ async function sourceVariant(kind, pf, id, tier) {
   if (pf === 'tw' && CONF.twitchAuth) {
     try { const u = await twitchAsYou(kind, id); m = await text(u); mu = u; } catch (e) { log('Twitch Turbo: using the normal stream (' + e.message.replace(/OAuth \S+/g, '') + ')'); if (turbo === 'checking' || turbo.startsWith('active') || turbo.startsWith('signed')) turbo = 'not used for the last stream (' + e.message.slice(0, 60) + ')'; }
   }
-  if (m === null) m = await text(mu);
+  if (m === null) {
+    try { m = await text(mu); }
+    catch (e) {
+      if (pf !== 'kk' || kind === 'live' || !/40[13]|429|50\d/.test(e.message)) throw e;
+      log('Kick refused the proxy (' + e.message.slice(0, 60) + '), asking Kick from this Mac');
+      mu = await macKickVod(id); m = await text(mu);
+    }
+  }
   const L = m.split('\n').map((s) => s.trim()); const v = [];
   for (let i = 0; i < L.length; i++) {
     if (!L[i].startsWith('#EXT-X-STREAM-INF')) continue;
@@ -503,7 +531,7 @@ async function handle(req, res) {
   const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(max|hi|lo|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
-  noteSrc(pf, id, u.searchParams.get('src'));
+  noteSrc(pf, id, u.searchParams.get('src'), u.searchParams.get('ch'), kind);
   // a stream is being watched: a 'closed' message that arrived out of order must not rest the relay
   if (leaveTimer && mode === 'auto') { clearTimeout(leaveTimer); leaveTimer = null; awake = true; }
   if (file === 'master.m3u8') return send(res, 200, master(kind, pf, id), 'application/vnd.apple.mpegurl');

@@ -306,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 streamlens server';
+  const APP_VERSION = '2026-12-11 kick videos';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1972,7 +1972,10 @@
   let wakeP = null;
   // Kick live: the glasses already got the stream address from Kick (Kick refuses the server's own request with
   // 403); hand it to the Mac so it doesn't have to ask Kick itself
-  function relaySrc(it) { return it && it.pf === 'kk' && !it.vod && it.hls ? '&src=' + encodeURIComponent(it.hls) : ''; }
+  function relaySrc(it) {
+    if (it && it.pf === 'kk' && it.vod) return '&ch=' + encodeURIComponent(it.login) + (it.src ? '&src=' + encodeURIComponent(it.src) : '');
+    return it && it.pf === 'kk' && !it.vod && it.hls ? '&src=' + encodeURIComponent(it.hls) : '';
+  }
   function relayWake() {
     const code = relayCode(); if (!code) return Promise.resolve();
     if (wakeP) return wakeP;
@@ -2042,7 +2045,7 @@
       url = it.pf === 'kk' && it.vod && it.src
         ? proxy + '/p?u=' + encodeURIComponent(it.src) + (segQ ? '&seg=1' : '') // Kick video: its playlist address comes with the list
         : proxy + (it.pf === 'kk' ? (it.vod ? '/kick/vod/' + encodeURIComponent(it.vid) : '/kick/' + encodeURIComponent(it.login)) : it.vod ? '/twitch/vod/' + encodeURIComponent(it.vid) : '/twitch/live/' + encodeURIComponent(it.login)) +
-            '.m3u8' + (segQ ? '?seg=1' : ''); // retries send the video itself through the proxy too // retries send the video itself through the proxy too
+            '.m3u8?' + (segQ ? 'seg=1&' : '') + (it.pf === 'kk' && it.vod ? 'ch=' + encodeURIComponent(it.login) : ''); // retries send the video itself through the proxy too // retries send the video itself through the proxy too
       let r;
       try { r = await fetchT(url, {}, 10000); } catch (e) { lastReason = 'proxy unreachable'; throw e; }
       if (!r.ok) { lastReason = (await r.text().catch(() => '')).slice(0, 80) || ('proxy error ' + r.status); throw new Error(lastReason); }

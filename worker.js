@@ -34,7 +34,7 @@ async function handle(req) {
       if ((m = url.pathname.match(/^\/twitch\/live\/([a-z0-9_]{2,40})\.m3u8$/i))) return await playlist(await twitchUrl(m[1].toLowerCase(), false, url.searchParams.get('codecs')), url.origin, seg);
       if ((m = url.pathname.match(/^\/twitch\/vod\/(\d{3,20})\.m3u8$/))) return await playlist(await twitchUrl(m[1], true, url.searchParams.get('codecs')), url.origin, seg);
       if ((m = url.pathname.match(/^\/kick\/videos\/([a-z0-9_-]{2,40})$/i))) return await kickVideos(m[1].toLowerCase(), url.searchParams.get('raw'));
-      if ((m = url.pathname.match(/^\/kick\/vod\/([0-9a-f-]{20,40})\.m3u8$/i))) return await playlist(await kickVodUrl(m[1].toLowerCase()), url.origin, seg);
+      if ((m = url.pathname.match(/^\/kick\/vod\/([0-9a-f-]{20,40})\.m3u8$/i))) return await playlist(await kickVodUrl(m[1].toLowerCase(), (url.searchParams.get('ch') || '').toLowerCase()), url.origin, seg);
       if ((m = url.pathname.match(/^\/kick\/([a-z0-9_-]{2,40})\.m3u8$/i))) return await playlist(await kickUrl(m[1].toLowerCase()), url.origin, seg);
       if (url.pathname === '/p') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return await playlist(u, url.origin, seg); }
       if (url.pathname === '/s') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return await segment(u, req); }
@@ -132,17 +132,42 @@ async function kickVideos(slug, raw) {
 }
 // Kick changed how videos play (Sept 2026): a playback address is minted per view with a POST to web.kick.com,
 // the same request Kick's own web player sends. The answer's playback_url.vod is a normal HLS master playlist.
-async function kickVodUrl(uuid) {
-  const r = await fetch('https://web.kick.com/api/v1/stream/' + uuid + '/playback', {
-    method: 'POST',
-    headers: { 'User-Agent': UA, Accept: 'application/json', 'Content-Type': 'application/json', Origin: 'https://kick.com', Referer: 'https://kick.com/' },
-    body: JSON.stringify({ video_player: { player: {} }, video_session: {}, user_session: { non_personalised_ads: true } })
-  });
-  if (!r.ok) throw new Error('Kick video request failed (' + r.status + ')');
-  const j = await r.json();
-  const src = (j.playback_url && j.playback_url.vod) || (j.data && j.data.playback_url && j.data.playback_url.vod) || '';
-  if (!src) throw new Error('This Kick video is for subscribers only, or Kick gave no address');
-  return src;
+// 12-11 10:00: Kick sometimes answers this server's POST with 403 (its bot protection), and every retry from the
+// app asked again. Now: an address Kick gave is kept 20 min (one request per video, not per retry), a refused
+// request is tried once more, and as a last resort the channel's older video list gives the address
+// (?ch=<channel> from the app).
+async function kickVodUrl(uuid, ch) {
+  const cache = caches.default, key = new Request('https://cache.streamlens/kickvod/' + uuid);
+  const hit = await cache.match(key); if (hit) return await hit.text();
+  let status = 0;
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 900));
+    const r = await fetch('https://web.kick.com/api/v1/stream/' + uuid + '/playback', {
+      method: 'POST',
+      headers: { 'User-Agent': UA, Accept: 'application/json', 'Accept-Language': 'en-US,en;q=0.9', 'Content-Type': 'application/json', Origin: 'https://kick.com', Referer: 'https://kick.com/' },
+      body: JSON.stringify({ video_player: { player: {} }, video_session: {}, user_session: { non_personalised_ads: true } })
+    });
+    status = r.status;
+    if (r.ok) {
+      const j = await r.json();
+      const src = (j.playback_url && j.playback_url.vod) || (j.data && j.data.playback_url && j.data.playback_url.vod) || '';
+      if (!src) throw new Error('This Kick video is for subscribers only, or Kick gave no address');
+      await cache.put(key, new Response(src, { headers: { 'Cache-Control': 'max-age=1200' } }));
+      return src;
+    }
+    if (r.status !== 403 && r.status !== 429 && r.status < 500) break;
+  }
+  if (/^[a-z0-9_-]{2,40}$/.test(ch || '')) {
+    try {
+      const r = await fetch('https://kick.com/api/v2/channels/' + ch + '/videos', { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+      if (r.ok) {
+        const j = await r.json();
+        const v = (Array.isArray(j) ? j : (j.data || [])).find((x) => ((x.video || {}).uuid || x.uuid || '').toLowerCase() === uuid);
+        if (v && v.source) { await cache.put(key, new Response(v.source, { headers: { 'Cache-Control': 'max-age=1200' } })); return v.source; }
+      }
+    } catch (e) { /* fall through */ }
+  }
+  throw new Error('Kick video request failed (' + status + ')');
 }
 
 // Fetch a playlist and rewrite every address in it: nested playlists go through this proxy,
