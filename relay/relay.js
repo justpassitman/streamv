@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 e';
+const VERSION = '2026-12-11 f';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -487,6 +487,8 @@ async function checkUpdate(manual) {
 let pendingUpdate = false;
 function updateWhenIdle() { if (sessions.size) pendingUpdate = true; else checkUpdate(); }
 if (!NO_TUNNEL) setTimeout(checkUpdate, 60000);
+// helper scripts (watchdog, menu) right away: an old watchdog must not be left running a broken check
+if (!NO_TUNNEL) setTimeout(() => { updateHelpers().catch(() => {}); }, 3000);
 // the menu bar's "Update now" touches this file
 setInterval(() => { const f = path.join(HOME, 'update-now'); if (fs.existsSync(f)) { fs.unlinkSync(f); checkUpdate(true); } }, 3000);
 function shutdown(code) {
