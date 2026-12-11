@@ -306,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 steady level';
+  const APP_VERSION = '2026-12-11 review fixes';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1398,7 +1398,7 @@
   // Same route as tools like Streamlink: Twitch's public playback token, then the HLS video. Not an official
   // Twitch method, so if it fails for any reason the app falls back to Twitch's player automatically.
   const TW_WEB_CLIENT = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
-  const HLS_SRC = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.light.min.js';
+  const HLS_SRC = 'https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.light.min.js';
   let hlsLoaded = null, hls = null;
   function loadHls() {
     if (window.Hls) return Promise.resolve();
@@ -1975,11 +1975,13 @@
   relayWake();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') relayWake(); });
   window.addEventListener('pagehide', () => {
+    if (view === 'player') fbSend(); // the session's last minutes (and short sessions) were never reported
+    lastWake = 0; // reopened from the back-forward cache: wake the Mac again (it got /leave)
     const code = relayCode(); if (!code) return;
     try { navigator.sendBeacon(RELAY_API + '/leave?code=' + code); } catch (e) { /* ignore */ }
   });
   setTimeout(() => findRelay(), 2500); // look early, so the first stream doesn't wait
-  setInterval(() => { if (relayCode()) findRelay(); }, 60000); // keep the answer fresh
+  setInterval(() => { if (relayCode() && !document.hidden) findRelay(); }, 60000); // keep the answer fresh (not while the screen is off)
   // Which relay level fits the connection: 0 = 15 fps, 1 = 20 fps, 2 = 30 fps
   // 4 s pieces must load in about 3 s including ~0.65 s before the first byte: max (~0.25 Mb/s) needs ~0.45 Mb/s,
   // hi (~0.17) ~0.3 Mb/s. Once the picker has chosen a level for this stream, it wins.
@@ -2056,6 +2058,7 @@
       const limit = it.viaRelay ? 25000 : 30000;
       setTimeout(() => { if (!started) { lastReason = it.viaRelay ? 'Mac relay too slow, playing direct' : 'no video after 30 seconds'; rej(new Error('timeout')); } }, limit);
     });
+    failed.catch(() => {}); // an early throw below leaves it unwatched: no false 'promise: timeout' jserror later
     const ok = new Promise((res) => v.addEventListener('playing', () => { started = true; res(); }, { once: true }));
     let engine = 'hls';
     try {
@@ -2128,7 +2131,7 @@
             const n2 = Date.now(); noProg = noProg.filter((t) => n2 - t < 20000).concat(n2);
             if (noProg.length >= 3 && n2 - lastReload > 15000) { noProg = []; reloadStream('resyncing with your Mac'); }
           }
-          if (it.viaRelay && [0, 502, 503, 530].includes(code) && /trycloudflare/.test(host) && Date.now() - relayFixAt > 15000) {
+          if (it.viaRelay && [0, 502, 503, 530].includes(code) && /trycloudflare/.test(host) && Date.now() - relayFixAt > 15000 && Date.now() - lastReload > 20000) {
             relayFixAt = Date.now();
             (async () => { lastWake = 0; await relayWake(); if (relay.ok && current === it) reloadStream('reconnecting to your Mac'); })();
           }
@@ -2208,10 +2211,31 @@
     twp = null; playingIt = null;
     twEvent = why; setLoading(true);
     for (let attempt = 1; attempt <= 3 && current === it; attempt++) {
-      try { await fastPlay(it, attempt); break; } catch (e) { await sleep(1500); }
+      try { await fastPlay(it, attempt); if (it.viaRelay) relayFailWait = 0; break; } catch (e) {
+        // drop the failed attempt's player: left alone it kept loading pieces into a detached video (data, battery, Mac never rests)
+        if (hls) { try { hls.destroy(); } catch (x) { /* ignore */ } hls = null; }
+        if (ivs) { try { ivs.delete(); } catch (x) { /* ignore */ } ivs = null; }
+        twp = null;
+        if (it.viaRelay) relayFailed();
+        await sleep(1500);
+      }
     }
     try { if (twp && vol != null) twp.setVolume(vol); } catch (e) { /* ignore */ }
     reloading = false;
+    if (!twp && current === it && view === 'player') showStartFail(it); // all attempts failed: say so, Play retries
+  }
+  // A relay attempt that failed: don't switch back to the relay for a while (5, 10, 20… up to 30 min),
+  // otherwise a relay that answers /health but can't serve looped spinner -> direct -> relay every ~minute.
+  let relayFailUntil = 0, relayFailWait = 0;
+  function relayFailed() { relayFailWait = Math.min(1800000, relayFailWait ? relayFailWait * 2 : 300000); relayFailUntil = Date.now() + relayFailWait; }
+  function showStartFail(it) {
+    $('pl-box').textContent = '';
+    setPlayerMsg('The stream didn’t start: ' + (lastReason || 'unknown error') + '. Select ▶ to try again, or “Old player”.');
+    setLoading(false);
+    $('q-now').textContent = 'Stream not started';
+    $('q-btn').hidden = false; $('q-btn').textContent = 'Old player'; $('q-btn').dataset.mode = 'old';
+    $('play-btn').innerHTML = ICON.play; retryIt = it;
+    showUI(); clearTimeout(uiTimer); focusEl($('play-btn'));
   }
   setInterval(() => {
     const it = playingIt;
@@ -2226,10 +2250,10 @@
       else if (now - lastReload > 30000) reloadStream('restarting');
       return;
     }
-    if (v.paused) return;
+    if (v.paused) { lastProgress = now; return; } // a pause isn't a frozen picture: don't 'reconnect' right after resuming
     // 3) stuck buffering, or the picture froze without a buffering event
     if (now - seekAt < 20000) return; // just jumped: give the new spot time to load
-    if (!it.viaRelay && relayCode() && !v.paused && now - lastRelayRetry > 30000 && now - lastReload > 30000) {
+    if (!it.viaRelay && relayCode() && !relay.off && now > relayFailUntil && now - lastRelayRetry > 30000 && now - lastReload > 30000) {
       lastRelayRetry = now;
       findRelay(true).then((r) => { if (r && current === it && !it.viaRelay && !reloading) { toast('Mac relay is back: switching to 600×338', 2500); reloadStream('switching to your Mac relay'); } });
     }
@@ -2312,23 +2336,18 @@
       oldPlayer = embedFallback;
       lastReason = '';
       for (let attempt = 1; attempt <= 3; attempt++) {
-        try { await fastPlay(it, attempt); return; } catch (e) {
+        try { await fastPlay(it, attempt); if (it.viaRelay) relayFailWait = 0; return; } catch (e) {
           if (current !== it) return;
           if (hls) { try { hls.destroy(); } catch (x) { /* ignore */ } hls = null; }
           if (ivs) { try { ivs.delete(); } catch (x) { /* ignore */ } ivs = null; }
           twp = null;
+          if (it.viaRelay) relayFailed();
           if (it.viaRelay) toast('Mac relay didn’t answer in time (' + (lastReason || 'error') + '): playing directly', 3500);
           if (attempt < 3) { $('q-now').textContent = 'Reconnecting… (' + (attempt + 1) + '/3)'; await sleep(it.viaRelay ? 300 : 1500); }
         }
       }
       if (current !== it) return;
-      $('pl-box').textContent = '';
-      setPlayerMsg('The stream didn’t start: ' + (lastReason || 'unknown error') + '. Select ▶ to try again, or “Old player”.');
-      setLoading(false);
-      $('q-now').textContent = 'Stream not started';
-      $('q-btn').hidden = false; $('q-btn').textContent = 'Old player'; $('q-btn').dataset.mode = 'old';
-      $('play-btn').innerHTML = ICON.play; retryIt = it;
-      showUI(); clearTimeout(uiTimer); focusEl($('play-btn'));
+      showStartFail(it);
       return;
     }
     if (it.pf === 'kk') {
@@ -2576,7 +2595,7 @@
   $('vdown-btn').addEventListener('click', () => volume(-0.1));
   $('vup-btn').addEventListener('click', () => volume(0.1));
   $('back-btn').addEventListener('click', () => history.back());
-  $('touch-btn').addEventListener('click', () => startTouch());
+  $('touch-btn').addEventListener('click', () => { startTouch(); setTimeout(stopTouch, 15000); }); // never leave the D-pad stuck in the frame
 
   // VOD resume positions
   function savePos(id, t, dur) {
