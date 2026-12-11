@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 f';
+const VERSION = '2026-12-11 g';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -31,13 +31,17 @@ const NO_TUNNEL = process.argv.includes('--no-tunnel');
 // Made exactly for the lens: the video area on Meta Ray-Ban Display is 600x338 pixels, so the relay encodes
 // 600x338 (no resizing blur on the glasses) and spends the data on detail and fluidity instead of pixels the
 // screen can't show. Three levels, picked live by StreamLens from your connection:
-//   lo: 15 fps ~0.14 Mb/s (weak signal) · hi: 20 fps ~0.22 Mb/s (outside) · max: 30 fps ~0.35 Mb/s (home)
+//   lo: 15 fps ~0.11 Mb/s (weak signal) · hi: 20 fps ~0.17 Mb/s (outside) · max: 30 fps ~0.25 Mb/s (home)
+// Sized from real pieces on the glasses (12-11 at home: link 0.49 Mb/s, ~0.65 s before each piece starts
+// arriving). A 4 s piece must load in under ~3 s to leave room: outside (0.33 Mb/s) that is ~0.19 Mb/s at most,
+// at home (0.49) ~0.29. The old max level really weighed 0.40-0.44 Mb/s (its limits let pieces swell): it could
+// never keep up on the glasses. The encoder's buffer is now 1 s, so pieces stay close to their nominal size.
 const TIERS = {
   // Frame rates divide 60 evenly (30/20/15), so every frame stays on screen the same time on a 60 Hz
   // display: smoother motion than 24/18/13, where frames alternate between 2 and 3 screen refreshes.
-  max: { w: 600, h: 338, fps: 30, vb: 300, max: 370, ab: 48 },
-  hi: { w: 600, h: 338, fps: 20, vb: 190, max: 235, ab: 32 },
-  lo: { w: 600, h: 338, fps: 15, vb: 115, max: 140, ab: 24 },
+  max: { w: 600, h: 338, fps: 30, vb: 200, max: 215, ab: 40 },
+  hi: { w: 600, h: 338, fps: 20, vb: 132, max: 142, ab: 32 },
+  lo: { w: 600, h: 338, fps: 15, vb: 84, max: 90, ab: 24 },
   // audio-only mode: Opus 40 kb/s, about a tenth of Twitch's own audio-only stream (~0.35 Mb/s)
   au: { audio: true, ab: 40 },
 };
@@ -84,11 +88,11 @@ function videoArgs(t, gopSec, live) {
   if (ENCODER === 'libx265') {
     // live must keep up with real time even while the Mac does other things: lighter preset than for videos
     // videos: 'slow' (best detail per bit; the Mac has time); live: 'fast' (keeps real time even when the Mac is busy)
-    return [...common, '-c:v', 'libx265', '-preset', live ? 'fast' : 'slow', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k',
+    return [...common, '-c:v', 'libx265', '-preset', live ? 'fast' : 'slow', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', t.max + 'k',
       '-x265-params', `keyint=${gop}:min-keyint=${gop}:scenecut=0:rc-lookahead=${live ? 15 : 25}:aq-mode=3:aq-strength=0.9:psy-rd=2.0:psy-rdoq=1.0:deblock=-1,-1:log-level=error`];
   }
   if (ENCODER === 'hevc_videotoolbox') {
-    return [...common, '-c:v', 'hevc_videotoolbox', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k', '-g', gop, '-realtime', '1', '-prio_speed', '1'];
+    return [...common, '-c:v', 'hevc_videotoolbox', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', t.max + 'k', '-g', gop, '-realtime', '1', '-prio_speed', '1'];
   }
   return [...common, '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', Math.round(t.vb * 1.6) + 'k', '-maxrate', Math.round(t.max * 1.6) + 'k', '-bufsize', (t.max * 3) + 'k', '-g', gop, '-keyint_min', gop, '-sc_threshold', '0'];
 }
@@ -304,7 +308,7 @@ function master(kind, pf, id) {
   const tiers = ['lo', 'hi', 'max']; // lowest first
   return '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n' + tiers.map((n) => {
     const t = TIERS[n], w = t.w;
-    return `#EXT-X-STREAM-INF:BANDWIDTH=${(t.max + t.ab) * 1000},AVERAGE-BANDWIDTH=${(t.vb + t.ab) * 1000},RESOLUTION=${w}x${t.h},FRAME-RATE=${t.fps},CODECS="${CODECS}"\n${n}/index.m3u8?k=${CODE}`;
+    return `#EXT-X-STREAM-INF:BANDWIDTH=${Math.round((t.max + t.ab) * 1080)},AVERAGE-BANDWIDTH=${Math.round((t.vb + t.ab) * 1050)},RESOLUTION=${w}x${t.h},FRAME-RATE=${t.fps},CODECS="${CODECS}"\n${n}/index.m3u8?k=${CODE}`;
   }).join('\n') + '\n';
 }
 async function handle(req, res) {
