@@ -182,8 +182,6 @@
   #fav-btn.on{color:#ffd23f}
   #audio-btn.on{color:#bf94ff}
   #mute-btn.on{color:#ff4b4b}
-  #low-btn{font:700 13px/1 system-ui,sans-serif}
-  #low-btn.on{color:#ffb020}
   #audio-btn.on:focus{color:#0e0e10}
   #app.audio-mode #pl-box video{visibility:hidden}
   #fav-btn.on:focus{color:#0e0e10}
@@ -288,7 +286,6 @@
           <button class="ctl" id="vdown-btn" type="button" aria-label="Volume down"></button>
           <button class="ctl" id="vup-btn" type="button" aria-label="Volume up"></button>
           <button class="ctl" id="mute-btn" type="button" aria-label="Mute"></button>
-          <button class="ctl" id="low-btn" type="button" aria-label="Lock volume at 5%">5%</button>
           <button class="ctl" id="touch-btn" type="button" aria-label="Use the Twitch player buttons"></button>
           <button class="ctl" id="audio-btn" type="button" aria-label="Audio only"></button>
           <button class="ctl" id="fav-btn" type="button" aria-label="Favorite"></button>
@@ -309,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 overlap';
+  const APP_VERSION = '2026-12-11 5% steps';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2316,7 +2313,7 @@
     $('rew-btn').setAttribute('aria-label', vod ? 'Back' : 'Rewind this broadcast');
     $('live-btn').hidden = !(full && it.fromLive);
     $('p-bar').disabled = !(full && vod);
-    $('play-btn').hidden = !full; $('vdown-btn').hidden = !full; $('vup-btn').hidden = !full; $('low-btn').hidden = !full;
+    $('play-btn').hidden = !full; $('vdown-btn').hidden = !full; $('vup-btn').hidden = !full;
     $('q-btn').hidden = true;
     $('touch-btn').hidden = full; // the hand is only needed for Twitch's/Kick's own player
     $('audio-btn').hidden = !full;
@@ -2610,35 +2607,21 @@
   // ===== Volume lock: the stream stays at YOUR level =====
   // 12-11: the volume kept climbing back to 60-70% after being turned down. Every restart of the stream (quality
   // change, reconnect, Mac relay switch) and the Kick player (IVS) put the video's volume back to 100% or to an
-  // old value. Now the level you set is the only one: any change made by anything else is undone at once.
-  // The 5% lock keeps it at 5% of the glasses' own volume whatever happens (Vol+ included) until pressed again.
-  const LOW_VOL = 0.05;
-  let volLow = !!store.get('volLow', false);
-  function wantVol() { return volLow ? LOW_VOL : Math.max(0, Math.min(1, +store.get('volume', 0.5))); }
+  // old value. Now the level set with Vol-/Vol+ (5% steps) is the only one: any other change is undone at once.
+  function wantVol() { return Math.max(0, Math.min(1, +store.get('volume', 0.5))); }
   function applyVolLock() {
     const v = $('pl-box').querySelector('video');
     if (v && !boost.gain && Math.abs(v.volume - wantVol()) > 0.004) v.volume = wantVol();
-    if (boost.gain && volLow) boost.gain.gain.value = LOW_VOL;
     try { if (twp && !boost.gain && Math.abs(twp.getVolume() - wantVol()) > 0.004) twp.setVolume(wantVol()); } catch (e) { /* ignore */ }
-    $('low-btn').classList.toggle('on', volLow);
-    $('low-btn').setAttribute('aria-label', volLow ? 'Volume locked at 5%: press to unlock' : 'Lock volume at 5%');
   }
   document.addEventListener('volumechange', (e) => {
     const v = e.target; if (!v || v.tagName !== 'VIDEO' || boost.gain) return;
     if (Math.abs(v.volume - wantVol()) > 0.004) v.volume = wantVol();
   }, true);
   document.addEventListener('playing', () => applyVolLock(), true);
-  $('low-btn').addEventListener('click', () => {
-    volLow = !volLow; store.set('volLow', volLow);
-    if (boost.gain && !volLow) boost.gain.gain.value = 1;
-    applyVolLock();
-    toast(volLow ? 'Volume locked at 5%' : 'Volume lock off: ' + Math.round(wantVol() * 100) + '%', 1500);
-  });
-  applyVolLock();
   function volume(d) {
     if (!twp) return;
     if (muteLock) { toast('Muted: press the mute button to hear it', 1800); return; }
-    if (volLow) { toast('Volume locked at 5%: press 5% to unlock', 1800); return; }
     if (needsSoundTap) { needsSoundTap = false; try { if (boost.ctx) boost.ctx.resume(); twp.setMuted(false); twp.play(); } catch (e) { /* ignore */ } toast('Sound on', 1200); return; }
     try {
       twp.setMuted(false);
@@ -2661,8 +2644,8 @@
   $('fwd-btn').addEventListener('click', () => seekStep(1));
   $('p-bar').addEventListener('click', () => commitSeek());
   $('live-btn').addEventListener('click', () => { if (current && current.fromLive) startPlayer(current.fromLive); });
-  $('vdown-btn').addEventListener('click', () => volume(-0.1));
-  $('vup-btn').addEventListener('click', () => volume(0.1));
+  $('vdown-btn').addEventListener('click', () => volume(-0.05)); // 5% steps
+  $('vup-btn').addEventListener('click', () => volume(0.05));
   $('back-btn').addEventListener('click', () => history.back());
   $('touch-btn').addEventListener('click', () => { startTouch(); setTimeout(stopTouch, 15000); }); // never leave the D-pad stuck in the frame
 
