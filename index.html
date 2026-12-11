@@ -306,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 R/D dot';
+  const APP_VERSION = '2026-12-11 self-check';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1667,6 +1667,16 @@
   // Every 2 minutes of watching, and when you leave the player, a short summary of how the video pieces
   // downloaded is sent to the SpeedLens database, so the player can be tuned to the glasses' real link.
   const FEEDBACK_URL = 'https://speedlens.sy91es.workers.dev/report';
+  // Bugs in the app itself (script errors) are reported right away (at most 5 per visit), so the automatic
+  // self-review can see whether an update broke something on the glasses and fix it.
+  let jsErrs = 0;
+  function reportJsError(msg, where) {
+    if (++jsErrs > 5) return;
+    try { fetch(FEEDBACK_URL, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ app: 'streamlens', label: 'jserror', v: APP_VERSION, msg: String(msg).slice(0, 500), where: String(where || '').slice(0, 1500), view, ua: navigator.userAgent.slice(0, 200) }) }).catch(() => {}); } catch (e) { /* ignore */ }
+  }
+  window.addEventListener('error', (e) => { if (e && e.message) reportJsError(e.message, (e.filename || '').replace(/^.*\//, '') + ':' + e.lineno + ':' + e.colno + ' ' + ((e.error && e.error.stack) || '')); });
+  window.addEventListener('unhandledrejection', (e) => { const r = e && e.reason; if (r && r.name !== 'AbortError' && r.name !== 'NotAllowedError') reportJsError('promise: ' + (r.message || r), r.stack || ''); });
   const fb = { pieces: [], stalls: 0, t0: 0, last: 0, errors: [] };
   function fbError(e) { if (!fb.t0) fb.t0 = Date.now(); if (fb.errors.length < 40) fb.errors.push(e); }
   function fbPiece(level, bytes, ttfb, total, dur) {

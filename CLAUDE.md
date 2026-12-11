@@ -2,7 +2,8 @@
 
 Several Claude sessions work on this repo: the main chat with the owner, the scheduled
 "StreamLens auto-tune from feedback" task (twice a day), the scheduled "StreamLens self-review" task
-(every 3 hours, works only when there are new sessions; web research once a day), and follow-up chats the
+(hourly; works only when there are new sessions or an update to verify; web research once a day; it verifies
+every update end to end and may revert a self-review commit that made things worse), and follow-up chats the
 owner opens in those tasks' sessions. They don't share memory, so they coordinate through this repo. Before changing anything:
 
 1. `git pull --rebase` first, and again right before pushing. Never force-push, never rewrite history,
@@ -14,7 +15,8 @@ owner opens in those tasks' sessions. They don't share memory, so they coordinat
 4. Who owns what:
    - `tuning.json`: the auto-tune task. Other sessions change it only when the owner asks, and log it.
      `minHeight` stays 360: the owner never wants 160p (don't lower it unless the owner asks).
-   - The self-review task never edits `tuning.json`; its progress is kept in D1 `meta` (reviewLastId, reviewLastWeb).
+   - The self-review task never edits `tuning.json`; its progress is kept in D1 `meta` (reviewLastId, reviewLastWeb, reviewVerified).
+   - Script errors on the glasses arrive in `reports` as app 'streamlens', label 'jserror'.
    - `index.html`, `config.js`: any session; bump `APP_VERSION` in index.html and `version.json` (same text).
    - `relay/relay.js`: any session; bump `VERSION`, then publish the update to the owner's Mac by opening
      `https://speedlens.sy91es.workers.dev/relay/notify` once Cloudflare Pages has deployed (~1 min).
