@@ -591,7 +591,16 @@ async function handle(req, res) {
   if (s.ff && produced(s) > k + 60) { try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ } s.ff = null; }
   return send(res, 200, fs.readFileSync(f), 'video/mp4');
 }
-const server = http.createServer((req, res) => { handle(req, res).catch((e) => { log('error', e.message); send(res, 502, String(e.message || e)); }); });
+// a stream request that fails is reported (at most one every 2 min, with the log's end) so the self-review can see
+// why the glasses fell back to direct (12-11: Kick videos failed on the relay with no trace outside the Mac's log)
+let lastServeReport = 0;
+const server = http.createServer((req, res) => {
+  handle(req, res).catch((e) => {
+    log('error', e.message);
+    if (Date.now() - lastServeReport > 120000) { lastServeReport = Date.now(); report('serve-error', { path: String(req.url || '').split('?')[0].slice(0, 120), error: String(e.message || e).slice(0, 300), log: logTail(40) }); }
+    if (!res.headersSent) send(res, 502, String(e.message || e)); else try { res.end(); } catch (err) { /* gone */ }
+  });
+});
 let listenTries = 0;
 server.on('error', (e) => {
   if (e.code !== 'EADDRINUSE' || ++listenTries > 5) { log('ERROR: cannot listen on port', PORT, e.message); noteExit('listen ' + e.code); report('error', { error: 'listen ' + e.message }); shutdown(1); return; }

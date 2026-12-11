@@ -306,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 kick views';
+  const APP_VERSION = '2026-12-11 relay probe';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2156,6 +2156,13 @@
             const n2 = Date.now(); noProg = noProg.filter((t) => n2 - t < 20000).concat(n2);
             if (noProg.length >= 3 && n2 - lastReload > 15000) { noProg = []; reloadStream('resyncing with your Mac'); }
           }
+          // status 0 from the relay = no answer we can read (Cloudflare's own error page, or the Mac never answered):
+          // one quick look at the relay's /health tells the self-review which (recorded as 'relayHealth')
+          if (it.viaRelay && code === 0 && /trycloudflare/.test(host) && /Error$/.test(d.details || '') && Date.now() - relayProbeAt > 30000) {
+            relayProbeAt = Date.now(); const t0 = Date.now();
+            fetchT(relay.url + '/health?k=' + relayCode(), {}, 6000).then((h) => fbError(['relayHealth', h.status, host.replace(/^[^.]+\./, '*.'), 0, Date.now() - t0]))
+              .catch(() => fbError(['relayHealth', 0, host.replace(/^[^.]+\./, '*.'), 0, Date.now() - t0]));
+          }
           if (it.viaRelay && [0, 502, 503, 530].includes(code) && /trycloudflare/.test(host) && Date.now() - relayFixAt > 15000 && Date.now() - lastReload > 20000) {
             relayFixAt = Date.now();
             (async () => { lastWake = 0; await relayWake(); if (relay.ok && current === it) reloadStream('reconnecting to your Mac'); })();
@@ -2216,7 +2223,7 @@
   // 2) Each buffering pause makes the stream fall a bit further behind live; past ~12 s behind it plays
   //    5% faster (you won't notice) to catch up, and past 35 s it reloads at the live point.
   // 3) If it's stuck buffering for 10 s, the stream is quietly restarted.
-  let lastRelayRetry = 0; let relayFixAt = 0; let noProg = [];
+  let lastRelayRetry = 0; let relayFixAt = 0; let relayProbeAt = 0; let noProg = [];
   let stallSince = 0, lastProgress = 0, userPaused = false, playingIt = null, reloading = false, lastReload = 0, autoResumes = [];
   function liveLatency() {
     try {
