@@ -63,8 +63,9 @@ if ! launchctl print "$JOB" >/dev/null 2>&1; then
 elif ! launchctl print "$JOB" 2>/dev/null | grep -q "state = running"; then
   # launchd restarts crashes by itself after 10 s; step in only if it's still down a minute later
   FAILS=$((FAILS + 1)); [ "$FAILS" -ge 2 ] && restart "it was loaded but not running for a minute"
-elif ! curl -fsS -m 8 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
-  # running but not answering (stuck): restart after 2 checks in a row
+elif ! curl -fsS -m 8 "http://127.0.0.1:$PORT/health?k=$CODE" >/dev/null 2>&1; then
+  # running but not answering (stuck): restart after 2 checks in a row. (12-11 bug: this check once lacked the
+  # relay code, got 403 and restarted a healthy relay every 2 minutes, cutting streams.)
   FAILS=$((FAILS + 1)); [ "$FAILS" -ge 2 ] && restart "it was running but stopped answering"
 else
   FAILS=0

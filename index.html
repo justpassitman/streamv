@@ -170,7 +170,8 @@
   .ctl{flex:1;min-width:0;height:54px;border-radius:12px;background:rgba(31,31,35,.9);display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px;font-weight:600}
   .ctl svg{width:26px;height:26px}
   .ctl.q{flex:1.4;font-size:16px;font-weight:800}
-  #net-dot{position:absolute;top:14px;right:14px;width:14px;height:14px;border-radius:50%;background:#666;z-index:30;pointer-events:none;transition:background .6s}
+  #net-dot{position:absolute;top:12px;right:12px;width:20px;height:20px;border-radius:50%;background:#666;z-index:30;pointer-events:none;transition:background .6s;
+    font:700 13px/20px system-ui,sans-serif;text-align:center;color:#000}
   #net-dot.g{background:#2bd96b;box-shadow:0 0 8px #2bd96b}#net-dot.o{background:#ffa31a;box-shadow:0 0 8px #ffa31a}#net-dot.r{background:#ff3b3b;box-shadow:0 0 8px #ff3b3b}
   #load-msg{position:absolute;left:50%;top:50%;transform:translate(-50%,34px);background:rgba(0,0,0,.72);color:#fff;font-size:19px;font-weight:600;padding:6px 14px;border-radius:10px;white-space:nowrap;z-index:6;pointer-events:none;font-variant-numeric:tabular-nums}
   .spinner{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;
@@ -305,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 no 160p';
+  const APP_VERSION = '2026-12-11 R/D dot';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1686,6 +1687,8 @@
   function netTick() {
     const dot = $('net-dot');
     if (view !== 'player' || !twp || !current) { dot.hidden = true; return; }
+    // R: through your Mac relay · D: direct from Twitch/Kick (native players)
+    const viaR = !!current.viaRelay; if (dot.textContent !== (viaR ? 'R' : 'D')) dot.textContent = viaR ? 'R' : 'D';
     if (ivs && !hls) { try { const e = ivs.getBandwidthEstimate(); if (e > 0) { net.bw = net.bw ? net.bw * 0.7 + e * 0.3 : e; net.samples++; net.best = Math.max(net.best * 0.995, net.bw); } } catch (e) { /* ignore */ } }
     const L = netLevels();
     dot.hidden = false;
@@ -1705,6 +1708,14 @@
     if (net.stalls.some((t) => now - t < 20000) || (ahead < 4 && slope < 0) || (net.ratio > 1.1 && ahead < 8)) c = 'r';
     else if (ahead >= full && keepsUp) c = 'g';
     else c = 'o';
+    if (viaR) {
+      // relay: green = the best level for the glasses (600x338 30 fps) with a full reserve and downloads well ahead
+      // (room to spare on an outside link); orange = a lighter level or a reserve not full yet; red = cuts likely
+      let tier = -1; try { const lv = hls && hls.levels[hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel]; const m = lv && String(lv.uri || (Array.isArray(lv.url) ? lv.url[0] : lv.url) || '').match(/\/(lo|hi|max)\//); if (m) tier = RELAY_TIERS.indexOf(m[1]); } catch (e) { /* ignore */ }
+      if (tier < 0) tier = relayTierIndex();
+      if (c === 'r' || (tier === 0 && ahead < full / 2)) c = 'r';
+      else if (c === 'g' && (tier < 2 || net.ratio > 0.75)) c = 'o';
+    }
     dot.className = c;
   }
   setInterval(netTick, 1000);
@@ -2078,6 +2089,11 @@
           const code = (d.response && d.response.code) || 0;
           let host = ''; try { host = new URL((d.frag && d.frag.url) || (d.context && d.context.url) || d.url || '').host; } catch (e) { /* ignore */ }
           fbError([d.details || d.type, code, host.replace(/^[^.]+\./, '*.'), d.fatal ? 1 : 0, Math.round(v.currentTime)]);
+          // the Mac relay restarted (new tunnel address: 530) or is resting (503): wake it and reconnect to it
+          if (it.viaRelay && [0, 502, 503, 530].includes(code) && /trycloudflare/.test(host) && Date.now() - relayFixAt > 15000) {
+            relayFixAt = Date.now();
+            (async () => { lastWake = 0; await relayWake(); if (relay.ok && current === it) reloadStream('reconnecting to your Mac'); })();
+          }
           if (!d.fatal) return;
           if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); } catch (e) { /* ignore */ } }
           else if (started && d.type === Hls.ErrorTypes.NETWORK_ERROR) {
@@ -2134,7 +2150,7 @@
   // 2) Each buffering pause makes the stream fall a bit further behind live; past ~12 s behind it plays
   //    5% faster (you won't notice) to catch up, and past 35 s it reloads at the live point.
   // 3) If it's stuck buffering for 10 s, the stream is quietly restarted.
-  let lastRelayRetry = 0;
+  let lastRelayRetry = 0; let relayFixAt = 0;
   let stallSince = 0, lastProgress = 0, userPaused = false, playingIt = null, reloading = false, lastReload = 0, autoResumes = [];
   function liveLatency() {
     try {

@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 d';
+const VERSION = '2026-12-11 e';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -52,7 +52,7 @@ const STARTED = Date.now();
 let exitReason = '';
 function noteExit(why) {
   if (exitReason) return; exitReason = why;
-  try { fs.writeFileSync(path.join(HOME, 'last-exit.txt'), JSON.stringify({ at: new Date().toISOString(), why, v: VERSION, upMin: Math.round((Date.now() - STARTED) / 60000) }) + '\n'); } catch (e) { /* ignore */ }
+  try { fs.writeFileSync(path.join(HOME, 'last-exit.txt'), JSON.stringify({ at: new Date().toISOString(), why, v: VERSION, upMin: Math.round((Date.now() - STARTED) / 60000), awake: typeof awake !== 'undefined' && awake }) + '\n'); } catch (e) { /* ignore */ }
 }
 function logTail(n) { try { return fs.readFileSync(path.join(HOME, 'relay.log'), 'utf8').split('\n').slice(-n).join('\n'); } catch (e) { return ''; } }
 async function report(event, extra) {
@@ -287,6 +287,8 @@ setInterval(() => { if (mode === 'auto' && awake && !sessions.size && Date.now()
 async function readSwitch() {
   try { const r = await fetch(REGISTRY + '?code=' + CODE); const j = await r.json(); if (j && j.mode) { mode = j.mode; apply('server'); } } catch (e) { /* offline */ }
 }
+// a restart while StreamLens is open (update, watchdog, crash) comes back awake, so the stream continues
+if (prevExit && prevExit.awake && Date.now() - Date.parse(prevExit.at) < 5 * 60 * 1000) { awake = true; apply('restarted while StreamLens was open'); }
 if (!NO_TUNNEL) setTimeout(readSwitch, 5000); else { awake = true; apply('test'); }
 
 // ---------- HTTP ----------
@@ -392,8 +394,8 @@ server.listen(PORT, '127.0.0.1', () => log(`StreamLens relay ${VERSION} on 127.0
 // ---------- Cloudflare quick tunnel: a public https address for the glasses, re-registered when it changes ----------
 let tunnelUrl = '';
 async function register() {
-  if (!tunnelUrl) return;
-  try { const r = await fetch(REGISTRY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: CODE, url: tunnelUrl }) }); log('registered', tunnelUrl, r.status); } catch (e) { log('register failed', e.message); }
+  const url = tunnelUrl; if (!url) return;
+  try { const r = await fetch(REGISTRY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: CODE, url }) }); log('registered', url, r.status); } catch (e) { log('register failed', e.message); }
 }
 let tunnelProc = null, tunnelFails = 0;
 function tunnel() {
