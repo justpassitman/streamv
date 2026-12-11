@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 q';
+const VERSION = '2026-12-11 r';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -471,6 +471,9 @@ let paused = true;
 function apply(reason) {
   const was = paused; paused = restingNow();
   if (paused && !was) { for (const s of [...sessions.values()]) stopSession(s); }
+  // going to rest (StreamLens closed): the moment to look for a newer relay, one small request, no timer.
+  // Updates arrive without anyone having to open /relay/notify (it still works too).
+  if (paused && !was && !NO_TUNNEL) setTimeout(() => checkUpdate(), 2000);
   // Resting = no tunnel, no downloads, no network use at all (only the hub's one idle connection).
   // The tunnel starts when StreamLens opens on the glasses and stops when the relay rests again.
   if (!NO_TUNNEL) setImmediate(() => { if (paused) stopTunnel(); else startTunnel(); });
@@ -681,6 +684,7 @@ function hubConnect() {
   hubWs = ws;
   ws.onopen = () => {
     hubOpenedAt = Date.now(); log('hub connected');
+    if (paused && Date.now() - STARTED > 60000) setTimeout(() => checkUpdate(), 2000); // back online while resting: catch up
     clearInterval(hubPing); let pong = Date.now();
     hubPing = setInterval(() => { if (Date.now() - pong > 150000) { try { ws.close(); } catch (e) { /* gone */ } return; } try { ws.send('ping'); } catch (e) { /* closes */ } }, 60000);
     ws.onmessage = (ev) => {

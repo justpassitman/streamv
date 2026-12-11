@@ -15,6 +15,8 @@ owner opens in those tasks' sessions. They don't share memory, so they coordinat
    - working longer: renew it the same way (WHERE v LIKE '<session>|%'); done: release it with
      `UPDATE meta SET v = '' WHERE k = 'lock' AND v LIKE '<session>|%'`, also when you stop early.
    Reading data needs no lock. Session names: main-chat, auto-tune, self-review, follow-up.
+   Scheduled tasks never use WebFetch (the owner doesn't want website permission prompts): they check deployments,
+   workers and data through the Cloudflare connector (API) only, and research with WebSearch results only.
 1. `git pull --rebase` first, and again right before pushing. Never force-push, never rewrite history,
    never revert a commit you didn't make unless the owner asks.
    A rebase conflict in CHANGES.md: keep every entry (newest first); in other files, keep the other session's change
@@ -29,8 +31,9 @@ owner opens in those tasks' sessions. They don't share memory, so they coordinat
    - The self-review task never edits `tuning.json`; its progress is kept in D1 `meta` (reviewLastId, reviewLastWeb, reviewVerified).
    - Script errors on the glasses arrive in `reports` as app 'streamlens', label 'jserror'.
    - `index.html`, `config.js`: any session; bump `APP_VERSION` in index.html and `version.json` (same text).
-   - `relay/relay.js`: any session; bump `VERSION`, then publish the update to the owner's Mac by opening
-     `https://streamlens.sy91es.workers.dev/relay/notify` once Cloudflare Pages has deployed (~1 min).
+   - `relay/relay.js`: any session; bump `VERSION`. From relay `2026-12-11 r` on, the Mac looks for a newer relay
+     by itself each time it goes to rest (StreamLens closed) and when its hub reconnects, so nothing else is needed.
+     The main chat may still open `https://streamlens.sy91es.workers.dev/relay/notify` to push it at once.
      The Mac updates when no stream is playing. From relay `2026-12-11 d` on, `menubar.sh`, `watchdog.sh`,
      `relayctl.sh`, `autoupdate.sh` update together with relay.js; only `install.sh` changes (and launchd plists) need the
      owner to rerun the installer: tell them.
