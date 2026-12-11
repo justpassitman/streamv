@@ -305,7 +305,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 relay switch';
+  const APP_VERSION = '2026-12-11 relay auto';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1917,14 +1917,30 @@
     try {
       const r = await fetchT('https://speedlens.sy91es.workers.dev/relay?code=' + code, {}, 5000);
       const j = await r.json();
-      relay.off = !!(j && j.enabled === 0);
+      relay.off = !!(j && (j.mode === 'off' || (!j.mode && j.enabled === 0)));
       if (j && j.url && !relay.off) {
         const h = await fetchT(j.url + '/health?k=' + code, {}, 5000);
-        if (h.ok) { const hj = await h.json(); if (!hj.paused) { relay.url = j.url; relay.ok = true; relay.enc = hj.enc || ''; } else relay.off = true; }
+        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; if (!hj.paused) { relay.url = j.url; relay.ok = true; relay.enc = hj.enc || ''; } }
       }
     } catch (e) { /* Mac off, asleep or offline */ }
     return relay.ok ? relay.url : null;
   }
+  // Automatic relay: StreamLens opening on the glasses wakes the Mac relay; closing StreamLens lets it rest
+  // 3 minutes later (the glasses' screen turning off is not closing). Nothing is sent from a computer browser.
+  const RELAY_API = 'https://speedlens.sy91es.workers.dev/relay';
+  let lastWake = 0;
+  async function relayWake() {
+    const code = relayCode(); if (!code || Date.now() - lastWake < 60000) return;
+    lastWake = Date.now();
+    try { await fetchT(RELAY_API + '/wake?code=' + code, {}, 6000); } catch (e) { /* Mac asleep or offline */ }
+    findRelay(true);
+  }
+  relayWake();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') relayWake(); });
+  window.addEventListener('pagehide', () => {
+    const code = relayCode(); if (!code) return;
+    try { navigator.sendBeacon(RELAY_API + '/leave?code=' + code); } catch (e) { /* ignore */ }
+  });
   setTimeout(() => findRelay(), 2500); // look early, so the first stream doesn't wait
   setInterval(() => { if (relayCode()) findRelay(); }, 60000); // keep the answer fresh
   // Which relay level fits the connection: 0 = 13 fps, 1 = 18 fps, 2 = 24 fps
@@ -1946,6 +1962,7 @@
     if (onComputer()) return 'Mac relay: glasses only (not used on a computer)';
     if (!relayCode()) return 'Mac relay: not set up';
     if (relay.off) return 'Mac relay: switched off (direct streams)';
+    if (relay.resting && !relay.ok) return 'Mac relay: waking up…';
     return relay.ok ? 'Mac relay: connected (' + (relay.enc === 'libx264' ? 'H.264' : 'HEVC') + ')' : 'Mac relay: not reachable right now (direct streams)';
   }
 

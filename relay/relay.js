@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 a';
+const VERSION = '2026-12-11 b';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -225,21 +225,37 @@ function etaFor(s, k) {
   return { phase: 'encoder starting', eta: Math.max(0.2, TIMES.first - since(s.spawnedAt)) };
 }
 
-// ---------- on/off switch (the owner asks Claude; the SpeedLens server calls /control) ----------
-// Off: encoding stops, new streams are refused, StreamLens plays directly. Remembered across restarts.
-let paused = CONF.paused === true;
-function setPaused(on) {
-  paused = on;
-  try { const c = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8')); c.paused = on; fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify(c)); } catch (e) { /* ignore */ }
-  if (on) for (const s of [...sessions.values()]) stopSession(s);
-  log(on ? 'switched off' : 'switched on');
-  if (process.platform === 'darwin') spawn('osascript', ['-e', `display notification "${on ? 'Switched off: StreamLens plays directly' : 'Switched on'}" with title "StreamLens relay"`], { stdio: 'ignore' });
+// ---------- on/off: automatic by default ----------
+// mode 'auto' (default): the relay rests (no encoding, streams refused) until StreamLens opens on the glasses
+// (/control?wake=1), and rests again 3 minutes after StreamLens is closed (/control?leave=180) — turning the
+// glasses' screen off doesn't count as closing. Safety net: awake but unused for an hour → rests.
+// mode 'on' / 'off': forced, when the owner asks Claude (/control?mode=…). The server's mode wins at start.
+let mode = 'auto', awake = false, leaveTimer = null, lastUse = Date.now();
+const restingNow = () => mode === 'off' || (mode === 'auto' && !awake);
+let paused = true;
+function apply(reason) {
+  const was = paused; paused = restingNow();
+  if (paused && !was) { for (const s of [...sessions.values()]) stopSession(s); }
+  if (paused !== was) {
+    log(paused ? 'resting' : 'ready', '(' + reason + ')');
+    if (process.platform === 'darwin' && (mode !== 'auto' || reason === 'forced')) spawn('osascript', ['-e', `display notification "${paused ? 'Off' : 'On'} (${mode})" with title "StreamLens relay"`], { stdio: 'ignore' });
+  }
 }
-// the switch as saved on the server wins at start (in case it changed while the Mac was asleep)
+function control(q) {
+  if (q.get('mode')) { mode = ['on', 'off', 'auto'].includes(q.get('mode')) ? q.get('mode') : 'auto'; clearTimeout(leaveTimer); apply('forced'); }
+  else if (q.get('on')) { mode = q.get('on') === '1' ? 'on' : 'off'; apply('forced'); } // older server
+  else if (q.get('wake')) { clearTimeout(leaveTimer); awake = true; lastUse = Date.now(); apply('StreamLens opened'); }
+  else if (q.get('leave')) {
+    clearTimeout(leaveTimer);
+    leaveTimer = setTimeout(() => { awake = false; apply('StreamLens closed'); }, Math.min(3600, +q.get('leave') || 180) * 1000);
+  }
+  return paused ? 'resting (' + mode + ')' : 'ready (' + mode + ')';
+}
+setInterval(() => { if (mode === 'auto' && awake && !sessions.size && Date.now() - lastUse > 3600 * 1000) { awake = false; apply('unused for an hour'); } }, 5 * 60 * 1000);
 async function readSwitch() {
-  try { const r = await fetch(REGISTRY + '?code=' + CODE); const j = await r.json(); if (j && (j.enabled === 0 || j.enabled === 1) && (j.enabled === 0) !== paused) setPaused(j.enabled === 0); } catch (e) { /* offline */ }
+  try { const r = await fetch(REGISTRY + '?code=' + CODE); const j = await r.json(); if (j && j.mode) { mode = j.mode; apply('server'); } } catch (e) { /* offline */ }
 }
-if (!NO_TUNNEL) setTimeout(readSwitch, 5000);
+if (!NO_TUNNEL) setTimeout(readSwitch, 5000); else { awake = true; apply('test'); }
 
 // ---------- HTTP ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -262,13 +278,14 @@ async function handle(req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   if (u.searchParams.get('k') !== CODE) return send(res, 403, 'wrong relay code');
   if (u.pathname === '/update') { updateWhenIdle(); return send(res, 200, sessions.size ? 'update after the current stream' : 'updating'); }
-  if (u.pathname === '/control') { setPaused(u.searchParams.get('on') !== '1'); return send(res, 200, paused ? 'off' : 'on'); }
-  if (paused && u.pathname !== '/health') return send(res, 503, 'relay switched off');
+  if (u.pathname === '/control') return send(res, 200, control(u.searchParams));
+  lastUse = Date.now();
+  if (paused && u.pathname !== '/health') return send(res, 503, 'relay resting (' + mode + ')');
   if (u.pathname === '/progress') {
     const key = String(u.searchParams.get('p') || '');
     return send(res, 200, JSON.stringify(etaFor(sessions.get(key), parseInt(u.searchParams.get('seg'), 10))), 'application/json');
   }
-  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, v: VERSION, enc: ENCODER, speed: liveSpeed(), sessions: [...sessions.keys()] }), 'application/json');
+  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, enc: ENCODER, speed: liveSpeed(), sessions: [...sessions.keys()] }), 'application/json');
   const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(max|hi|lo|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
@@ -352,7 +369,7 @@ function liveSpeed() {
   return 0;
 }
 function writeStatus() {
-  const lines = [`version=${VERSION}`, `autoupdate=${CONF.autoUpdate !== false ? 'on' : 'off'}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${paused ? 'off' : sessions.size ? 'encoding' : 'idle'}`,
+  const lines = [`version=${VERSION}`, `autoupdate=${CONF.autoUpdate !== false ? 'on' : 'off'}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${mode === 'off' ? 'off' : paused ? 'resting' : sessions.size ? 'encoding' : 'idle'}`, `mode=${mode}`,
     `speed=${liveSpeed() || ''}`, ...[...sessions.keys()].map((k) => `session=${k}`)];
   fs.writeFile(path.join(HOME, 'status.txt'), lines.join('\n') + '\n', () => {});
 }

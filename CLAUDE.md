@@ -18,9 +18,11 @@ task's session. They don't share memory, so they coordinate through this repo. B
      The Mac updates when no stream is playing. `relay/install.sh`, `menubar.sh`, `autoupdate.sh` only
      reach the Mac when the owner reruns the installer: tell them.
    - `worker.js` (stream proxy, Workers Builds deploys it from this repo on push).
-5. Relay on/off: the owner can ask any session to switch the Mac relay off or on. Do it with
-   `https://speedlens.sy91es.workers.dev/relay/switch?code=<relay code>&on=0|1` (code: D1 table `relays`).
-   StreamLens then skips (off) or uses (on) the relay within a minute, and the Mac stops/resumes encoding.
+5. Relay on/off. Default mode is 'auto': the Mac relay rests until StreamLens opens on the glasses
+   (app calls /relay/wake), and rests again 3 minutes after StreamLens is closed (/relay/leave on pagehide;
+   screen off doesn't count), or after an hour unused. When the owner asks to force it, use
+   `https://speedlens.sy91es.workers.dev/relay/switch?code=<relay code>&on=1` (always on), `on=0` (always off)
+   or `on=auto` (back to automatic). Relay code: D1 table `relays` (columns code, url, enabled, mode).
 6. Data: Cloudflare D1 `speedlens` (id ab9afa56-9a56-463e-8c9f-29841ed735d9): `reports` (SpeedLens tests
    and StreamLens sessions), `relays` (code, tunnel url, enabled), `meta`. StreamLens sessions with
    `engine` starting with `relay-` went through the Mac relay (4 s pieces, 600x338 HEVC, levels lo/hi/max);
