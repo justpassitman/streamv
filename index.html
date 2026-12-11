@@ -309,7 +309,11 @@
 (() => {
   'use strict';
 
+<<<<<<< Updated upstream
   const APP_VERSION = '2026-12-11 volume lock';
+=======
+  const APP_VERSION = '2026-12-11 overlap';
+>>>>>>> Stashed changes
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1882,6 +1886,7 @@
     return fetch(url, { credentials: 'omit', signal }).then(async (r) => {
       if (!r.ok) { const e = new Error('HTTP ' + r.status); e.code = r.status; throw e; }
       const first = performance.now(); prog.first = first;
+      if (prog.onFirst) try { prog.onFirst(); } catch (e) { /* ignore */ }
       prog.total = +r.headers.get('content-length') || 0;
       if (!r.body || !r.body.getReader) { const b = await r.arrayBuffer(); prog.loaded = b.byteLength; return { buf: b, first }; }
       const rd = r.body.getReader(); const chunks = []; let n = 0;
@@ -1906,6 +1911,10 @@
         dl.prog = entry.prog; dl.t0 = st.loading.start; dl.hist = []; dl.sn = frag.sn;
         const limit = (config.loadPolicy && config.loadPolicy.maxLoadTimeMs) || config.timeout || 20000;
         let done = false;
+        // the next piece is asked for as soon as this one's data starts flowing (12-11 relay sessions 97-114: each piece
+        // waited ~1.8 s for its first byte, over half of its load time; before, the next request only left once this
+        // piece had fully arrived, so that wait was never hidden). Max 2 downloads at once (this one + the next).
+        if (TUNE.prefetch) { const go = () => { if (!done) try { prefetchAfter(frag); } catch (e) { /* ignore */ } }; if (entry.prog.first) go(); else entry.prog.onFirst = go; }
         const timer = setTimeout(() => { if (done) return; done = true; try { this.ac && this.ac.abort(); } catch (e) { /* ignore */ } callbacks.onTimeout(st, context, null); }, limit);
         this.cancel = () => { done = true; clearTimeout(timer); };
         entry.p.then(({ buf, first }) => {
