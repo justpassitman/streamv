@@ -48,8 +48,8 @@ owner opens in those tasks' sessions. They don't share memory, so they coordinat
      deployed through the Cloudflare API (PUT /workers/scripts/streamlens, bindings exactly as server/wrangler.jsonc:
      D1 `DB` + Durable Object `HUB` class RelayHub, observability on, no new migration); verify /ping after.
    - Naming: StreamLens things are named StreamLens. SpeedLens (the connection tester, worker `speedlens`, repo
-     justpassitman/speedlens) is a separate project: don't change it or route StreamLens through it. Its old
-     /relay/* routes only forward to the StreamLens server for old app copies.
+     justpassitman/speedlens) is a separate project: don't change it or route StreamLens through it. It still holds
+     an old, unused copy of the relay routes (left alone on purpose); StreamLens never calls it any more.
 5. Relay on/off. Default mode is 'auto': the Mac relay rests (no tunnel) until StreamLens opens on the glasses
    (app calls /relay/wake, pushed to the Mac over its hub WebSocket; the answer comes once its tunnel is up),
    and rests again 3 minutes after StreamLens is closed (/relay/leave on pagehide; screen off doesn't count), or
