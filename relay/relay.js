@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 c';
+const VERSION = '2026-12-11 d';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -43,7 +43,34 @@ const TIERS = {
 };
 const ENCODER = CONF.encoder || pickEncoder();
 
-function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); }
+function log(...a) { console.log(new Date().toISOString().slice(0, 19).replace('T', ' '), ...a); }
+
+// ---------- crash safety and diagnostics (after the 12-11 00:11 outage: the relay stopped and nothing said why) ----------
+// Every exit writes its reason to last-exit.txt; the next start logs it and reports it (with the end of the log)
+// to the StreamLens server, so Claude can see what happened without access to this Mac.
+const STARTED = Date.now();
+let exitReason = '';
+function noteExit(why) {
+  if (exitReason) return; exitReason = why;
+  try { fs.writeFileSync(path.join(HOME, 'last-exit.txt'), JSON.stringify({ at: new Date().toISOString(), why, v: VERSION, upMin: Math.round((Date.now() - STARTED) / 60000) }) + '\n'); } catch (e) { /* ignore */ }
+}
+function logTail(n) { try { return fs.readFileSync(path.join(HOME, 'relay.log'), 'utf8').split('\n').slice(-n).join('\n'); } catch (e) { return ''; } }
+async function report(event, extra) {
+  try {
+    await fetch('https://speedlens.sy91es.workers.dev/report', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://streamlens.pages.dev' },
+      body: JSON.stringify({ app: 'relay', label: event, v: VERSION, code: CODE, node: process.version, mac: os.release(), freeMemMB: Math.round(os.freemem() / 1e6), ...extra }) });
+  } catch (e) { /* offline */ }
+}
+// a bug in one request must never take the whole relay down: log it with its stack and keep serving
+process.on('uncaughtException', (e) => { log('ERROR (kept running):', e && e.stack || e); report('error', { error: String(e && e.stack || e).slice(0, 2000) }); });
+process.on('unhandledRejection', (e) => { log('ERROR in a promise (kept running):', e && e.stack || e); });
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { log('stopping: got', sig, '(from launchd: Stop/Restart in the menu, logout, or an update)'); noteExit(sig); shutdown(0); });
+let prevExit = null;
+try { prevExit = JSON.parse(fs.readFileSync(path.join(HOME, 'last-exit.txt'), 'utf8')); } catch (e) { /* first start or it crashed hard */ }
+try { fs.unlinkSync(path.join(HOME, 'last-exit.txt')); } catch (e) { /* none */ }
+// keep the log small: over 2 MB, keep its last 2000 lines
+try { const lf = path.join(HOME, 'relay.log'); if (fs.statSync(lf).size > 2e6) fs.writeFileSync(lf, logTail(2000) + '\n'); } catch (e) { /* no log yet */ }
+log('starting', VERSION, 'previous stop:', prevExit ? `${prevExit.why} at ${prevExit.at} after ${prevExit.upMin} min (v ${prevExit.v})` : 'unknown (hard crash, Mac restart or first start)');
 function pickEncoder() {
   try { const e = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }); if (/libx265/.test(e)) return 'libx265'; if (/hevc_videotoolbox/.test(e)) return 'hevc_videotoolbox'; } catch (e) { /* ignore */ }
   return 'libx264';
@@ -352,6 +379,14 @@ async function handle(req, res) {
   return send(res, 200, fs.readFileSync(f), 'video/mp4');
 }
 const server = http.createServer((req, res) => { handle(req, res).catch((e) => { log('error', e.message); send(res, 502, String(e.message || e)); }); });
+let listenTries = 0;
+server.on('error', (e) => {
+  if (e.code !== 'EADDRINUSE' || ++listenTries > 5) { log('ERROR: cannot listen on port', PORT, e.message); noteExit('listen ' + e.code); report('error', { error: 'listen ' + e.message }); shutdown(1); return; }
+  // usually an old relay that didn't quit properly: stop whatever holds the port, then try again
+  log('port', PORT, 'busy, freeing it');
+  try { const pids = execFileSync('lsof', ['-ti', `tcp:${PORT}`, '-sTCP:LISTEN']).toString().split('\n').filter((x) => x && +x !== process.pid); for (const p of pids) process.kill(+p, 'SIGTERM'); } catch (err) { /* nothing found */ }
+  setTimeout(() => server.listen(PORT, '127.0.0.1'), 2000);
+});
 server.listen(PORT, '127.0.0.1', () => log(`StreamLens relay ${VERSION} on 127.0.0.1:${PORT}, encoder ${ENCODER}`));
 
 // ---------- Cloudflare quick tunnel: a public https address for the glasses, re-registered when it changes ----------
@@ -360,12 +395,24 @@ async function register() {
   if (!tunnelUrl) return;
   try { const r = await fetch(REGISTRY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: CODE, url: tunnelUrl }) }); log('registered', tunnelUrl, r.status); } catch (e) { log('register failed', e.message); }
 }
+let tunnelProc = null, tunnelFails = 0;
 function tunnel() {
-  const p = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${PORT}`], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const p = tunnelProc = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${PORT}`], { stdio: ['ignore', 'ignore', 'pipe'] });
   p.stderr.on('data', (d) => { const m = String(d).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/); if (m && m[0] !== tunnelUrl) { tunnelUrl = m[0]; register(); } });
-  p.on('exit', () => { log('tunnel stopped, restarting in 5 s'); tunnelUrl = ''; setTimeout(tunnel, 5000); });
+  p.on('exit', (c, sig) => { if (exitReason) return; log('tunnel stopped (' + (sig || c) + '), restarting in 5 s'); tunnelUrl = ''; tunnelProc = null; setTimeout(tunnel, 5000); });
 }
-if (!NO_TUNNEL) { tunnel(); setInterval(register, 10 * 60 * 1000); }
+// the tunnel can stay up while its public address stops working: check the address from outside every 5 min
+// (one tiny request) and get a new tunnel after 2 failures in a row
+async function checkTunnel() {
+  if (!tunnelUrl || !tunnelProc) return;
+  try { const r = await fetch(tunnelUrl + '/health?k=' + CODE, { signal: AbortSignal.timeout(15000) }); if (r.status < 500) { tunnelFails = 0; return; } } catch (e) { /* fails below */ }
+  if (++tunnelFails >= 2) { log('tunnel address not answering from outside, getting a new one'); tunnelFails = 0; report('tunnel-dead', { url: tunnelUrl }); tunnelProc.kill(); }
+}
+if (!NO_TUNNEL) {
+  // cloudflared left over from a relay that died hard would hold an old address: clear them first
+  try { execFileSync('pkill', ['-f', `cloudflared tunnel --no-autoupdate --url http://127.0.0.1:${PORT}`]); log('cleared a leftover tunnel'); } catch (e) { /* none */ }
+  setTimeout(tunnel, 500); setInterval(register, 10 * 60 * 1000); setInterval(checkTunnel, 5 * 60 * 1000);
+}
 // status file for the menu bar icon (SwiftBar plugin)
 function liveSpeed() {
   for (const s of sessions.values()) if (s.kind === 'live') {
@@ -383,10 +430,41 @@ process.on('exit', () => { try { fs.writeFileSync(path.join(HOME, 'status.txt'),
 // ---------- updates (you asked for automatic updates; switch them off from the menu bar icon) ----------
 // Only between streams: fetches the published relay.js; if it changed, keeps the old copy as relay.js.bak,
 // installs the new one, shows a Mac notification and restarts (launchd starts it again).
+// The helper scripts (menu bar, watchdog, controls) update with the relay, so fixes to them reach this Mac
+// without running the installer again. The watchdog's launchd agent is installed here too if it's missing.
+const HELPERS = [['menubar.sh', 'menubar/streamlens.5s.sh'], ['watchdog.sh', 'watchdog.sh'], ['relayctl.sh', 'relayctl.sh'], ['autoupdate.sh', 'autoupdate.sh']];
+async function updateHelpers() {
+  for (const [src, dst] of HELPERS) {
+    try {
+      const r = await fetch('https://streamlens.pages.dev/relay/' + src + '?' + Date.now()); if (!r.ok) continue;
+      const code = await r.text(); if (!code.startsWith('#!/bin/bash')) continue;
+      const f = path.join(HOME, dst); let old = ''; try { old = fs.readFileSync(f, 'utf8'); } catch (e) { /* new */ }
+      if (code !== old) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f + '.new', code, { mode: 0o755 }); fs.renameSync(f + '.new', f); log('updated helper', dst); }
+    } catch (e) { /* offline */ }
+  }
+  if (process.platform !== 'darwin') return;
+  const plist = path.join(os.homedir(), 'Library/LaunchAgents/com.streamlens.watchdog.plist');
+  if (!fs.existsSync(plist) && fs.existsSync(path.join(HOME, 'watchdog.sh'))) {
+    fs.writeFileSync(plist, `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.streamlens.watchdog</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>${path.join(HOME, 'watchdog.sh')}</string></array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>${path.dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <key>StartInterval</key><integer>60</integer>
+  <key>RunAtLoad</key><true/>
+  <key>LowPriorityIO</key><true/>
+  <key>ProcessType</key><string>Background</string>
+</dict></plist>
+`);
+    try { execFileSync('launchctl', ['bootstrap', 'gui/' + process.getuid(), plist]); log('installed the watchdog'); } catch (e) { log('watchdog install:', e.message); }
+  }
+}
 async function checkUpdate(manual) {
   if (sessions.size) return;
   const auto = CONF.autoUpdate !== false;
   if (!auto && !manual) return;
+  await updateHelpers();
   try {
     const r = await fetch('https://streamlens.pages.dev/relay/relay.js?' + Date.now());
     if (!r.ok) return;
@@ -398,7 +476,7 @@ async function checkUpdate(manual) {
     fs.writeFileSync(__filename + '.new', code); fs.renameSync(__filename + '.new', __filename);
     log('updated', VERSION, '->', v);
     if (process.platform === 'darwin') spawn('osascript', ['-e', `display notification "Updated to ${v}" with title "StreamLens relay"`], { stdio: 'ignore' });
-    setTimeout(() => process.exit(0), 1500);
+    noteExit('update'); setTimeout(() => shutdown(0), 1500);
   } catch (e) { /* offline */ }
 }
 // Updates are pushed: when a new relay is published, the SpeedLens server calls this relay's /update once
@@ -409,4 +487,13 @@ function updateWhenIdle() { if (sessions.size) pendingUpdate = true; else checkU
 if (!NO_TUNNEL) setTimeout(checkUpdate, 60000);
 // the menu bar's "Update now" touches this file
 setInterval(() => { const f = path.join(HOME, 'update-now'); if (fs.existsSync(f)) { fs.unlinkSync(f); checkUpdate(true); } }, 3000);
-process.on('SIGTERM', () => { for (const s of sessions.values()) stopSession(s); process.exit(0); });
+function shutdown(code) {
+  for (const s of sessions.values()) { try { stopSession(s); } catch (e) { /* ignore */ } }
+  try { if (tunnelProc) tunnelProc.kill(); } catch (e) { /* ignore */ }
+  try { if (caff) caff.kill(); } catch (e) { /* ignore */ }
+  setTimeout(() => process.exit(code), 300);
+}
+// tell the server about this start (and why the last run ended), once the network is up
+setTimeout(() => report('start', { prevExit, log: prevExit && prevExit.why !== 'update' ? logTail(80) : '' }), 8000);
+// the menu bar's "Send log to Claude" touches this file
+setInterval(() => { const f = path.join(HOME, 'send-log'); if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch (e) { /* ignore */ } report('log', { log: logTail(300), status: (() => { try { return fs.readFileSync(path.join(HOME, 'status.txt'), 'utf8'); } catch (e) { return ''; } })() }).then(() => log('log sent to the StreamLens server')); } }, 3000);

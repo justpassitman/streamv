@@ -32,9 +32,16 @@ else
   echo "| sfimage=antenna.radiowaves.left.and.right"
 fi
 echo "---"
+CTL="$D/relayctl.sh"
 if [ -z "$RUNNING" ]; then
-  echo "StreamLens relay: stopped | color=#888888"
-  echo "Start relay | bash=launchctl param1=bootstrap param2=gui/$UID_ param3=$PLIST terminal=false refresh=true"
+  if [ -f "$D/stopped-by-you" ]; then
+    echo "StreamLens relay: stopped by you | color=#888888"
+  elif [ -f "$D/watchdog.sh" ]; then
+    echo "StreamLens relay: stopped unexpectedly, the watchdog restarts it within a minute | color=#ffa31a"
+  else
+    echo "StreamLens relay: stopped | color=#888888"
+  fi
+  echo "Start relay | bash=$CTL param1=start terminal=false refresh=true"
 else
   if [ "$STATE" = "off" ]; then
     echo "StreamLens relay: switched off (StreamLens plays directly) | color=#888888"
@@ -56,13 +63,14 @@ else
     echo "StreamLens relay: running, idle"
   fi
   if [ -n "$TUNNEL" ]; then echo "Tunnel: online"; else echo "Tunnel: connecting… | color=#ffa31a"; fi
-  echo "Restart relay | bash=launchctl param1=kickstart param2=-k param3=gui/$UID_/com.streamlens.relay terminal=false refresh=true"
-  echo "Stop relay | bash=launchctl param1=bootout param2=gui/$UID_ param3=$PLIST terminal=false refresh=true"
+  echo "Restart relay | bash=$CTL param1=restart terminal=false refresh=true"
+  echo "Stop relay | bash=$CTL param1=stop terminal=false refresh=true"
 fi
 echo "---"
 echo "Relay code: $CODE | font=Menlo"
 echo "Copy StreamLens setup link | bash=/bin/bash param1=-c param2='printf https://streamlens.pages.dev/?relay=$CODE | pbcopy' terminal=false"
 echo "Open log | bash=/usr/bin/open param1=-a param2=Console param3=$D/relay.log terminal=false"
+echo "Send log to Claude (for a problem) | bash=$CTL param1=sendlog terminal=false"
 AU="$(echo "$STATUS" | sed -n 's/^autoupdate=//p')"
 if [ "$AU" = "off" ]; then
   echo "Automatic updates: off (turn on) | bash=$D/autoupdate.sh param1=on terminal=false refresh=true"
@@ -70,4 +78,6 @@ else
   echo "Automatic updates: on (turn off) | bash=$D/autoupdate.sh param1=off terminal=false refresh=true"
 fi
 echo "Check for an update now | bash=/usr/bin/touch param1=$D/update-now terminal=false refresh=true"
-[ -n "$VER" ] && echo "Version $VER · ${ENC:-?} | size=11 color=#888888"
+if [ -n "$VER" ]; then echo "Version $VER · ${ENC:-?} | size=11 color=#888888"; fi
+# SwiftBar shows an error box when the script ends with a failing command: always end cleanly
+exit 0
