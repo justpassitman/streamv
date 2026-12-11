@@ -17,5 +17,6 @@
     "refillSec 6 -> 8: five ~2-min relay 360p sessions (reports 42-46, normal mode) each paused 2-3 times even though pieces loaded in only ~0.4x play time, so the pauses come from hiccups and need a deeper cushion before resuming.",
     "slowRefillSec 10 -> 12: slow-link sessions 26, 27, 31 and 47 paused 11, 8, 6 and 4 times in ~2 min each, well over 1 pause per 2 min.",
     "slowLiveSyncPieces 9 -> 10: in slow-link direct-Twitch sessions 26, 27 and 31, 160p pieces loaded at ~1.1-1.3x play time with spikes up to 2.5-3.4x, so more reserve behind live is needed."
-  ]
+  ],
+  "minHeight": 360
 }

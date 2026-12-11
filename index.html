@@ -305,7 +305,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 relay quality';
+  const APP_VERSION = '2026-12-11 no 160p';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1514,9 +1514,9 @@
   // Kept in tuning.json so they can be adjusted from real feedback without touching the code.
   // Every value is clamped to a safe range here, so a bad file can't break playback.
   const TUNE_DEFAULTS = { version: 'built-in', pieceWeight: 1.2, upRatio: 0.8, downRatio: 0.95, upHoldSec: 10, refillSec: 6, liveSyncPieces: 5,
-    slowLinkMbps: 0.45, slowRefillSec: 10, slowStartSec: 8, slowLiveSyncPieces: 7, maxHeight: 480, prefetch: 1 };
+    slowLinkMbps: 0.45, slowRefillSec: 10, slowStartSec: 8, slowLiveSyncPieces: 7, maxHeight: 480, minHeight: 360, prefetch: 1 };
   const TUNE_RANGE = { pieceWeight: [1, 1.6], upRatio: [0.5, 0.9], downRatio: [0.8, 1.1], upHoldSec: [4, 60], refillSec: [3, 15], liveSyncPieces: [3, 10],
-    slowLinkMbps: [0.2, 1.5], slowRefillSec: [4, 20], slowStartSec: [0, 15], slowLiveSyncPieces: [3, 12], maxHeight: [160, 480], prefetch: [0, 1] };
+    slowLinkMbps: [0.2, 1.5], slowRefillSec: [4, 20], slowStartSec: [0, 15], slowLiveSyncPieces: [3, 12], maxHeight: [160, 480], minHeight: [160, 480], prefetch: [0, 1] };
   const TUNE = { ...TUNE_DEFAULTS };
   fetch('tuning.json?r=' + Date.now(), { cache: 'no-store' }).then((r) => r.json()).then((j) => {
     Object.keys(TUNE_RANGE).forEach((k) => { const v = +j[k]; if (isFinite(v)) TUNE[k] = Math.min(TUNE_RANGE[k][1], Math.max(TUNE_RANGE[k][0], v)); });
@@ -1933,7 +1933,7 @@
     const code = relayCode(); if (!code || Date.now() - lastWake < 60000) return;
     lastWake = Date.now();
     try { await fetchT(RELAY_API + '/wake?code=' + code, {}, 6000); } catch (e) { /* Mac asleep or offline */ }
-    findRelay(true);
+    await findRelay(true);
   }
   relayWake();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') relayWake(); });
@@ -1971,7 +1971,11 @@
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
     load.phase = 'setup'; load.setupStart = performance.now(); load.relayTry = attempt === 1 && !!relayCode();
     loadStage(attempt > 1 ? 'Retrying (' + attempt + '/3)…' : relayCode() ? 'Checking your Mac relay…' : 'Getting the stream…');
-    const rel = attempt === 1 ? await findRelay() : null;
+    let rel = attempt === 1 ? await findRelay() : null;
+    if (attempt === 1 && !rel && relayCode() && !relay.off) {
+      loadStage('Waking your Mac relay…'); lastWake = 0; await relayWake(); rel = relay.ok ? relay.url : await findRelay(true);
+    }
+    if (attempt === 1 && !rel && relayCode() && !relay.off) toast('Mac relay not reachable (Mac asleep, or relay stopped in its menu): playing directly', 4000);
     loadStage(rel ? 'Mac relay is preparing the stream…' : 'Getting the stream from ' + (it.pf === 'kk' ? 'Kick' : 'Twitch') + '…');
     it.viaRelay = !!rel;
     if (rel) {
@@ -2052,7 +2056,9 @@
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           const L = hls.levels.map((l, i) => ({ i, h: l.height || 0, b: l.averageBitrate || l.bitrate || 0 })).filter((l) => l.h).sort((a, b) => (a.h - b.h) || (a.b - b.b));
           if (audioMode || !L.length) return;
-          const use = L.filter((l) => l.h <= TOP_H);
+          // the owner never wants 160p: direct streams start and stay at 360p or more when the stream offers it
+          const tall = L.filter((l) => l.h <= TOP_H && l.h >= TUNE.minHeight);
+          const use = it.viaRelay || !tall.length ? L.filter((l) => l.h <= TOP_H) : tall;
           smooth.order = use.map((l) => l.i); smooth.pos = 0; smooth.goodSince = 0;
           // direct: 160p first (always keeps up). Mac relay: straight to the level your measured link carries.
           if (it.viaRelay) smooth.pos = Math.min(smooth.order.length - 1, relayTierIndex());

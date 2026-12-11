@@ -12,6 +12,7 @@ task's session. They don't share memory, so they coordinate through this repo. B
    `- YYYY-MM-DD HH:MM (Paris) · <which session: main chat / auto-tune / auto-tune follow-up> · <files> · what and why`.
 4. Who owns what:
    - `tuning.json`: the auto-tune task. Other sessions change it only when the owner asks, and log it.
+     `minHeight` stays 360: the owner never wants 160p (don't lower it unless the owner asks).
    - `index.html`, `config.js`: any session; bump `APP_VERSION` in index.html and `version.json` (same text).
    - `relay/relay.js`: any session; bump `VERSION`, then publish the update to the owner's Mac by opening
      `https://speedlens.sy91es.workers.dev/relay/notify` once Cloudflare Pages has deployed (~1 min).
