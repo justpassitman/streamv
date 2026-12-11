@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 i';
+const VERSION = '2026-12-11 j';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -111,7 +111,7 @@ function sourceMaster(kind, pf, id) {
 // as you, straight from this Mac, so Turbo applies: no ads. The token never leaves this Mac except to Twitch
 // (not to the StreamLens server, not to the glasses, never logged). Without it, or if Twitch refuses it, the
 // relay gets the stream anonymously as before.
-let turbo = CONF.twitchAuth ? 'checking' : 'off';
+let turbo = CONF.twitchAuth ? 'checking' : 'off', lastFlags = '';
 async function twitchAsYou(kind, id) {
   const vod = kind !== 'live';
   const query = 'query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $vodID: ID!, $isVod: Boolean!, $playerType: String!) {' +
@@ -128,7 +128,12 @@ async function twitchAsYou(kind, id) {
   if (!t || !t.value) { const e = JSON.stringify((j && j.errors) || '').slice(0, 160); if (/auth|token|unauthor/i.test(e)) turbo = 'refused (log in to twitch.tv again and set a new token)'; throw new Error('no token ' + e); }
   // what Twitch says about this request: logged in as you, with Turbo or not
   let info = {}; try { info = JSON.parse(t.value); } catch (e) { /* unknown format */ }
-  turbo = info.turbo === true ? 'active: no ads' : info.user_id ? 'signed in, but Twitch says this account has no Turbo' : 'signed in';
+  // Twitch's own answer for this request (the fields it puts in the token), never guessed
+  const flags = ['turbo', 'hide_ads', 'show_ads', 'server_ads', 'subscriber'].filter((k) => k in info).map((k) => k + '=' + info[k]).join(' ');
+  if (flags !== lastFlags) { lastFlags = flags; log('Twitch token for this stream:', info.user_id ? 'signed in' : 'anonymous', flags || '(no ad fields)'); }
+  turbo = !info.user_id ? 'Twitch treated the request as anonymous (token not recognised)'
+    : info.turbo === true || info.hide_ads === true || info.show_ads === false ? 'active: no ads (Twitch: ' + flags + ')'
+    : 'signed in, but Twitch still plans ads (' + (flags || 'no ad fields') + ')';
   const q = new URLSearchParams({ sig: t.signature, token: t.value, allow_source: 'true', allow_audio_only: 'true', fast_bread: 'true',
     p: String(Math.floor(Math.random() * 999999)), player_backend: 'mediaplayer', playlist_include_framerate: 'true', supported_codecs: 'avc1' });
   return vod ? 'https://usher.ttvnw.net/vod/' + id + '.m3u8?' + q : 'https://usher.ttvnw.net/api/channel/hls/' + id + '.m3u8?' + q;

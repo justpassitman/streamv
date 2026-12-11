@@ -75,7 +75,7 @@ TURBO="$(echo "$STATUS" | sed -n 's/^turbo=//p')"
 if [ -z "$TURBO" ] || [ "$TURBO" = "off" ]; then
   echo "Twitch Turbo: not set (ads) · Set up… | bash=$CTL param1=turbo terminal=false refresh=true"
 else
-  case "$TURBO" in active*) C="#2bd96b";; refused*|*"no Turbo"*|"not used"*) C="#ffa31a";; *) C="#888888";; esac
+  case "$TURBO" in active*) C="#2bd96b";; refused*|*"still plans ads"*|*anonymous*|"not used"*) C="#ffa31a";; *) C="#888888";; esac
   echo "Twitch Turbo: $TURBO | color=$C"
   echo "--Paste a new token… | bash=$CTL param1=turbo terminal=false refresh=true"
   echo "--Remove token | bash=$CTL param1=turbo-off terminal=false refresh=true"
