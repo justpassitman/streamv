@@ -306,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 sound check';
+  const APP_VERSION = '2026-12-11 start at 20%';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2327,6 +2327,7 @@
     // Start the audio engine during the pinch itself, so the browser lets it play sound.
     try { const AC = window.AudioContext || window.webkitAudioContext; if (AC && !boost.ctx) boost.ctx = new AC(); if (boost.ctx) boost.ctx.resume().catch(() => {}); } catch (e) { /* ignore */ }
     destroyPlayer();
+    streamVol = START_VOL; // each new stream starts at 20%
     setupPlayerUI(it);
     lastFocus.player = null;
     go('player');
@@ -2609,13 +2610,15 @@
   function soundHint() {
     if (soundHinted === current) return; soundHinted = current;
     if (muteLock) toast('Sound off: the mute button is on (press it to hear)', 3500);
-    else if (wantVol() <= 0.15) toast('Volume ' + Math.round(wantVol() * 100) + '% (Vol+ to raise it)', 3000);
   }
   // ===== Volume lock: the stream stays at YOUR level =====
   // 12-11: the volume kept climbing back to 60-70% after being turned down. Every restart of the stream (quality
   // change, reconnect, Mac relay switch) and the Kick player (IVS) put the video's volume back to 100% or to an
   // old value. Now the level set with Vol-/Vol+ (5% steps) is the only one: any other change is undone at once.
-  function wantVol() { const x = +store.get('volume', 0.5); return isFinite(x) ? Math.max(0.05, Math.min(1, x)) : 0.5; } // never 0: silence is the mute button
+  // Owner: every stream starts at 20%; Vol-/Vol+ change it for that stream only (kept through its restarts).
+  const START_VOL = 0.2;
+  let streamVol = START_VOL;
+  function wantVol() { return Math.max(0.05, Math.min(1, streamVol)); } // never 0: silence is the mute button
   function applyVolLock() {
     const v = $('pl-box').querySelector('video');
     if (v && !boost.gain && Math.abs(v.volume - wantVol()) > 0.004) v.volume = wantVol();
@@ -2642,7 +2645,7 @@
       const boosted = !!boost.gain && vid;
       const step = boosted ? d / 2 : d;
       const v = Math.max(boosted ? 0 : 0.05, Math.min(1, Math.round((twp.getVolume() + step) * 20) / 20));
-      if (!boosted) store.set('volume', v); twp.setVolume(v);
+      if (!boosted) streamVol = v; twp.setVolume(v);
       toast('Volume ' + Math.round(v * (boosted ? 200 : 100)) + '%', 1200);
     } catch (e) { /* ignore */ }
   }
