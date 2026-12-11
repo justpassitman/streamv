@@ -306,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 calm switching';
+  const APP_VERSION = '2026-12-11 steady level';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2101,7 +2101,9 @@
           const use = it.viaRelay || !tall.length ? L.filter((l) => l.h <= TOP_H) : tall;
           smooth.order = use.map((l) => l.i); smooth.pos = 0; smooth.goodSince = 0;
           // direct: 160p first (always keeps up). Mac relay: straight to the level your measured link carries.
-          if (it.viaRelay) { smooth.pos = Math.min(smooth.order.length - 1, relayTierIndex()); if (!relaySwitchAt) relaySwitchAt = Date.now(); } // no level change in the first 20 s, no step up in the first 3 min
+          // the level chosen at the start is kept through any restart (12-11: a restart re-picked from the link speed
+          // and jumped to the 30 fps level after 88 s); only the picker changes it
+          if (it.viaRelay) { smooth.pos = Math.min(smooth.order.length - 1, relayTierIndex()); if (relayTierPref < 0 && !it.vod) relayTierPref = smooth.pos; if (!relaySwitchAt) relaySwitchAt = Date.now(); } // no level change in the first 20 s, no step up in the first 3 min
           hls.startLevel = smooth.order[smooth.pos];
           try { hls.currentLevel = smooth.order[smooth.pos]; } catch (e) { /* ignore */ } // manual: the picker below decides
         });
@@ -2120,6 +2122,12 @@
           let host = ''; try { host = new URL((d.frag && d.frag.url) || (d.context && d.context.url) || d.url || '').host; } catch (e) { /* ignore */ }
           fbError([d.details || d.type, code, host.replace(/^[^.]+\./, '*.'), d.fatal ? 1 : 0, Math.round(v.currentTime)]);
           // the Mac relay restarted (new tunnel address: 530) or is resting (503): wake it and reconnect to it
+          // pieces that don't extend the video (the relay's timeline jumped, e.g. around a Twitch ad break): after
+          // 3 in 20 s, restart cleanly instead of looping (12-11: 23 in a row, the player stuck)
+          if (it.viaRelay && d.details === 'bufferAppendNoProgress') {
+            const n2 = Date.now(); noProg = noProg.filter((t) => n2 - t < 20000).concat(n2);
+            if (noProg.length >= 3 && n2 - lastReload > 15000) { noProg = []; reloadStream('resyncing with your Mac'); }
+          }
           if (it.viaRelay && [0, 502, 503, 530].includes(code) && /trycloudflare/.test(host) && Date.now() - relayFixAt > 15000) {
             relayFixAt = Date.now();
             (async () => { lastWake = 0; await relayWake(); if (relay.ok && current === it) reloadStream('reconnecting to your Mac'); })();
@@ -2180,7 +2188,7 @@
   // 2) Each buffering pause makes the stream fall a bit further behind live; past ~12 s behind it plays
   //    5% faster (you won't notice) to catch up, and past 35 s it reloads at the live point.
   // 3) If it's stuck buffering for 10 s, the stream is quietly restarted.
-  let lastRelayRetry = 0; let relayFixAt = 0;
+  let lastRelayRetry = 0; let relayFixAt = 0; let noProg = [];
   let stallSince = 0, lastProgress = 0, userPaused = false, playingIt = null, reloading = false, lastReload = 0, autoResumes = [];
   function liveLatency() {
     try {
