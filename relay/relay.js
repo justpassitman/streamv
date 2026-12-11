@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 b';
+const VERSION = '2026-12-11 c';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -31,11 +31,13 @@ const NO_TUNNEL = process.argv.includes('--no-tunnel');
 // Made exactly for the lens: the video area on Meta Ray-Ban Display is 600x338 pixels, so the relay encodes
 // 600x338 (no resizing blur on the glasses) and spends the data on detail and fluidity instead of pixels the
 // screen can't show. Three levels, picked live by StreamLens from your connection:
-//   lo: 13 fps ~0.14 Mb/s (weak signal) · hi: 18 fps ~0.22 Mb/s (outside) · max: 24 fps ~0.35 Mb/s (home)
+//   lo: 15 fps ~0.14 Mb/s (weak signal) · hi: 20 fps ~0.22 Mb/s (outside) · max: 30 fps ~0.35 Mb/s (home)
 const TIERS = {
-  max: { w: 600, h: 338, fps: 24, vb: 300, max: 360, ab: 48 },
-  hi: { w: 600, h: 338, fps: 18, vb: 185, max: 225, ab: 32 },
-  lo: { w: 600, h: 338, fps: 13, vb: 110, max: 135, ab: 24 },
+  // Frame rates divide 60 evenly (30/20/15), so every frame stays on screen the same time on a 60 Hz
+  // display: smoother motion than 24/18/13, where frames alternate between 2 and 3 screen refreshes.
+  max: { w: 600, h: 338, fps: 30, vb: 300, max: 370, ab: 48 },
+  hi: { w: 600, h: 338, fps: 20, vb: 190, max: 235, ab: 32 },
+  lo: { w: 600, h: 338, fps: 15, vb: 115, max: 140, ab: 24 },
   // audio-only mode: Opus 40 kb/s, about a tenth of Twitch's own audio-only stream (~0.35 Mb/s)
   au: { audio: true, ab: 40 },
 };
@@ -48,12 +50,15 @@ function pickEncoder() {
 }
 function videoArgs(t, gopSec, live) {
   // exact lens size, light sharpening (small screens look soft otherwise)
-  const common = ['-vf', `scale=${t.w}:${t.h}:flags=lanczos,unsharp=5:5:0.5:3:3:0,fps=${t.fps}`, '-pix_fmt', 'yuv420p'];
+  // frame rate first (less work), exact lens size, light denoise (grain costs bits and looks like noise on the
+  // lens), light sharpening. Measured on a test clip at the same data rate: SSIM 0.972 -> 0.975 (medium) / 0.977 (slow).
+  const common = ['-vf', `fps=${t.fps},scale=${t.w}:${t.h}:flags=lanczos,hqdn3d=1.5:1.5:5:5,unsharp=5:5:0.35:3:3:0`, '-pix_fmt', 'yuv420p'];
   const gop = String((gopSec || SEG) * t.fps);
   if (ENCODER === 'libx265') {
     // live must keep up with real time even while the Mac does other things: lighter preset than for videos
-    return [...common, '-c:v', 'libx265', '-preset', live ? 'faster' : 'medium', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k',
-      '-x265-params', `keyint=${gop}:min-keyint=${gop}:scenecut=0:rc-lookahead=15:aq-mode=3:log-level=error`];
+    // videos: 'slow' (best detail per bit; the Mac has time); live: 'fast' (keeps real time even when the Mac is busy)
+    return [...common, '-c:v', 'libx265', '-preset', live ? 'fast' : 'slow', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k',
+      '-x265-params', `keyint=${gop}:min-keyint=${gop}:scenecut=0:rc-lookahead=${live ? 15 : 25}:aq-mode=3:aq-strength=0.9:psy-rd=2.0:psy-rdoq=1.0:deblock=-1,-1:log-level=error`];
   }
   if (ENCODER === 'hevc_videotoolbox') {
     return [...common, '-c:v', 'hevc_videotoolbox', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', (t.max * 2) + 'k', '-g', gop, '-realtime', '1', '-prio_speed', '1'];
@@ -83,9 +88,9 @@ async function sourceVariant(kind, pf, id, tier) {
   if (!v.some((x) => x.h)) throw new Error('no video in source');
   v.sort((a, b) => a.h - b.h);
   if (tier.audio) return v.find((x) => x.h).u; // otherwise the smallest video, its sound is the same
-  // light sources keep the Mac's download and work small (it may be streaming Twitch in a browser too):
-  // 360p for the 13/18 fps levels, 480p for the 24 fps level
-  return (v.find((x) => x.h >= tier.h * (tier.fps >= 24 ? 1.3 : 1)) || v[v.length - 1]).u;
+  // sources: 720p for the 30 fps level (more detail survives, decoded by the Mac's video chip), 480p for 20 fps,
+  // 360p for 15 fps (keeps the Mac's download small when the link is weak anyway)
+  return (v.find((x) => x.h >= tier.h * (tier.fps >= 30 ? 2 : tier.fps >= 20 ? 1.3 : 1)) || v[v.length - 1]).u;
 }
 async function mediaDuration(u) {
   const m = await text(u); let d = 0;

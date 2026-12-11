@@ -305,7 +305,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 relay auto';
+  const APP_VERSION = '2026-12-11 relay quality';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1943,7 +1943,7 @@
   });
   setTimeout(() => findRelay(), 2500); // look early, so the first stream doesn't wait
   setInterval(() => { if (relayCode()) findRelay(); }, 60000); // keep the answer fresh
-  // Which relay level fits the connection: 0 = 13 fps, 1 = 18 fps, 2 = 24 fps
+  // Which relay level fits the connection: 0 = 15 fps, 1 = 20 fps, 2 = 30 fps
   function relayTierIndex() {
     const mb = (net.cap || +store.get('linkTypical', 0) || 0) / 1e6;
     return mb >= 0.5 ? 2 : mb >= 0.3 ? 1 : 0;
