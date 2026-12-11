@@ -1,7 +1,7 @@
 {
   "version": "2026-12-11 a",
   "note": "StreamLens playback tuning. Values outside the safe ranges in index.html (TUNE_RANGE) are clamped. Updated from SpeedLens + StreamLens feedback.",
-  "lastReportId": 98,
+  "lastReportId": 125,
   "pieceWeight": 1.2,
   "upRatio": 0.8,
   "downRatio": 0.95,
