@@ -26,12 +26,14 @@ owner opens in those tasks' sessions. They don't share memory, so they coordinat
    - Relay problems: a watchdog (launchd, every 60 s) restarts it and rolls back a broken update. The relay and the
      watchdog report to D1 `reports` with app='relay' (label start / watchdog / error / tunnel-dead / log, with the
      end of relay.log and the previous exit reason). Read those first when the relay misbehaves.
-   - Encoder settings are chosen from measurements: the relay's quality lab (`<tunnel>/lab?k=CODE`, results in
-     `reports` app 'relay' label 'lab': real Twitch content, size, SSIM/VMAF, speed on the owner's Mac).
+   - The relay must never disturb the owner's Mac network (he runs Chrome streams on it, behind a VPN): while resting
+     it has no tunnel and downloads nothing; never add background downloads, tests or retries without backoff.
+     The quality lab is disabled (owner opt-in only, CONF.lab) after it coincided with a network outage.
    - `worker.js` (stream proxy, Workers Builds deploys it from this repo on push).
-5. Relay on/off. Default mode is 'auto': the Mac relay rests until StreamLens opens on the glasses
-   (app calls /relay/wake), and rests again 3 minutes after StreamLens is closed (/relay/leave on pagehide;
-   screen off doesn't count), or after an hour unused. When the owner asks to force it, use
+5. Relay on/off. Default mode is 'auto': the Mac relay rests (no tunnel) until StreamLens opens on the glasses
+   (app calls /relay/wake, pushed to the Mac over its hub WebSocket; the answer comes once its tunnel is up),
+   and rests again 3 minutes after StreamLens is closed (/relay/leave on pagehide; screen off doesn't count), or
+   after an hour without stream requests. When the owner asks to force it, use
    `https://speedlens.sy91es.workers.dev/relay/switch?code=<relay code>&on=1` (always on), `on=0` (always off)
    or `on=auto` (back to automatic). Relay code: D1 table `relays` (columns code, url, enabled, mode).
 6. Data: Cloudflare D1 `speedlens` (id ab9afa56-9a56-463e-8c9f-29841ed735d9): `reports` (SpeedLens tests

@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 k';
+const VERSION = '2026-12-11 l';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -115,6 +115,8 @@ function sourceMaster(kind, pf, id) {
 // can be chosen from measurements on real content instead of guesses. Nothing is kept afterwards.
 let labBusy = false;
 function labQueue(q) {
+  // 12-11: the owner's Mac lost its network while the first lab run was recording; off unless the owner opts in
+  if (CONF.lab !== true) return 'lab disabled';
   if (labBusy) return 'lab already running';
   if (sessions.size) return 'a stream is playing: try later';
   labBusy = true;
@@ -401,6 +403,9 @@ let paused = true;
 function apply(reason) {
   const was = paused; paused = restingNow();
   if (paused && !was) { for (const s of [...sessions.values()]) stopSession(s); }
+  // Resting = no tunnel, no downloads, no network use at all (only the hub's one idle connection).
+  // The tunnel starts when StreamLens opens on the glasses and stops when the relay rests again.
+  if (!NO_TUNNEL) setImmediate(() => { if (paused) stopTunnel(); else startTunnel(); });
   if (paused !== was) {
     log(paused ? 'resting' : 'ready', '(' + reason + ')');
     if (process.platform === 'darwin' && (mode !== 'auto' || reason === 'forced')) spawn('osascript', ['-e', `display notification "${paused ? 'Off' : 'On'} (${mode})" with title "StreamLens relay"`], { stdio: 'ignore' });
@@ -409,7 +414,7 @@ function apply(reason) {
 function control(q) {
   if (q.get('mode')) { mode = ['on', 'off', 'auto'].includes(q.get('mode')) ? q.get('mode') : 'auto'; clearTimeout(leaveTimer); apply('forced'); }
   else if (q.get('on')) { mode = q.get('on') === '1' ? 'on' : 'off'; apply('forced'); } // older server
-  else if (q.get('wake')) { clearTimeout(leaveTimer); awake = true; lastUse = Date.now(); apply('StreamLens opened'); }
+  else if (q.get('wake')) { clearTimeout(leaveTimer); awake = true; lastUse = Date.now(); apply('StreamLens opened'); wantReady = true; sayReady(); }
   else if (q.get('leave')) {
     clearTimeout(leaveTimer);
     leaveTimer = setTimeout(() => { awake = false; apply('StreamLens closed'); }, Math.min(3600, +q.get('leave') || 180) * 1000);
@@ -447,7 +452,8 @@ async function handle(req, res) {
   if (u.pathname === '/lab') { const q = labQueue(u.searchParams); return send(res, 200, q); }
   if (u.pathname === '/update') { updateWhenIdle(); return send(res, 200, sessions.size ? 'update after the current stream' : 'updating'); }
   if (u.pathname === '/control') return send(res, 200, control(u.searchParams));
-  lastUse = Date.now();
+  // only real watching counts as use (12-11: the watchdog's /health checks kept the relay awake for hours)
+  if (u.pathname !== '/health' && u.pathname !== '/progress') lastUse = Date.now();
   if (paused && u.pathname !== '/health') return send(res, 503, 'relay resting (' + mode + ')');
   if (u.pathname === '/progress') {
     const key = String(u.searchParams.get('p') || '');
@@ -528,26 +534,89 @@ server.listen(PORT, '127.0.0.1', () => log(`StreamLens relay ${VERSION} on 127.0
 // ---------- Cloudflare quick tunnel: a public https address for the glasses, re-registered when it changes ----------
 let tunnelUrl = '';
 async function register() {
-  const url = tunnelUrl; if (!url) return;
-  try { const r = await fetch(REGISTRY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: CODE, url }) }); log('registered', url, r.status); } catch (e) { log('register failed', e.message); }
+  const url = tunnelUrl; if (!url) return false;
+  try { const r = await fetch(REGISTRY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: CODE, url }) }); log('registered', url, r.status); return r.ok; } catch (e) { log('register failed', e.message); return false; }
 }
-let tunnelProc = null, tunnelFails = 0;
+// Is this Mac online at all? (one tiny request) Used before blaming the tunnel, so a VPN or network drop
+// never makes the relay churn tunnels (12-11: a tunnel restarted every 20 s for 37 minutes while offline).
+async function online() { try { const r = await fetch('https://speedlens.sy91es.workers.dev/ping', { signal: AbortSignal.timeout(8000) }); return r.ok; } catch (e) { return false; } }
+let tunnelProc = null, tunnelFails = 0, tunnelWanted = false, tunnelBackoff = 5000, tunnelStarted = 0, tunnelTimer = null;
+let wantReady = false;
+function startTunnel() { tunnelWanted = true; if (!tunnelProc && !tunnelTimer) tunnel(); }
+function stopTunnel() {
+  tunnelWanted = false; clearTimeout(tunnelTimer); tunnelTimer = null;
+  if (tunnelProc) { log('tunnel off (resting)'); const p = tunnelProc; tunnelProc = null; tunnelUrl = ''; try { p.kill(); } catch (e) { /* gone */ } }
+}
 function tunnel() {
-  const p = tunnelProc = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${PORT}`], { stdio: ['ignore', 'ignore', 'pipe'] });
-  p.stderr.on('data', (d) => { const m = String(d).match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/); if (m && m[0] !== tunnelUrl) { tunnelUrl = m[0]; register(); } });
-  p.on('exit', (c, sig) => { if (exitReason) return; log('tunnel stopped (' + (sig || c) + '), restarting in 5 s'); tunnelUrl = ''; tunnelProc = null; setTimeout(tunnel, 5000); });
+  tunnelTimer = null;
+  if (!tunnelWanted || exitReason) return;
+  tunnelStarted = Date.now();
+  // http2 (TCP) instead of QUIC (UDP): gentler through VPNs such as Hotspot Shield
+  const p = tunnelProc = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--protocol', 'http2', '--url', `http://127.0.0.1:${PORT}`], { stdio: ['ignore', 'ignore', 'pipe'] });
+  p.on('error', (e) => log('tunnel could not start:', e.message));
+  p.stderr.on('data', async (d) => {
+    const m = String(d).match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/);
+    if (m && m[0] !== tunnelUrl && tunnelProc === p) { tunnelUrl = m[0]; if (await register()) sayReady(); }
+  });
+  p.on('exit', async (c, sig) => {
+    if (exitReason || tunnelProc !== p) return;
+    tunnelProc = null; tunnelUrl = '';
+    if (!tunnelWanted) return;
+    // a tunnel that lived 2+ minutes resets the wait; otherwise wait longer each time (5 s ... 5 min)
+    tunnelBackoff = Date.now() - tunnelStarted > 120000 ? 5000 : Math.min(300000, tunnelBackoff * 2);
+    const net = await online();
+    log('tunnel stopped (' + (sig || c) + ')' + (net ? '' : ', this Mac is offline') + ', next try in ' + Math.round(tunnelBackoff / 1000) + ' s');
+    tunnelTimer = setTimeout(tunnel, tunnelBackoff);
+  });
 }
-// the tunnel can stay up while its public address stops working: check the address from outside every 5 min
-// (one tiny request) and get a new tunnel after 2 failures in a row
+// the tunnel can stay up while its public address stops working: while it's on, check it every 5 min
+// (one tiny request) and replace it after 2 failures in a row, but only if this Mac itself is online
 async function checkTunnel() {
   if (!tunnelUrl || !tunnelProc) return;
   try { const r = await fetch(tunnelUrl + '/health?k=' + CODE, { signal: AbortSignal.timeout(15000) }); if (r.status < 500) { tunnelFails = 0; return; } } catch (e) { /* fails below */ }
+  if (!(await online())) { log('this Mac is offline: leaving the tunnel alone'); tunnelFails = 0; return; }
   if (++tunnelFails >= 2) { log('tunnel address not answering from outside, getting a new one'); tunnelFails = 0; report('tunnel-dead', { url: tunnelUrl }); tunnelProc.kill(); }
+}
+// ---------- Hub: one quiet connection to the StreamLens server, for pushed messages ----------
+// Wake / leave / mode / update arrive here even while the relay rests without a tunnel. Idle cost: one tiny
+// ping a minute. Reconnects with a growing wait (5 s ... 5 min) and never retries fast while offline.
+let hubWs = null, hubBackoff = 5000, hubPing = null, hubOpenedAt = 0;
+function sayReady() { if (wantReady && tunnelUrl && hubWs && hubWs.readyState === 1) { try { hubWs.send('ready ' + tunnelUrl); wantReady = false; } catch (e) { /* reconnects */ } } }
+function hubConnect() {
+  if (exitReason || typeof WebSocket === 'undefined') return;
+  let ws;
+  try { ws = new WebSocket(REGISTRY.replace(/^http/, 'ws') + '/hub?code=' + CODE); } catch (e) { setTimeout(hubConnect, hubBackoff); return; }
+  hubWs = ws;
+  ws.onopen = () => {
+    hubOpenedAt = Date.now(); log('hub connected');
+    clearInterval(hubPing); let pong = Date.now();
+    hubPing = setInterval(() => { if (Date.now() - pong > 150000) { try { ws.close(); } catch (e) { /* gone */ } return; } try { ws.send('ping'); } catch (e) { /* closes */ } }, 60000);
+    ws.onmessage = (ev) => {
+      const t = String(ev.data || '');
+      if (t === 'pong') { pong = Date.now(); return; }
+      log('hub:', t);
+      if (t === 'wake') control(new URLSearchParams('wake=1'));
+      else if (t === 'leave') control(new URLSearchParams('leave=180'));
+      else if (t.startsWith('mode ')) control(new URLSearchParams('mode=' + t.slice(5)));
+      else if (t === 'update') updateWhenIdle();
+    };
+    sayReady();
+  };
+  ws.onclose = async () => {
+    clearInterval(hubPing); if (hubWs === ws) hubWs = null;
+    if (exitReason) return;
+    hubBackoff = Date.now() - hubOpenedAt > 300000 ? 5000 : Math.min(300000, hubBackoff * 2);
+    if (!(await online())) hubBackoff = Math.max(hubBackoff, 60000);
+    setTimeout(hubConnect, hubBackoff);
+  };
+  ws.onerror = () => { /* onclose follows */ };
 }
 if (!NO_TUNNEL) {
   // cloudflared left over from a relay that died hard would hold an old address: clear them first
-  try { execFileSync('pkill', ['-f', `cloudflared tunnel --no-autoupdate --url http://127.0.0.1:${PORT}`]); log('cleared a leftover tunnel'); } catch (e) { /* none */ }
-  setTimeout(tunnel, 500); setInterval(register, 10 * 60 * 1000); setInterval(checkTunnel, 5 * 60 * 1000);
+  try { execFileSync('pkill', ['-f', `cloudflared tunnel --no-autoupdate`]); log('cleared a leftover tunnel'); } catch (e) { /* none */ }
+  hubConnect();
+  setInterval(checkTunnel, 5 * 60 * 1000);
+  if (!paused) startTunnel();
 }
 // status file for the menu bar icon (SwiftBar plugin)
 function liveSpeed() {

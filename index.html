@@ -1966,11 +1966,19 @@
   // 3 minutes later (the glasses' screen turning off is not closing). Nothing is sent from a computer browser.
   const RELAY_API = 'https://speedlens.sy91es.workers.dev/relay';
   let lastWake = 0;
-  async function relayWake() {
-    const code = relayCode(); if (!code || Date.now() - lastWake < 60000) return;
+  // The resting Mac has no tunnel: a wake starts it, and the server answers once the Mac's new tunnel is up
+  // (usually 4-10 s). A play pressed meanwhile waits for this same wake instead of giving up on the relay.
+  let wakeP = null;
+  function relayWake() {
+    const code = relayCode(); if (!code) return Promise.resolve();
+    if (wakeP) return wakeP;
+    if (Date.now() - lastWake < 60000) return Promise.resolve();
     lastWake = Date.now();
-    try { await fetchT(RELAY_API + '/wake?code=' + code, {}, 6000); } catch (e) { /* Mac asleep or offline */ }
-    await findRelay(true);
+    wakeP = (async () => {
+      try { await fetchT(RELAY_API + '/wake?code=' + code, {}, 24000); } catch (e) { /* Mac asleep or offline */ }
+      await findRelay(true);
+    })().finally(() => { wakeP = null; });
+    return wakeP;
   }
   relayWake();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') relayWake(); });
