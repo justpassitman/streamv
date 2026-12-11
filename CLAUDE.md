@@ -26,6 +26,8 @@ owner opens in those tasks' sessions. They don't share memory, so they coordinat
    - Relay problems: a watchdog (launchd, every 60 s) restarts it and rolls back a broken update. The relay and the
      watchdog report to D1 `reports` with app='relay' (label start / watchdog / error / tunnel-dead / log, with the
      end of relay.log and the previous exit reason). Read those first when the relay misbehaves.
+   - Encoder settings are chosen from measurements: the relay's quality lab (`<tunnel>/lab?k=CODE`, results in
+     `reports` app 'relay' label 'lab': real Twitch content, size, SSIM/VMAF, speed on the owner's Mac).
    - `worker.js` (stream proxy, Workers Builds deploys it from this repo on push).
 5. Relay on/off. Default mode is 'auto': the Mac relay rests until StreamLens opens on the glasses
    (app calls /relay/wake), and rests again 3 minutes after StreamLens is closed (/relay/leave on pagehide;

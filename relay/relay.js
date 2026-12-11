@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 j';
+const VERSION = '2026-12-11 k';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -106,6 +106,87 @@ function sourceMaster(kind, pf, id) {
   return kind === 'live' ? `${SOURCE}/kick/${encodeURIComponent(id)}.m3u8` : `${SOURCE}/kick/vod/${encodeURIComponent(id)}.m3u8`;
 }
 // pick the smallest source variant that is still sharper than what we make (saves the Mac's bandwidth and work)
+
+// ---------- Quality lab: measure encoder settings on REAL stream content, on this Mac ----------
+// /lab?k=CODE[&ch=twitch_login][&secs=30]: when no stream is playing, records `secs` of a live Twitch stream
+// (480p source, copied, no re-encode), then encodes it with several candidate settings at low priority and
+// measures each one's real size, picture quality against the source (SSIM, and VMAF when this ffmpeg has it)
+// and encoding speed. Results go to the StreamLens server (reports: app 'relay', label 'lab') so the settings
+// can be chosen from measurements on real content instead of guesses. Nothing is kept afterwards.
+let labBusy = false;
+function labQueue(q) {
+  if (labBusy) return 'lab already running';
+  if (sessions.size) return 'a stream is playing: try later';
+  labBusy = true;
+  runLab(q.get('ch') || '', Math.min(60, Math.max(10, +q.get('secs') || 30)), q.get('set') || 'hi').catch((e) => { log('lab failed:', e.message); report('lab', { error: e.message }); }).finally(() => { labBusy = false; });
+  return 'lab started';
+}
+function runFf(args) {
+  return new Promise((res) => {
+    const t0 = Date.now(); let err = '';
+    const p = spawn('nice', ['-n', '15', 'ffmpeg', '-hide_banner', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+    p.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
+    p.on('exit', (c) => res({ code: c, secs: (Date.now() - t0) / 1000, err }));
+  });
+}
+async function topLiveChannel() {
+  const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST', headers: { 'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko' },
+    body: JSON.stringify({ query: 'query { streams(first: 10) { edges { node { broadcaster { login } } } } }' }) });
+  const j = await r.json();
+  const L = ((j.data && j.data.streams && j.data.streams.edges) || []).map((e) => e.node.broadcaster.login);
+  if (!L.length) throw new Error('no live channel found');
+  return L[Math.floor(Math.random() * Math.min(5, L.length))];
+}
+async function runLab(ch, secs, set) {
+  const dir = path.join(WORK, 'lab'); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+  ch = ch || await topLiveChannel();
+  log('lab: recording', secs, 's of', ch);
+  const src = await sourceVariant('live', 'tw', ch, { h: 338, fps: 30 });
+  const rec = await runFf(['-loglevel', 'error', '-i', src, '-t', String(secs), '-map', '0:v:0', '-c', 'copy', path.join(dir, 'src.ts')]);
+  if (rec.code !== 0 || !fs.existsSync(path.join(dir, 'src.ts'))) throw new Error('recording failed: ' + rec.err.slice(-200));
+  const filters = execFileSync('ffmpeg', ['-hide_banner', '-filters'], { encoding: 'utf8' });
+  const encs = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
+  const hasVmaf = /libvmaf/.test(filters), hasSvt = /libsvtav1/.test(encs);
+  const T = TIERS[set] || TIERS.hi, F = T.fps;
+  const vf = `fps=${F},scale=600:338:flags=lanczos,hqdn3d=1.5:1.5:5:5,unsharp=5:5:0.35:3:3:0`;
+  const base = 'aq-mode=3:aq-strength=0.9:psy-rd=2.0:psy-rdoq=1.0:deblock=-1,-1:log-level=error';
+  const x265 = (kb, preset, kSec, extra) => ['-c:v', 'libx265', '-preset', preset, '-b:v', kb + 'k', '-maxrate', Math.round(kb * 1.07) + 'k', '-bufsize', Math.round(kb * 1.07) + 'k',
+    '-x265-params', `keyint=${F * kSec}:min-keyint=${F * kSec}:scenecut=0:rc-lookahead=${preset === 'fast' ? 15 : 30}:${base}${extra ? ':' + extra : ''}`];
+  const vb = T.vb;
+  const cands = [
+    ['now (2 s keyframes, fast)', x265(vb, 'fast', 2)],
+    ['4 s keyframes', x265(vb, 'fast', 4, 'open-gop=0')],
+    ['4 s keyframes, medium', x265(vb, 'medium', 4, 'open-gop=0')],
+    ['4 s keyframes, slow', x265(vb, 'slow', 4, 'open-gop=0')],
+    ['4 s, slow, no SAO', x265(vb, 'slow', 4, 'open-gop=0:no-sao=1')],
+    ['4 s, slow, -15% data', x265(Math.round(vb * 0.85), 'slow', 4, 'open-gop=0')],
+    ['4 s, slow, -25% data', x265(Math.round(vb * 0.75), 'slow', 4, 'open-gop=0')],
+    ['4 s, slow, +20% data', x265(Math.round(vb * 1.2), 'slow', 4, 'open-gop=0')],
+  ];
+  if (hasSvt) {
+    cands.push(['AV1 (SVT preset 8), same data', ['-c:v', 'libsvtav1', '-preset', '8', '-b:v', vb + 'k', '-g', String(F * 4), '-svtav1-params', 'rc=1:tune=0']]);
+    cands.push(['AV1 (SVT preset 6), same data', ['-c:v', 'libsvtav1', '-preset', '6', '-b:v', vb + 'k', '-g', String(F * 4), '-svtav1-params', 'rc=1:tune=0']]);
+  }
+  const results = [];
+  for (const [name, args] of cands) {
+    if (sessions.size) { log('lab: paused for a stream'); while (sessions.size) await sleep(5000); }
+    const out = path.join(dir, 'out.mp4');
+    const e = await runFf(['-loglevel', 'error', '-y', '-i', path.join(dir, 'src.ts'), '-an', '-vf', vf, '-pix_fmt', 'yuv420p', ...args, out]);
+    if (e.code !== 0) { results.push({ name, error: e.err.slice(-160) }); continue; }
+    const kbps = Math.round(fs.statSync(out).size * 8 / secs / 1000);
+    const ref = `[1:v]fps=${F},scale=600:338:flags=lanczos,setpts=PTS-STARTPTS[r];[0:v]setpts=PTS-STARTPTS[d]`;
+    const sm = await runFf(['-i', out, '-i', path.join(dir, 'src.ts'), '-lavfi', `${ref};[d][r]ssim`, '-f', 'null', '-']);
+    const ssim = +((sm.err.match(/All:([\d.]+)/) || [])[1] || 0);
+    let vmaf = null;
+    if (hasVmaf) { const vm = await runFf(['-i', out, '-i', path.join(dir, 'src.ts'), '-lavfi', `${ref};[d][r]libvmaf`, '-f', 'null', '-']); vmaf = +((vm.err.match(/VMAF score[:=]\s*([\d.]+)/) || [])[1] || 0) || null; }
+    results.push({ name, kbps, ssim, vmaf, speed: +(secs / e.secs).toFixed(2) });
+    log('lab:', name, kbps + ' kb/s', 'SSIM ' + ssim, vmaf != null ? 'VMAF ' + vmaf : '', (secs / e.secs).toFixed(1) + 'x real time');
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+  report('lab', { ch, secs, level: set, fps: F, cpu: (os.cpus()[0] || {}).model, cores: os.cpus().length, hasVmaf, hasSvt, results });
+  log('lab: done, results sent');
+}
+
 // ---------- Twitch Turbo (no ads) ----------
 // With your Twitch login token saved on this Mac (menu bar: "Twitch Turbo"), the relay asks Twitch for the stream
 // as you, straight from this Mac, so Turbo applies: no ads. The token never leaves this Mac except to Twitch
@@ -363,6 +444,7 @@ async function handle(req, res) {
   const u = new URL(req.url, 'http://x');
   if (req.method === 'OPTIONS') return send(res, 204, '');
   if (u.searchParams.get('k') !== CODE) return send(res, 403, 'wrong relay code');
+  if (u.pathname === '/lab') { const q = labQueue(u.searchParams); return send(res, 200, q); }
   if (u.pathname === '/update') { updateWhenIdle(); return send(res, 200, sessions.size ? 'update after the current stream' : 'updating'); }
   if (u.pathname === '/control') return send(res, 200, control(u.searchParams));
   lastUse = Date.now();
