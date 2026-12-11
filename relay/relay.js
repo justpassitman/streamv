@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 p';
+const VERSION = '2026-12-11 q';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -311,7 +311,7 @@ function keepAwake() {
 function stopSession(s) {
   if (s.ff) { try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ } s.ff = null; }
   sessions.delete(s.key);
-  if (!sessions.size && pendingUpdate) { pendingUpdate = false; setTimeout(checkUpdate, 2000); }
+  if (!sessions.size && pendingUpdate) { pendingUpdate = false; setTimeout(updateWhenIdle, 2000); }
   fs.rm(s.dir, { recursive: true, force: true }, () => {});
   log('stop', s.key); keepAwake();
 }
@@ -771,7 +771,20 @@ async function checkUpdate(manual) {
 // (through its tunnel). If you're watching, the update waits until the stream ends. No timers: besides that,
 // the relay only checks once when it starts (catches an update sent while the Mac was asleep or off).
 let pendingUpdate = false;
-function updateWhenIdle() { if (sessions.size) pendingUpdate = true; else checkUpdate(); }
+// 12-11 09:09: an update pushed in the seconds after a Kick video failed on the relay (no session left = 'idle')
+// restarted the relay mid-attempt; its tunnel address changed and the glasses fell back to direct. A pushed update
+// now also waits until 2 min after the last stream request or wake (one timer, no polling).
+let updTimer = null;
+function updateWhenIdle() {
+  if (sessions.size) { pendingUpdate = true; return; }
+  const wait = 120000 - (Date.now() - lastUse);
+  if (wait > 0) {
+    pendingUpdate = true; clearTimeout(updTimer);
+    updTimer = setTimeout(() => { updTimer = null; if (pendingUpdate && !sessions.size) { pendingUpdate = false; updateWhenIdle(); } }, wait + 5000);
+    return;
+  }
+  pendingUpdate = false; checkUpdate();
+}
 if (!NO_TUNNEL) setTimeout(checkUpdate, 60000);
 // helper scripts (watchdog, menu) right away: an old watchdog must not be left running a broken check
 if (!NO_TUNNEL) setTimeout(() => { updateHelpers().catch(() => {}); }, 3000);
