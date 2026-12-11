@@ -6,8 +6,19 @@ Several Claude sessions work on this repo: the main chat with the owner, the sch
 every update end to end and may revert a self-review commit that made things worse), and follow-up chats the
 owner opens in those tasks' sessions. They don't share memory, so they coordinate through this repo. Before changing anything:
 
+0. Take the shared lock before changing anything, so two sessions never work at the same time
+   (D1 database below, table `meta`, row k='lock', v = '<session>|<expiry, UTC YYYY-MM-DD HH:MM:SS>' or empty):
+   - take it: `UPDATE meta SET v = '<session>|' || datetime('now', '+40 minutes') WHERE k = 'lock' AND
+     (v = '' OR substr(v, instr(v, '|') + 1) < datetime('now'))` — taken only if it changed 1 row;
+   - if another session holds it: a scheduled task waits (re-check every 2 minutes, up to 15 minutes) and,
+     if still held, stops quietly and leaves the work to its next run; the main chat waits too;
+   - working longer: renew it the same way (WHERE v LIKE '<session>|%'); done: release it with
+     `UPDATE meta SET v = '' WHERE k = 'lock' AND v LIKE '<session>|%'`, also when you stop early.
+   Reading data needs no lock. Session names: main-chat, auto-tune, self-review, follow-up.
 1. `git pull --rebase` first, and again right before pushing. Never force-push, never rewrite history,
    never revert a commit you didn't make unless the owner asks.
+   A rebase conflict in CHANGES.md: keep every entry (newest first); in other files, keep the other session's change
+   and re-apply yours on top.
 2. Read `CHANGES.md` (newest at top) to see what other sessions changed and why. Don't undo a
    change listed there unless the owner asks; if you think it's wrong, say so in your reply instead.
 3. After every change you push, add one entry at the top of `CHANGES.md`:
