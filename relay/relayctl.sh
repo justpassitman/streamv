@@ -62,7 +62,7 @@ def rd(f, n=None):
     except Exception: return ''
 code = (re.search(r'"code": *"([A-Z0-9]+)"', rd('config.json')) or [None, ''])[1]
 body = json.dumps({'app': 'relay', 'label': 'log', 'code': code, 'log': rd('relay.log', 300), 'status': rd('status.txt'), 'lastExit': rd('last-exit.txt'), 'running': False}).encode()
-req = urllib.request.Request('https://speedlens.sy91es.workers.dev/report', body, {'Content-Type': 'application/json', 'Origin': 'https://streamlens.pages.dev'})
+req = urllib.request.Request('https://streamlens.sy91es.workers.dev/report', body, {'Content-Type': 'application/json', 'Origin': 'https://streamlens.pages.dev'})
 urllib.request.urlopen(req, timeout=15)
 PY
     fi

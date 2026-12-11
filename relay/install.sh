@@ -76,7 +76,7 @@ open -ga SwiftBar
 
 echo "Starting… (waiting for the tunnel)"
 for i in $(seq 1 30); do
-  if curl -fsS "https://speedlens.sy91es.workers.dev/relay?code=$CODE" 2>/dev/null | grep -q trycloudflare; then OK=1; break; fi
+  if curl -fsS "https://streamlens.sy91es.workers.dev/relay?code=$CODE" 2>/dev/null | grep -q trycloudflare; then OK=1; break; fi
   sleep 2
 done
 echo

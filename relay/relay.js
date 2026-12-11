@@ -15,13 +15,13 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 n';
+const VERSION = '2026-12-11 o';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
 const PORT = CONF.port || 8789;
 const SOURCE = (process.env.SL_SOURCE || CONF.source || 'https://streamv.sy91es.workers.dev').replace(/\/+$/, '');
-const REGISTRY = CONF.registry || 'https://speedlens.sy91es.workers.dev/relay';
+const REGISTRY = CONF.registry || 'https://streamlens.sy91es.workers.dev/relay';
 const WORK = path.join(os.tmpdir(), 'streamlens-relay');
 const SEG = 4; // seconds per piece: few requests (each costs ~1 s on the glasses) but quick to start
 const NO_TUNNEL = process.argv.includes('--no-tunnel');
@@ -61,7 +61,7 @@ function noteExit(why) {
 function logTail(n) { try { return fs.readFileSync(path.join(HOME, 'relay.log'), 'utf8').split('\n').slice(-n).join('\n'); } catch (e) { return ''; } }
 async function report(event, extra) {
   try {
-    await fetch('https://speedlens.sy91es.workers.dev/report', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://streamlens.pages.dev' },
+    await fetch('https://streamlens.sy91es.workers.dev/report', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://streamlens.pages.dev' },
       body: JSON.stringify({ app: 'relay', label: event, v: VERSION, code: CODE, node: process.version, mac: os.release(), freeMemMB: Math.round(os.freemem() / 1e6), ...extra }) });
   } catch (e) { /* offline */ }
 }
@@ -582,7 +582,7 @@ async function register() {
 }
 // Is this Mac online at all? (one tiny request) Used before blaming the tunnel, so a VPN or network drop
 // never makes the relay churn tunnels (12-11: a tunnel restarted every 20 s for 37 minutes while offline).
-async function online() { try { const r = await fetch('https://speedlens.sy91es.workers.dev/ping', { signal: AbortSignal.timeout(8000) }); return r.ok; } catch (e) { return false; } }
+async function online() { try { const r = await fetch('https://streamlens.sy91es.workers.dev/ping', { signal: AbortSignal.timeout(8000) }); return r.ok; } catch (e) { return false; } }
 let tunnelProc = null, tunnelFails = 0, tunnelWanted = false, tunnelBackoff = 5000, tunnelStarted = 0, tunnelTimer = null;
 let wantReady = false;
 function startTunnel() { tunnelWanted = true; if (!tunnelProc && !tunnelTimer) tunnel(); }

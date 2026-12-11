@@ -23,7 +23,7 @@ what, code, log = sys.argv[1], sys.argv[2], sys.argv[3]
 try: tail = open(log, errors='replace').read().splitlines()[-80:]
 except Exception: tail = []
 body = json.dumps({'app': 'relay', 'label': 'watchdog', 'code': code, 'what': what, 'log': '\n'.join(tail)}).encode()
-req = urllib.request.Request('https://speedlens.sy91es.workers.dev/report', body, {'Content-Type': 'application/json', 'Origin': 'https://streamlens.pages.dev'})
+req = urllib.request.Request('https://streamlens.sy91es.workers.dev/report', body, {'Content-Type': 'application/json', 'Origin': 'https://streamlens.pages.dev'})
 try: urllib.request.urlopen(req, timeout=10)
 except Exception: pass
 PY

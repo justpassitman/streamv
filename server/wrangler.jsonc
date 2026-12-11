@@ -1,0 +1,12 @@
+{
+  // StreamLens server: reports + Mac relay controls (server/worker.js). Deployed through the Cloudflare API
+  // (not Workers Builds); keep these settings identical when redeploying.
+  "name": "streamlens",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "d1_databases": [{ "binding": "DB", "database_name": "speedlens", "database_id": "ab9afa56-9a56-463e-8c9f-29841ed735d9" }],
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "RelayHub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayHub"] }]
+}

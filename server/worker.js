@@ -1,0 +1,168 @@
+// StreamLens server (worker 'streamlens', https://streamlens.sy91es.workers.dev): the StreamLens app's reports and
+// the Mac relay's controls. Source: server/worker.js in justpassitman/streamv, deployed through the Cloudflare API.
+//   GET  /ping              tiny reply (the relay checks it's online with it)
+//   POST /report            stores one JSON result (StreamLens sessions, script errors, relay reports) in D1
+//   POST /relay  {code,url}  the Mac relay registers its current tunnel address
+//   GET  /relay?code=        StreamLens looks it up
+//   GET  /relay/hub?code=    (WebSocket) the Mac relay's one quiet connection: wake/leave/mode/update are pushed
+//                            through it, so the Mac needs no tunnel while it rests (no network use at all)
+//   GET  /relay/switch?code=&on=0|1|auto   force a Mac relay off/on, or back to automatic
+//   GET  /relay/wake|leave?code=   StreamLens opened / closed on the glasses (automatic mode)
+//   GET  /relay/notify       called once after publishing a new relay: tells the Mac relays to update
+//                            (again if the Mac's last report still shows an older version)
+// Results are read by the developer straight from the D1 database, there is no public read endpoint.
+
+const ALLOWED = ['https://streamlens.pages.dev', 'http://localhost:8765'];
+
+function cors(req, extra = {}) {
+  const o = req.headers.get('Origin');
+  return {
+    'Access-Control-Allow-Origin': o && ALLOWED.includes(o) ? o : ALLOWED[0],
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Timing-Allow-Origin': '*',
+    'Cache-Control': 'no-store, no-transform',
+    Vary: 'Origin',
+    ...extra,
+  };
+}
+
+// Relay updates are pushed once, when a new relay is published: GET /relay/notify compares the published
+// version with the last one announced and, only if it changed, calls /update on every registered Mac relay.
+// No timers: nothing runs between updates.
+async function pushRelayUpdate(env) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)').run();
+  const note = (k, v) => env.DB.prepare("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, String(v)).run();
+  const r = await fetch('https://streamlens.pages.dev/relay/relay.js?' + Date.now());
+  if (!r.ok) { await note('cronLastError', 'pages ' + r.status); return; }
+  const v = ((await r.text()).match(/const VERSION = '([^']+)'/) || [])[1];
+  if (!v) { await note('cronLastError', 'no version'); return; }
+  const last = await env.DB.prepare("SELECT v FROM meta WHERE k = 'relayVersion'").first();
+  // also push again when the Mac last reported an older version (an announced update can be missed, e.g. it
+  // arrived while Pages still served the old file): one push per call, never on a timer
+  const mac = await env.DB.prepare("SELECT json_extract(data, '$.v') AS v FROM reports WHERE app = 'relay' AND json_valid(data) AND json_extract(data, '$.v') IS NOT NULL ORDER BY id DESC LIMIT 1").first();
+  if (last && last.v === v && (!mac || mac.v === v)) return;
+  const rows = (await env.DB.prepare('SELECT code, url FROM relays').all()).results || [];
+  for (const x of rows) { const h = await hub(env, x.code, 'update'); if (h.mac === 'offline') { try { await fetch(x.url + '/update?k=' + x.code); } catch (e) { /* Mac asleep: it checks at start */ } } }
+  await env.DB.prepare("INSERT INTO meta (k, v) VALUES ('relayVersion', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(v).run();
+  return v;
+}
+
+// ---------- Relay hub: one Durable Object per relay code, holding the Mac's WebSocket ----------
+// The Mac keeps a single idle WebSocket here (hibernated: costs nothing while idle; pings are answered by
+// Cloudflare without waking it). Messages to the Mac: 'wake', 'leave', 'mode on|off|auto', 'update'.
+// From the Mac: 'ready <tunnel url>' once its tunnel is up after a wake.
+export class RelayHub {
+  constructor(state, env) {
+    this.state = state; this.waiters = [];
+    state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === '/connect') {
+      if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket only', { status: 426 });
+      for (const old of this.state.getWebSockets()) { try { old.close(1000, 'replaced'); } catch (e) { /* gone */ } }
+      const [client, server] = Object.values(new WebSocketPair());
+      this.state.acceptWebSocket(server);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (url.pathname === '/send') {
+      const msg = url.searchParams.get('msg') || '';
+      const socks = this.state.getWebSockets();
+      if (!socks.length) return Response.json({ mac: 'offline' });
+      const waitMs = Math.min(25000, +url.searchParams.get('wait') || 0);
+      const p = waitMs ? new Promise((res) => { const t = setTimeout(() => res(null), waitMs); this.waiters.push((u) => { clearTimeout(t); res(u); }); }) : null;
+      for (const ws of socks) { try { ws.send(msg); } catch (e) { /* gone */ } }
+      if (!p) return Response.json({ mac: 'sent' });
+      const u = await p;
+      return Response.json(u ? { mac: 'ready', url: u } : { mac: 'no answer' });
+    }
+    return new Response('not found', { status: 404 });
+  }
+  async webSocketMessage(ws, m) {
+    const t = typeof m === 'string' ? m : '';
+    if (t.startsWith('ready ')) { const u = t.slice(6).trim(); const w = this.waiters; this.waiters = []; for (const f of w) f(u); }
+  }
+  async webSocketClose(ws, code) { try { ws.close(code, 'closed'); } catch (e) { /* done */ } }
+}
+async function hub(env, code, msg, waitMs) {
+  try {
+    const stub = env.HUB.get(env.HUB.idFromName(code));
+    const r = await stub.fetch('https://hub/send?msg=' + encodeURIComponent(msg) + (waitMs ? '&wait=' + waitMs : ''));
+    return await r.json();
+  } catch (e) { return { mac: 'offline' }; }
+}
+
+export default {
+  async fetch(req, env) {
+    if (new URL(req.url).pathname === '/relay/notify') { const v = await pushRelayUpdate(env); return new Response(JSON.stringify({ pushed: v || 'no change' }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }); }
+    const url = new URL(req.url);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
+
+    if (url.pathname === '/ping') return new Response('ok', { headers: cors(req, { 'Content-Type': 'text/plain' }) });
+
+    if (url.pathname === '/report' && req.method === 'POST') {
+      const o = req.headers.get('Origin');
+      if (!o || !ALLOWED.includes(o)) return new Response('forbidden', { status: 403, headers: cors(req) });
+      const text = await req.text();
+      if (text.length > 100000) return new Response('too big', { status: 413, headers: cors(req) });
+      let j; try { j = JSON.parse(text); } catch (e) { return new Response('bad json', { status: 400, headers: cors(req) }); }
+      const app = String(j.app || 'streamlens').slice(0, 20), label = String(j.label || '').slice(0, 40);
+      const r = await env.DB.prepare('INSERT INTO reports (app, label, colo, data) VALUES (?, ?, ?, ?)')
+        .bind(app, label, (req.cf && req.cf.colo) || '', text).run();
+      return new Response(JSON.stringify({ ok: true, id: r.meta.last_row_id }), { headers: cors(req, { 'Content-Type': 'application/json' }) });
+    }
+
+    // Relay modes: 'auto' (default: off until StreamLens opens on the glasses, off again 3 min after it's closed),
+    // 'on' or 'off' (set when the owner asks). /relay/wake and /relay/leave come from StreamLens on the glasses.
+    if (url.pathname === '/relay/hub') {
+      const code = url.searchParams.get('code') || '';
+      if (!/^[A-Z2-9]{6,12}$/.test(code)) return new Response('bad code', { status: 400 });
+      const row = await env.DB.prepare('SELECT code FROM relays WHERE code = ?').bind(code).first();
+      if (!row) return new Response('unknown relay', { status: 404 });
+      return env.HUB.get(env.HUB.idFromName(code)).fetch(new Request('https://hub/connect', req));
+    }
+    if (url.pathname === '/relay/switch' || url.pathname === '/relay/wake' || url.pathname === '/relay/leave') {
+      const H = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', 'Content-Type': 'application/json' };
+      const code = url.searchParams.get('code') || '';
+      if (!/^[A-Z2-9]{6,12}$/.test(code)) return new Response('{"error":"bad code"}', { status: 400, headers: H });
+      const row = await env.DB.prepare('SELECT url, mode FROM relays WHERE code = ?').bind(code).first();
+      if (!row) return new Response('{"error":"unknown relay"}', { status: 404, headers: H });
+      let q;
+      if (url.pathname === '/relay/switch') {
+        const on = url.searchParams.get('on');
+        const mode = on === '1' ? 'on' : on === 'auto' ? 'auto' : 'off';
+        await env.DB.prepare('UPDATE relays SET mode = ?, enabled = ? WHERE code = ?').bind(mode, mode === 'off' ? 0 : 1, code).run();
+        q = 'mode=' + mode;
+      } else {
+        if ((row.mode || 'auto') !== 'auto') return new Response(JSON.stringify({ mode: row.mode, mac: 'unchanged' }), { headers: H });
+        q = url.pathname === '/relay/wake' ? 'wake=1' : 'leave=180';
+      }
+      // through the hub first (the resting Mac has no tunnel); a wake waits until the Mac's tunnel is up
+      const msg = q.startsWith('mode=') ? 'mode ' + q.slice(5) : q.startsWith('wake') ? 'wake' : 'leave';
+      const h = await hub(env, code, msg, msg === 'wake' ? 22000 : 0);
+      let mac = h.mac, out = h.url ? { url: h.url } : {};
+      if (mac === 'offline') {
+        mac = 'unreachable';
+        try { const m = await fetch(row.url + '/control?k=' + code + '&' + q); mac = m.ok ? await m.text() : 'HTTP ' + m.status; } catch (e) { /* asleep */ }
+      }
+      return new Response(JSON.stringify({ mode: q.startsWith('mode=') ? q.slice(5) : (row.mode || 'auto'), mac, ...out }), { headers: H });
+    }
+    if (url.pathname === '/relay') {
+      const H = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', 'Content-Type': 'application/json' };
+      if (req.method === 'POST') {
+        let j; try { j = await req.json(); } catch (e) { return new Response('bad json', { status: 400, headers: H }); }
+        const code = String(j.code || ''), u = String(j.url || '');
+        if (!/^[A-Z2-9]{6,12}$/.test(code) || !/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(u) || u === 'https://api.trycloudflare.com') return new Response('bad relay', { status: 400, headers: H });
+        await env.DB.prepare("INSERT INTO relays (code, url, ts) VALUES (?, ?, datetime('now')) ON CONFLICT(code) DO UPDATE SET url = excluded.url, ts = excluded.ts").bind(code, u).run();
+        return new Response('{"ok":true}', { headers: H });
+      }
+      const code = url.searchParams.get('code') || '';
+      if (!/^[A-Z2-9]{6,12}$/.test(code)) return new Response('{}', { status: 400, headers: H });
+      const r = await env.DB.prepare('SELECT url, ts, enabled, mode FROM relays WHERE code = ?').bind(code).first();
+      return new Response(JSON.stringify(r || {}), { headers: H });
+    }
+
+    return new Response('StreamLens server', { headers: cors(req, { 'Content-Type': 'text/plain' }) });
+  },
+};
