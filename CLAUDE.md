@@ -16,8 +16,12 @@ task's session. They don't share memory, so they coordinate through this repo. B
    - `index.html`, `config.js`: any session; bump `APP_VERSION` in index.html and `version.json` (same text).
    - `relay/relay.js`: any session; bump `VERSION`, then publish the update to the owner's Mac by opening
      `https://speedlens.sy91es.workers.dev/relay/notify` once Cloudflare Pages has deployed (~1 min).
-     The Mac updates when no stream is playing. `relay/install.sh`, `menubar.sh`, `autoupdate.sh` only
-     reach the Mac when the owner reruns the installer: tell them.
+     The Mac updates when no stream is playing. From relay `2026-12-11 d` on, `menubar.sh`, `watchdog.sh`,
+     `relayctl.sh`, `autoupdate.sh` update together with relay.js; only `install.sh` changes (and launchd plists) need the
+     owner to rerun the installer: tell them.
+   - Relay problems: a watchdog (launchd, every 60 s) restarts it and rolls back a broken update. The relay and the
+     watchdog report to D1 `reports` with app='relay' (label start / watchdog / error / tunnel-dead / log, with the
+     end of relay.log and the previous exit reason). Read those first when the relay misbehaves.
    - `worker.js` (stream proxy, Workers Builds deploys it from this repo on push).
 5. Relay on/off. Default mode is 'auto': the Mac relay rests until StreamLens opens on the glasses
    (app calls /relay/wake), and rests again 3 minutes after StreamLens is closed (/relay/leave on pagehide;
