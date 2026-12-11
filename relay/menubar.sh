@@ -71,6 +71,8 @@ echo "Relay code: $CODE | font=Menlo"
 echo "Copy StreamLens setup link | bash=/bin/bash param1=-c param2='printf https://streamlens.pages.dev/?relay=$CODE | pbcopy' terminal=false"
 echo "Open log | bash=/usr/bin/open param1=-a param2=Console param3=$D/relay.log terminal=false"
 echo "Send log to Claude (for a problem) | bash=$CTL param1=sendlog terminal=false"
+GUARD="$(echo "$STATUS" | sed -n 's/^guard=//p')"
+case "$GUARD" in paused*) echo "Network guard: $GUARD, your Mac's connection comes first | color=#ffa31a";; esac
 TURBO="$(echo "$STATUS" | sed -n 's/^turbo=//p')"
 if [ -z "$TURBO" ] || [ "$TURBO" = "off" ]; then
   echo "Twitch Turbo: not set (ads) · Set up… | bash=$CTL param1=turbo terminal=false refresh=true"

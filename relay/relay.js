@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 l';
+const VERSION = '2026-12-11 m';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -243,7 +243,8 @@ async function sourceVariant(kind, pf, id, tier) {
   // Chrome streams on the Mac at the same time the home line saturated and everything on the Mac dropped.
   // Detail lost is nil: the output is 600x338 at ~0.1-0.25 Mb/s.
   const need = tier.fps >= 30 ? 450 : tier.h;
-  return (v.find((x) => x.h >= need) || v.find((x) => x.h >= tier.h) || v[v.length - 1]).u;
+  const ok = v.filter((x) => !x.bw || x.bw <= 2500000); const pool = ok.length ? ok : v.slice(0, 1);
+  return (pool.find((x) => x.h >= need) || pool.find((x) => x.h >= tier.h) || pool[pool.length - 1]).u;
 }
 async function mediaDuration(u) {
   const m = await text(u); let d = 0;
@@ -305,21 +306,50 @@ function hlsOut(s, extra) {
     '-hls_segment_filename', path.join(s.dir, 's%d.m4s'), ...extra, path.join(s.dir, 'enc.m3u8')];
 }
 
+// ---------- Network guard: the relay must never be what breaks the Mac's connection ----------
+// Hard limits while streaming: one source download at a time (two for a few seconds during a level switch),
+// sources capped at ~2.5 Mb/s, at most 6 encoder starts a minute, and a circuit breaker: when sources fail
+// twice in a row (VPN or network trouble) the relay stops ALL its downloads and waits 30 s, then 1, 2, 4...
+// up to 10 minutes before trying again, only once this Mac is online. Before, a broken network made the
+// glasses' requests restart the encoder every few seconds, piling more traffic onto a struggling VPN.
+const guard = { fails: 0, until: 0, wait: 30000, starts: [] };
+function guardCheck() {
+  const now = Date.now();
+  if (now < guard.until) throw new Error('network trouble on the Mac: relay paused for ' + Math.ceil((guard.until - now) / 1000) + ' s');
+  guard.starts = guard.starts.filter((t) => now - t < 60000);
+  if (guard.starts.length >= 6) throw new Error('too many restarts: relay waiting a minute');
+  guard.starts.push(now);
+}
+async function guardFail(why) {
+  guard.fails++;
+  if (guard.fails < 2 && (await online())) return;
+  for (const s of [...sessions.values()]) stopSession(s);
+  guard.until = Date.now() + guard.wait;
+  log('network guard: sources failing (' + String(why).slice(0, 80) + '): all downloads stopped for ' + Math.round(guard.wait / 1000) + ' s');
+  report('guard', { why: String(why).slice(0, 200), pauseSec: Math.round(guard.wait / 1000) });
+  guard.wait = Math.min(600000, guard.wait * 2); guard.fails = 0;
+}
+function guardOk() { if (guard.fails || guard.wait > 30000) { guard.fails = 0; guard.wait = 30000; } }
 async function liveSession(pf, id, tierName) {
   const key = `live/${pf}/${id}/${tierName}`;
   let s = sessions.get(key);
   if (s && (s.ff || Date.now() - s.started < 5000)) { s.used = Date.now(); return s; }
-  if (s) stopSession(s);
-  // switching streams: stop the other live streams right away
-  for (const o of sessions.values()) if (o.kind === 'live' && !o.key.startsWith(`live/${pf}/${id}/`)) stopSession(o);
+  if (s) { stopSession(s); if (s.exited) await guardFail('encoder stopped: ' + (s.err || s.exited)); }
+  guardCheck();
+  // switching streams: stop the other live streams right away; never more than 2 encoders (level switch)
+  for (const o of [...sessions.values()]) if (o.kind === 'live' && !o.key.startsWith(`live/${pf}/${id}/`)) stopSession(o);
+  const live = [...sessions.values()].filter((o) => o.kind === 'live').sort((a, b) => a.used - b.used);
+  while (live.length >= 2) stopSession(live.shift());
   const tier = TIERS[tierName];
   s = { key, kind: 'live', dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now() };
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
   s.phase = 'source'; const t0 = Date.now();
-  const src = await sourceVariant('live', pf, id, tier);
+  let src;
+  try { src = await sourceVariant('live', pf, id, tier); } catch (e) { sessions.delete(key); await guardFail(e.message); throw e; }
   measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding'; s.spawnedAt = Date.now();
-  s.ff = ffmpeg([...HW, '-live_start_index', '-3', '-i', src, ...mapArgs(tier, 2, true), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
+  // a stuck connection ends after 10 s instead of hanging (and holding the source) forever
+  s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-live_start_index', '-3', '-i', src, ...mapArgs(tier, 2, true), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
     ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist'])], s);
   log('live', key, ENCODER);
   return s;
@@ -331,14 +361,14 @@ async function vodSession(pf, id, tierName) {
   const key = `vod/${pf}/${id}/${tierName}`;
   let s = sessions.get(key);
   if (s) { s.used = Date.now(); return s; }
-  for (const o of sessions.values()) if (!o.key.startsWith(`vod/${pf}/${id}/`)) stopSession(o);
+  guardCheck();
+  for (const o of [...sessions.values()]) if (!o.key.startsWith(`vod/${pf}/${id}/`)) stopSession(o);
   const tier = TIERS[tierName];
   s = { key, kind: 'vod', tier, dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now(), from: -1, wanted: 0 };
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
   s.phase = 'source'; const t0 = Date.now();
-  s.src = await sourceVariant('vod', pf, id, tier);
-  s.dur = await mediaDuration(s.src);
+  try { s.src = await sourceVariant('vod', pf, id, tier); s.dur = await mediaDuration(s.src); } catch (e) { sessions.delete(key); await guardFail(e.message); throw e; }
   measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding';
   s.count = Math.ceil(s.dur / SEG);
   log('vod', key, Math.round(s.dur / 60) + ' min', ENCODER);
@@ -482,7 +512,7 @@ async function handle(req, res) {
     }
     const f = path.join(s.dir, file);
     if (!(await waitFile(f, 15000))) return send(res, 404, 'gone');
-    return send(res, 200, fs.readFileSync(f), 'video/mp4');
+    if (file !== 'init.mp4') guardOk(); return send(res, 200, fs.readFileSync(f), 'video/mp4');
   }
 
   // vod
@@ -626,7 +656,7 @@ function liveSpeed() {
   return 0;
 }
 function writeStatus() {
-  const lines = [`turbo=${turbo}`, `version=${VERSION}`, `autoupdate=${CONF.autoUpdate !== false ? 'on' : 'off'}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${mode === 'off' ? 'off' : paused ? 'resting' : sessions.size ? 'encoding' : 'idle'}`, `mode=${mode}`,
+  const lines = [`turbo=${turbo}`, `version=${VERSION}`, `autoupdate=${CONF.autoUpdate !== false ? 'on' : 'off'}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${mode === 'off' ? 'off' : paused ? 'resting' : sessions.size ? 'encoding' : 'idle'}`, `mode=${mode}`, `guard=${Date.now() < guard.until ? 'paused ' + Math.ceil((guard.until - Date.now()) / 1000) + ' s (network trouble)' : 'ok'}`,
     `speed=${liveSpeed() || ''}`, ...[...sessions.keys()].map((k) => `session=${k}`)];
   fs.writeFile(path.join(HOME, 'status.txt'), lines.join('\n') + '\n', () => {});
 }

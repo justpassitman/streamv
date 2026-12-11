@@ -40,6 +40,8 @@ owner opens in those tasks' sessions. They don't share memory, so they coordinat
    - The relay must never disturb the owner's Mac network (he runs Chrome streams on it, behind a VPN): while resting
      it has no tunnel and downloads nothing; never add background downloads, tests or retries without backoff.
      The quality lab is disabled (owner opt-in only, CONF.lab) after it coincided with a network outage.
+     While streaming, the network guard (relay.js) must stay: one source at a time, sources <= 2.5 Mb/s, <= 6 encoder
+     starts a minute, circuit breaker on failures. Never weaken it.
    - `worker.js` (stream proxy, Workers Builds deploys it from this repo on push).
 5. Relay on/off. Default mode is 'auto': the Mac relay rests (no tunnel) until StreamLens opens on the glasses
    (app calls /relay/wake, pushed to the Mac over its hub WebSocket; the answer comes once its tunnel is up),
