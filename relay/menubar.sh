@@ -20,6 +20,8 @@ VER="$(echo "$STATUS" | sed -n 's/^version=//p')"
 
 if [ -z "$RUNNING" ]; then
   echo "| sfimage=antenna.radiowaves.left.and.right.slash sfcolor=#888888"
+elif [ "$STATE" = "off" ]; then
+  echo "| sfimage=antenna.radiowaves.left.and.right.slash sfcolor=#888888"
 elif [ "$STATE" = "encoding" ]; then
   echo "| sfimage=antenna.radiowaves.left.and.right sfcolor=#2bd96b"
 elif [ -z "$TUNNEL" ]; then
@@ -32,7 +34,9 @@ if [ -z "$RUNNING" ]; then
   echo "StreamLens relay: stopped | color=#888888"
   echo "Start relay | bash=launchctl param1=bootstrap param2=gui/$UID_ param3=$PLIST terminal=false refresh=true"
 else
-  if [ "$STATE" = "encoding" ]; then
+  if [ "$STATE" = "off" ]; then
+    echo "StreamLens relay: switched off (StreamLens plays directly) | color=#888888"
+  elif [ "$STATE" = "encoding" ]; then
     echo "StreamLens relay: streaming to your glasses | color=#2bd96b"
     SPD="$(echo "$STATUS" | sed -n 's/^speed=//p')"
     if [ -n "$SPD" ]; then

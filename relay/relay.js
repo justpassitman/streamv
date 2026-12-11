@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-10 m';
+const VERSION = '2026-12-11 a';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -225,6 +225,22 @@ function etaFor(s, k) {
   return { phase: 'encoder starting', eta: Math.max(0.2, TIMES.first - since(s.spawnedAt)) };
 }
 
+// ---------- on/off switch (the owner asks Claude; the SpeedLens server calls /control) ----------
+// Off: encoding stops, new streams are refused, StreamLens plays directly. Remembered across restarts.
+let paused = CONF.paused === true;
+function setPaused(on) {
+  paused = on;
+  try { const c = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8')); c.paused = on; fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify(c)); } catch (e) { /* ignore */ }
+  if (on) for (const s of [...sessions.values()]) stopSession(s);
+  log(on ? 'switched off' : 'switched on');
+  if (process.platform === 'darwin') spawn('osascript', ['-e', `display notification "${on ? 'Switched off: StreamLens plays directly' : 'Switched on'}" with title "StreamLens relay"`], { stdio: 'ignore' });
+}
+// the switch as saved on the server wins at start (in case it changed while the Mac was asleep)
+async function readSwitch() {
+  try { const r = await fetch(REGISTRY + '?code=' + CODE); const j = await r.json(); if (j && (j.enabled === 0 || j.enabled === 1) && (j.enabled === 0) !== paused) setPaused(j.enabled === 0); } catch (e) { /* offline */ }
+}
+if (!NO_TUNNEL) setTimeout(readSwitch, 5000);
+
 // ---------- HTTP ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFile(f, ms) { const end = Date.now() + ms; while (Date.now() < end) { if (fs.existsSync(f)) return true; await sleep(150); } return false; }
@@ -246,11 +262,13 @@ async function handle(req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   if (u.searchParams.get('k') !== CODE) return send(res, 403, 'wrong relay code');
   if (u.pathname === '/update') { updateWhenIdle(); return send(res, 200, sessions.size ? 'update after the current stream' : 'updating'); }
+  if (u.pathname === '/control') { setPaused(u.searchParams.get('on') !== '1'); return send(res, 200, paused ? 'off' : 'on'); }
+  if (paused && u.pathname !== '/health') return send(res, 503, 'relay switched off');
   if (u.pathname === '/progress') {
     const key = String(u.searchParams.get('p') || '');
     return send(res, 200, JSON.stringify(etaFor(sessions.get(key), parseInt(u.searchParams.get('seg'), 10))), 'application/json');
   }
-  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, v: VERSION, enc: ENCODER, speed: liveSpeed(), sessions: [...sessions.keys()] }), 'application/json');
+  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, v: VERSION, enc: ENCODER, speed: liveSpeed(), sessions: [...sessions.keys()] }), 'application/json');
   const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(max|hi|lo|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
@@ -334,7 +352,7 @@ function liveSpeed() {
   return 0;
 }
 function writeStatus() {
-  const lines = [`version=${VERSION}`, `autoupdate=${CONF.autoUpdate !== false ? 'on' : 'off'}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${sessions.size ? 'encoding' : 'idle'}`,
+  const lines = [`version=${VERSION}`, `autoupdate=${CONF.autoUpdate !== false ? 'on' : 'off'}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${paused ? 'off' : sessions.size ? 'encoding' : 'idle'}`,
     `speed=${liveSpeed() || ''}`, ...[...sessions.keys()].map((k) => `session=${k}`)];
   fs.writeFile(path.join(HOME, 'status.txt'), lines.join('\n') + '\n', () => {});
 }

@@ -305,7 +305,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 relay glasses only';
+  const APP_VERSION = '2026-12-11 relay switch';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1908,7 +1908,7 @@
   // (no prewarm, no playback through it): it plays the normal stream directly.
   function onComputer() { return /Macintosh|Windows NT|X11|CrOS/i.test(navigator.userAgent || ''); }
   function relayCode() { return onComputer() ? '' : store.get('relayCode', ''); }
-  const relay = { url: '', ok: false, t: 0, enc: '' };
+  const relay = { url: '', ok: false, t: 0, enc: '', off: false };
   async function findRelay(force) {
     const code = relayCode();
     if (!code) return null;
@@ -1917,9 +1917,10 @@
     try {
       const r = await fetchT('https://speedlens.sy91es.workers.dev/relay?code=' + code, {}, 5000);
       const j = await r.json();
-      if (j && j.url) {
+      relay.off = !!(j && j.enabled === 0);
+      if (j && j.url && !relay.off) {
         const h = await fetchT(j.url + '/health?k=' + code, {}, 5000);
-        if (h.ok) { const hj = await h.json(); relay.url = j.url; relay.ok = true; relay.enc = hj.enc || ''; }
+        if (h.ok) { const hj = await h.json(); if (!hj.paused) { relay.url = j.url; relay.ok = true; relay.enc = hj.enc || ''; } else relay.off = true; }
       }
     } catch (e) { /* Mac off, asleep or offline */ }
     return relay.ok ? relay.url : null;
@@ -1944,6 +1945,7 @@
   function relaySummary() {
     if (onComputer()) return 'Mac relay: glasses only (not used on a computer)';
     if (!relayCode()) return 'Mac relay: not set up';
+    if (relay.off) return 'Mac relay: switched off (direct streams)';
     return relay.ok ? 'Mac relay: connected (' + (relay.enc === 'libx264' ? 'H.264' : 'HEVC') + ')' : 'Mac relay: not reachable right now (direct streams)';
   }
 
@@ -2121,7 +2123,7 @@
   async function reloadStream(why) {
     const it = playingIt;
     if (!it || reloading || current !== it || view !== 'player') return;
-    reloading = true; lastReload = Date.now(); stallSince = 0;
+    reloading = true; lastReload = Date.now(); stallSince = 0; relay.t = 0;
     if (it.vod) { try { const v = $('pl-box').querySelector('video'); if (v && v.currentTime > 5) savePos(it.vid, v.currentTime, seekDur()); } catch (e) { /* ignore */ } }
     const vol = (() => { try { return twp.getVolume(); } catch (e) { return null; } })();
     if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } hls = null; }
