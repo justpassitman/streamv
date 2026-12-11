@@ -1,18 +1,20 @@
 # StreamLens: rules for every Claude session working on this repo
 
 Several Claude sessions work on this repo: the main chat with the owner, the scheduled
-"StreamLens auto-tune from feedback" task (twice a day), and follow-up chats the owner opens in that
-task's session. They don't share memory, so they coordinate through this repo. Before changing anything:
+"StreamLens auto-tune from feedback" task (twice a day), the scheduled "StreamLens self-review" task
+(every 3 hours, works only when there are new sessions; web research once a day), and follow-up chats the
+owner opens in those tasks' sessions. They don't share memory, so they coordinate through this repo. Before changing anything:
 
 1. `git pull --rebase` first, and again right before pushing. Never force-push, never rewrite history,
    never revert a commit you didn't make unless the owner asks.
 2. Read `CHANGES.md` (newest at top) to see what other sessions changed and why. Don't undo a
    change listed there unless the owner asks; if you think it's wrong, say so in your reply instead.
 3. After every change you push, add one entry at the top of `CHANGES.md`:
-   `- YYYY-MM-DD HH:MM (Paris) · <which session: main chat / auto-tune / auto-tune follow-up> · <files> · what and why`.
+   `- YYYY-MM-DD HH:MM (Paris) · <which session: main chat / auto-tune / self-review / follow-up> · <files> · what and why`.
 4. Who owns what:
    - `tuning.json`: the auto-tune task. Other sessions change it only when the owner asks, and log it.
      `minHeight` stays 360: the owner never wants 160p (don't lower it unless the owner asks).
+   - The self-review task never edits `tuning.json`; its progress is kept in D1 `meta` (reviewLastId, reviewLastWeb).
    - `index.html`, `config.js`: any session; bump `APP_VERSION` in index.html and `version.json` (same text).
    - `relay/relay.js`: any session; bump `VERSION`, then publish the update to the owner's Mac by opening
      `https://speedlens.sy91es.workers.dev/relay/notify` once Cloudflare Pages has deployed (~1 min).
