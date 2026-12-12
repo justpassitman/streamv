@@ -442,8 +442,8 @@
 
   /* the live wheel: a real drum. One card faces you; the next one is on the lower face, the previous on the upper one.
      A swipe turns it exactly one card (JS sets each card's place on the drum); a rail on the right shows where you are. */
-  .wheel{position:relative;flex:none;height:376px;perspective:1100px;overflow:hidden;margin:0 -6px;padding:0;display:block;gap:0}
-  .wcard{position:absolute;left:50%;top:160px;width:72%;margin:0;padding:0;border-radius:0;background:none;outline:none;
+  .wheel{position:relative;flex:none;height:410px;perspective:1100px;overflow:hidden;margin:0 -6px;padding:0;display:block;gap:0}
+  .wcard{position:absolute;left:50%;top:200px;width:72%;margin:0;padding:0;border-radius:0;background:none;outline:none;
     transform-origin:50% 50%;backface-visibility:hidden;transition:transform .42s cubic-bezier(.2,.8,.2,1),opacity .42s;will-change:transform}
   .wcard .thumb{border-radius:0;box-shadow:none}
   .wcard .thumb::after{content:'';position:absolute;inset:0;pointer-events:none;z-index:2}
@@ -479,7 +479,7 @@
   /* the frame around the live card: the owner's Gemini HUD, one per season, animated in three layers:
      the frame ring (::after) breathes, the ornaments on the sides (.side: palms, ghosts, pumpkins, fireworks,
      blossoms, equalizer...) move in the season's way, and a light runs along all of it (.shine, masked by the art) */
-  .wcard::after,.wcard .side,.wcard .shine{content:'';position:absolute;left:-20.83%;top:-14.7%;width:135.8%;height:158.8%;z-index:4;pointer-events:none;
+  .wcard::after,.wcard .side,.wcard .shine{content:'';position:absolute;left:var(--fl);top:var(--ft);width:var(--fw);height:var(--fh);z-index:4;pointer-events:none;
     background:center/100% 100% no-repeat;opacity:0;transition:opacity .45s}
   .wcard::after{background-image:url(frame-base.webp)}
   .wcard .side{background-image:url(frame-base-s.webp);transform-origin:50% 100%}
@@ -504,9 +504,16 @@
     background:linear-gradient(110deg,transparent 40%,rgba(255,255,255,.95) 50%,transparent 60%) 0 0/300% 100% no-repeat;animation:shinerun 4.5s linear infinite;
     -webkit-mask:url(logo.webp) center/contain no-repeat;mask:url(logo.webp) center/contain no-repeat}
   @keyframes logotilt{0%,100%{transform:perspective(200px) rotateY(0)}20%{transform:perspective(200px) rotateY(14deg)}40%{transform:perspective(200px) rotateY(0)}}
+  :root{--fl:-4.84%;--ft:-23.08%;--fw:110.52%;--fh:147.72%}
+  /* keep the card's labels inside the season frame (its border covers ~6% of each edge) */
+  .wcard .tag.live{left:7.5%;top:9%}
+  .wcard .tag.pf{right:7.5%;top:9%}
+  .wcard.cur:focus .thumb::before{right:7.5%;top:9%}
+  .wcard .ov{padding:30px 7.5% 9%}
   /* ===== season: xmas (from the owner's Gemini mockup) ===== */
   :root[data-season=xmas]{--y:#ff4458;--b:#bfe6ff;--bl:#e8f6ff;--bd:#38607e;--s:#ff4458;--fy:linear-gradient(100deg,#ffffff,#d6efff);--seg:#ff4458}
   :root[data-season=xmas] .sbg{background:radial-gradient(120% 80% at 50% 55%,rgba(40,110,150,.28),transparent 70%)}
+  :root[data-season=xmas]{--fl:-8.25%;--ft:-29.93%;--fw:116.49%;--fh:165.0%}
   :root[data-season=xmas] .wcard::after{background-image:url(frame-xmas.webp)}
   :root[data-season=xmas] .wcard .side{background-image:url(frame-xmas-s.webp);animation-name:sidesparkle!important;animation-duration:2.4s!important}
   :root[data-season=xmas] .wcard .shine{-webkit-mask-image:url(frame-xmas.webp);mask-image:url(frame-xmas.webp)}
@@ -525,6 +532,7 @@
   /* ===== season: newyear (from the owner's Gemini mockup) ===== */
   :root[data-season=newyear]{--y:#ffd24a;--b:#d9ac45;--bl:#ffe9a8;--bd:#5e4818;--s:#ffd24a;--fy:linear-gradient(100deg,#fff4c2,#ffd24a 55%,#e8a800);--seg:#ffd24a}
   :root[data-season=newyear] .sbg{background:radial-gradient(120% 80% at 50% 55%,rgba(120,90,20,.22),transparent 70%)}
+  :root[data-season=newyear]{--fl:-21.92%;--ft:-45.08%;--fw:143.0%;--fh:190.92%}
   :root[data-season=newyear] .wcard::after{background-image:url(frame-newyear.webp)}
   :root[data-season=newyear] .wcard .side{background-image:url(frame-newyear-s.webp);animation-name:sideburst!important;animation-duration:1.8s!important}
   :root[data-season=newyear] .wcard .shine{-webkit-mask-image:url(frame-newyear.webp);mask-image:url(frame-newyear.webp)}
@@ -539,6 +547,7 @@
   /* ===== season: bday (from the owner's Gemini mockup) ===== */
   :root[data-season=bday]{--y:#ff5ee8;--b:#b44dff;--bl:#ffb6f5;--bd:#5a1f6e;--s:#ff5ee8;--fy:linear-gradient(100deg,#ffd6f8,#ff8fea);--seg:#ff5ee8}
   :root[data-season=bday] .sbg{background:radial-gradient(120% 80% at 50% 55%,rgba(140,40,170,.28),transparent 70%)}
+  :root[data-season=bday]{--fl:-21.24%;--ft:-41.14%;--fw:142.89%;--fh:178.36%}
   :root[data-season=bday] .wcard::after{background-image:url(frame-bday.webp)}
   :root[data-season=bday] .wcard .side{background-image:url(frame-bday-s.webp);animation-name:sidebounce!important;animation-duration:.9s!important}
   :root[data-season=bday] .wcard .shine{-webkit-mask-image:url(frame-bday.webp);mask-image:url(frame-bday.webp)}
@@ -557,6 +566,7 @@
   /* ===== season: halloween (from the owner's Gemini mockup) ===== */
   :root[data-season=halloween]{--y:#ff8a1a;--b:#a35cff;--bl:#ffc58a;--bd:#4a2366;--s:#ff8a1a;--fy:linear-gradient(100deg,#ffd27a,#ff8a1a);--seg:#ff8a1a}
   :root[data-season=halloween] .sbg{background:radial-gradient(120% 80% at 50% 55%,rgba(110,40,160,.32),transparent 70%)}
+  :root[data-season=halloween]{--fl:-15.89%;--ft:-36.02%;--fw:132.61%;--fh:191.07%}
   :root[data-season=halloween] .wcard::after{background-image:url(frame-halloween.webp)}
   :root[data-season=halloween] .wcard .side{background-image:url(frame-halloween-s.webp);animation-name:sidefloat!important;animation-duration:3.4s!important}
   :root[data-season=halloween] .wcard .shine{-webkit-mask-image:url(frame-halloween.webp);mask-image:url(frame-halloween.webp)}
@@ -573,6 +583,7 @@
   /* ===== season: spring (from the owner's Gemini mockup) ===== */
   :root[data-season=spring]{--y:#7dff8a;--b:#4dd96a;--bl:#ffc6e6;--bd:#1f5a2e;--s:#ff8fd0;--fy:linear-gradient(100deg,#e2ffd6,#8dff9a);--seg:#ff8fd0}
   :root[data-season=spring] .sbg{background:radial-gradient(120% 80% at 50% 55%,rgba(30,120,60,.26),transparent 70%)}
+  :root[data-season=spring]{--fl:-15.27%;--ft:-32.05%;--fw:129.29%;--fh:169.66%}
   :root[data-season=spring] .wcard::after{background-image:url(frame-spring.webp)}
   :root[data-season=spring] .wcard .side{background-image:url(frame-spring-s.webp);animation-name:sidesway!important;animation-duration:4.5s!important}
   :root[data-season=spring] .wcard .shine{-webkit-mask-image:url(frame-spring.webp);mask-image:url(frame-spring.webp)}
@@ -591,6 +602,7 @@
   /* ===== season: summer (from the owner's Gemini mockup) ===== */
   :root[data-season=summer]{--y:#ffb347;--b:#2ee6ff;--bl:#9becff;--bd:#1a4a5e;--s:#ff8a3a;--fy:linear-gradient(100deg,#fff0a8,#ffb347);--seg:#2ee6ff}
   :root[data-season=summer] .sbg{background:radial-gradient(120% 80% at 50% 55%,rgba(20,110,150,.32),transparent 70%)}
+  :root[data-season=summer]{--fl:-18.84%;--ft:-46.8%;--fw:136.42%;--fh:188.8%}
   :root[data-season=summer] .wcard::after{background-image:url(frame-summer.webp)}
   :root[data-season=summer] .wcard .side{background-image:url(frame-summer-s.webp);animation-name:sidesway!important;animation-duration:5s!important}
   :root[data-season=summer] .wcard .shine{-webkit-mask-image:url(frame-summer.webp);mask-image:url(frame-summer.webp)}
@@ -606,6 +618,7 @@
   /* ===== season: autumn (from the owner's Gemini mockup) ===== */
   :root[data-season=autumn]{--y:#ff9a2a;--b:#e0702a;--bl:#ffc890;--bd:#5a2e10;--s:#ff6a1a;--fy:linear-gradient(100deg,#ffdc8a,#ff9a2a);--seg:#ff9a2a}
   :root[data-season=autumn] .sbg{background:radial-gradient(120% 80% at 50% 55%,rgba(130,60,15,.3),transparent 70%)}
+  :root[data-season=autumn]{--fl:-17.69%;--ft:-41.14%;--fw:133.69%;--fh:181.5%}
   :root[data-season=autumn] .wcard::after{background-image:url(frame-autumn.webp)}
   :root[data-season=autumn] .wcard .side{background-image:url(frame-autumn-s.webp);animation-name:sidesway!important;animation-duration:3.8s!important}
   :root[data-season=autumn] .wcard .shine{-webkit-mask-image:url(frame-autumn.webp);mask-image:url(frame-autumn.webp)}
@@ -624,6 +637,7 @@
   /* ===== season: winter (from the owner's Gemini mockup) ===== */
   :root[data-season=winter]{--y:#bfe6ff;--b:#7fd0ff;--bl:#e8f8ff;--bd:#2a4a6a;--s:#ffffff;--fy:linear-gradient(100deg,#ffffff,#c9f0ff);--seg:#bfe6ff}
   :root[data-season=winter] .sbg{background:radial-gradient(120% 80% at 50% 55%,rgba(40,100,160,.3),transparent 70%)}
+  :root[data-season=winter]{--fl:-13.37%;--ft:-39.94%;--fw:128.0%;--fh:180.67%}
   :root[data-season=winter] .wcard::after{background-image:url(frame-winter.webp)}
   :root[data-season=winter] .wcard .side{background-image:url(frame-winter-s.webp);animation-name:sidesparkle!important;animation-duration:3s!important}
   :root[data-season=winter] .wcard .shine{-webkit-mask-image:url(frame-winter.webp);mask-image:url(frame-winter.webp)}
@@ -754,7 +768,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-12 gemini logos';
+  const APP_VERSION = '2026-12-12 sharp frames';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
