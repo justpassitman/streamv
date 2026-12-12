@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-12 b';
+const VERSION = '2026-12-12 c';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -228,12 +228,15 @@ let turbo = CONF.twitchAuth ? 'checking' : 'off', lastFlags = '';
 // once per token. The owner kept getting ads: Twitch said signed in but turbo=false, i.e. the token is from an account
 // without Turbo (e.g. another account logged in on this Mac). The login name and yes/no are logged, shown in the menu
 // and reported; the token itself still never leaves this Mac except to Twitch.
-let tokenAccount = null, tokenAccountFor = '';
+// Never in the way of a stream: it runs beside the stream start (not awaited), with an 8 s time limit, once per
+// token; a failed check is tried again no sooner than 30 min later (no retry loop).
+let tokenAccount = null, tokenAccountFor = '', tokenAccountTry = 0, tokenAccountBusy = false;
 async function twitchAccount() {
   if (tokenAccountFor === CONF.twitchAuth && tokenAccount) return tokenAccount;
-  tokenAccountFor = CONF.twitchAuth; tokenAccount = null;
+  if (tokenAccountBusy || (tokenAccountFor === CONF.twitchAuth && Date.now() - tokenAccountTry < 30 * 60000)) return null;
+  tokenAccountFor = CONF.twitchAuth; tokenAccount = null; tokenAccountTry = Date.now(); tokenAccountBusy = true;
   try {
-    const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST',
+    const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST', signal: AbortSignal.timeout(8000),
       headers: { 'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko', Authorization: 'OAuth ' + CONF.twitchAuth, 'Content-Type': 'text/plain;charset=UTF-8' },
       body: JSON.stringify({ query: 'query { currentUser { login hasTurbo } }' }) });
     const j = r.ok ? await r.json() : null; const u = j && j.data && j.data.currentUser;
@@ -243,7 +246,9 @@ async function twitchAccount() {
     report('turbo', { account: u.login, hasTurbo: tokenAccount.hasTurbo });
     if (!tokenAccount.hasTurbo && process.platform === 'darwin')
       spawn('osascript', ['-e', `display notification "The saved token is from ${u.login}, which has no Turbo. Log in to twitch.tv with your Turbo account, then menu: Twitch Turbo." with title "StreamLens relay: Twitch ads"`], { stdio: 'ignore' });
-  } catch (e) { /* the check is a nicety: the stream still plays */ }
+    if (/^signed in, but/.test(turbo)) turbo = tokenAccount.hasTurbo ? 'signed in as ' + u.login + ' (Turbo), but' + turbo.slice(14)
+      : 'token is from ' + u.login + ', which has no Turbo: set the token of your Turbo account';
+  } catch (e) { /* the check is a nicety: the stream still plays */ } finally { tokenAccountBusy = false; }
   return tokenAccount;
 }
 async function twitchAsYou(kind, id) {
@@ -265,7 +270,8 @@ async function twitchAsYou(kind, id) {
   // Twitch's own answer for this request (the fields it puts in the token), never guessed
   const flags = ['turbo', 'hide_ads', 'show_ads', 'server_ads', 'subscriber'].filter((k) => k in info).map((k) => k + '=' + info[k]).join(' ');
   if (flags !== lastFlags) { lastFlags = flags; log('Twitch token for this stream:', info.user_id ? 'signed in' : 'anonymous', flags || '(no ad fields)'); }
-  const acct = await twitchAccount();
+  const acct = tokenAccountFor === CONF.twitchAuth ? tokenAccount : null;
+  if (!acct) twitchAccount(); // beside the stream start, never awaited
   turbo = !info.user_id ? 'Twitch treated the request as anonymous (token not recognised)'
     : info.turbo === true || info.hide_ads === true || info.show_ads === false ? 'active: no ads (Twitch: ' + flags + ')'
     : acct && !acct.hasTurbo ? 'token is from ' + acct.login + ', which has no Turbo: set the token of your Turbo account'
