@@ -497,7 +497,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-12 hub extras';
+  const APP_VERSION = '2026-12-12 kick times';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -570,15 +570,21 @@
     if (n >= 1e3) return f(n / 1e3, 'K');
     return String(n);
   }
+  // Kick sends times like '2026-12-12 10:00:00' (UTC, no zone): Date.parse would read them as the glasses' local time
+  // (1 h off in Paris: wrong uptime, the NEW tag never showing). Times without a zone are read as UTC.
+  function tparse(iso) {
+    const t = String(iso || '');
+    return Date.parse(/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(t) ? t.replace(' ', 'T') + 'Z' : t);
+  }
   function ago(iso) {
-    const s = (Date.now() - Date.parse(iso)) / 1000;
+    const s = (Date.now() - tparse(iso)) / 1000;
     if (!isFinite(s)) return '';
     const units = [[31536000, 'year'], [2592000, 'month'], [604800, 'week'], [86400, 'day'], [3600, 'hour'], [60, 'minute']];
     for (const [sec, name] of units) if (s >= sec) { const n = Math.floor(s / sec); return n + ' ' + name + (n > 1 ? 's' : '') + ' ago'; }
     return 'just now';
   }
   function uptime(iso) {
-    const s = (Date.now() - Date.parse(iso)) / 1000;
+    const s = (Date.now() - tparse(iso)) / 1000;
     if (!isFinite(s) || s < 0) return '';
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
     return h ? h + 'h ' + m + 'm' : m + 'm';
@@ -905,7 +911,7 @@
     const r = el('div', 'ring');
     r.appendChild(avatarEl(it.avatar || avatarCache[it.id], it.name, false));
     if (it.live && it.viewers != null) r.appendChild(el('span', 'vw', compact(it.viewers)));
-    if (it.live && it.started && Date.now() - Date.parse(it.started) < 10 * 60000) { b.classList.add('new'); r.appendChild(el('span', 'nw', 'NEW')); }
+    if (it.live && it.started && Date.now() - tparse(it.started) < 10 * 60000) { b.classList.add('new'); r.appendChild(el('span', 'nw', 'NEW')); }
     b.append(r, el('div', 'nm', it.name));
     b.addEventListener('click', () => (it.live ? playLive(it) : openChannel(it)));
     return b;
