@@ -73,6 +73,31 @@
   .row .text{display:flex;flex-direction:column;justify-content:center}
   .row .side{flex:none;font-size:14px;color:#adadb8}
   .vrow{flex:none;display:flex;gap:12px;width:100%;text-align:left;padding:6px;border-radius:12px}
+  /* hub: favorite orbs (glow = live: purple Twitch, green Kick) */
+  .orbs{flex:none;display:flex;gap:12px;overflow-x:auto;padding:6px 6px 4px;scrollbar-width:none;scroll-padding:0 40px}
+  .orbs::-webkit-scrollbar{display:none}
+  .orb{flex:none;width:74px;display:flex;flex-direction:column;align-items:center;gap:10px;padding:4px 0;border-radius:14px;background:none;outline:none}
+  .orb .ring{position:relative;width:64px;height:64px;border-radius:50%;padding:3px;background:#2c2c31;transition:transform .15s}
+  .orb .ring .avatar{width:58px;height:58px;font-size:22px;box-shadow:0 0 0 3px #0e0e10}
+  .orb.tw .ring{background:#9147ff;box-shadow:0 0 16px 3px rgba(145,71,255,.7)}
+  .orb.kk .ring{background:#53fc18;box-shadow:0 0 16px 3px rgba(83,252,24,.6)}
+  .orb.off .ring{opacity:.5}
+  .orb .vw{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);padding:0 5px;border-radius:6px;font-size:11px;font-weight:800;line-height:15px;background:#eb0400;color:#fff;white-space:nowrap}
+  .orb .nm{font-size:13px;color:#7a7a85;max-width:74px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .orb.live .nm{color:#efeff1;font-weight:600}
+  .orb:focus .ring{transform:scale(1.13);outline:3px solid #fff;outline-offset:3px}
+  .orb:focus .nm{color:#fff}
+  /* hub: live wheel (cards turn like a drum as they scroll) */
+  .wheel{flex:none;display:flex;flex-direction:column;align-items:center;gap:8px;perspective:800px;padding:2px 0 6px}
+  .wcard{flex:none;width:76%;position:relative;border-radius:14px;padding:0;background:none;will-change:transform;outline:none}
+  .wcard .thumb{border-radius:14px}
+  .wcard .ov{position:absolute;left:0;right:0;bottom:0;display:flex;gap:9px;align-items:flex-end;padding:26px 10px 9px;background:linear-gradient(transparent,rgba(0,0,0,.88));text-align:left}
+  .wcard .ov .avatar{width:34px;height:34px;font-size:15px}
+  .wcard .ov .t1{font-size:16px;-webkit-line-clamp:1}
+  .wcard .ov .t2{font-size:13px;margin-top:1px}
+  .wcard:focus .thumb{box-shadow:0 0 0 3px #fff}
+  .wcard.tw:focus .thumb{box-shadow:0 0 0 3px #bf94ff,0 0 18px 2px rgba(145,71,255,.6)}
+  .wcard.kk:focus .thumb{box-shadow:0 0 0 3px #53fc18,0 0 18px 2px rgba(83,252,24,.5)}
   .vrow:focus{outline:3px solid #fff;outline-offset:2px;background:#1f1f23}
   .vrow .thumb{width:210px;flex:none}
   .vrow .t1{-webkit-line-clamp:3;font-size:17px}
@@ -191,6 +216,102 @@
   #toast{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);max-width:90%;padding:11px 18px;font-size:16px;color:#0e0e10;
     background:#efeff1;border-radius:10px;pointer-events:none;z-index:9;text-align:center}
   #app.in-player #toast{bottom:auto;top:96px}
+
+  /* ================= Theme "Cyber" (12-12): neon cyberpunk, made for a see-through display =================
+     Black stays black (transparent on the lens). Neon cyan / magenta / yellow on near-black, cut corners, HUD
+     labels. The focused element is the yellow one, with a soft breathing glow (only it animates: cheap to draw).
+     Twitch purple and Kick green stay where they tell you the platform. */
+  :root{--cy:#00f0ff;--mg:#ff2a6d;--yl:#fcee0a;--ink:#05060a;--mono:ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono",monospace;
+    --panel:linear-gradient(135deg,transparent 10px,rgba(0,240,255,.085) 10px);--edge:inset 3px 0 0 var(--cy)}
+  #app{background:repeating-linear-gradient(0deg,rgba(255,255,255,.022) 0 1px,transparent 1px 3px),
+    radial-gradient(110% 60% at 0% 0%,rgba(0,240,255,.13),transparent 55%),radial-gradient(90% 60% at 100% 100%,rgba(255,42,109,.12),transparent 60%),#05060a}
+  @keyframes nhalo{0%,100%{box-shadow:0 0 0 2px var(--yl),0 0 12px 2px rgba(252,238,10,.55)}50%{box-shadow:0 0 0 2px var(--yl),0 0 22px 6px rgba(252,238,10,.75)}}
+  @keyframes livepulse{0%,100%{box-shadow:0 0 4px 0 rgba(255,42,109,.6)}50%{box-shadow:0 0 12px 3px rgba(255,42,109,.95)}}
+  button:focus{outline:none}
+  /* header: logo + version and update date */
+  .header{height:62px;padding:0 10px 0 12px;box-shadow:inset 0 -1px 0 rgba(0,240,255,.22)}
+  .logo{gap:10px;font-size:20px;letter-spacing:.5px;text-transform:uppercase}
+  .logo img{width:40px;height:40px;filter:drop-shadow(0 0 7px rgba(0,240,255,.6))}
+  .logo .nm{color:#fff;text-shadow:0 0 8px rgba(0,240,255,.8),2px 0 0 rgba(255,42,109,.55)}
+  .logo .ver{display:flex;flex-direction:column;justify-content:center;line-height:1.2;padding-left:9px;border-left:2px solid var(--mg);font-family:var(--mono);text-transform:none;letter-spacing:0}
+  .logo .ver b{font-size:12px;font-weight:700;color:var(--yl);white-space:nowrap;max-width:120px;overflow:hidden;text-overflow:ellipsis}
+  .logo .ver i{font-style:normal;font-size:11.5px;color:#7fe9f2;white-space:nowrap}
+  .icon-btn{border-radius:10px;background:rgba(0,240,255,.07);box-shadow:inset 0 0 0 1px rgba(0,240,255,.45),0 0 8px rgba(0,240,255,.18);color:#bff9ff}
+  .icon-btn:focus{background:var(--yl);color:#05060a;animation:nhalo 1.5s ease-in-out infinite}
+  .pill,#q{border-radius:4px;background:rgba(0,240,255,.06);border:1px solid rgba(0,240,255,.45)}
+  #q:focus{border-color:var(--yl);box-shadow:0 0 14px 2px rgba(252,238,10,.45)}
+  /* sections: HUD labels */
+  .section{font-family:var(--mono);font-size:13.5px;letter-spacing:2px;color:var(--cy);padding:12px 4px 0;text-shadow:0 0 6px rgba(0,240,255,.6)}
+  .section::before{content:'//';color:var(--mg);margin-right:2px}
+  .section .dot{background:var(--mg);border-radius:1px;transform:rotate(45deg);animation:livepulse 1.6s ease-in-out infinite}
+  .section .count{color:var(--yl)}
+  /* cards, rows, videos */
+  .thumb,.card .thumb,.vrow .thumb{border-radius:3px;background:#0c0f16;box-shadow:inset 0 0 0 1px rgba(0,240,255,.18)}
+  .card,.row,.vrow{border-radius:4px;transition:transform .14s}
+  .row,.vrow{background:var(--panel);box-shadow:var(--edge)}
+  .card:focus,.row:focus,.vrow:focus{background:linear-gradient(135deg,transparent 10px,rgba(252,238,10,.12) 10px);animation:nhalo 1.5s ease-in-out infinite;transform:scale(1.01)}
+  .row:focus .name,.card:focus .t1,.vrow:focus .t1{color:var(--yl)}
+  .t2{color:#9fb3c8}.t3{color:#6f8296}
+  .tag{border-radius:2px;font-family:var(--mono);letter-spacing:.5px}
+  .tag.live{background:var(--mg);color:#fff;animation:livepulse 1.6s ease-in-out infinite}
+  .tag.viewers,.tag.dur{background:rgba(5,6,10,.85);color:var(--cy);box-shadow:inset 0 0 0 1px rgba(0,240,255,.4)}
+  .avatar{box-shadow:0 0 0 1px rgba(0,240,255,.35)}
+  .avatar.on{box-shadow:0 0 0 2.5px #05060a,0 0 0 4.5px var(--mg),0 0 12px 3px rgba(255,42,109,.6)}
+  .watched{background:linear-gradient(90deg,var(--cy),var(--mg))}
+  /* hub pieces */
+  .orb .ring{background:linear-gradient(160deg,#1b2230,#0c0f16);box-shadow:inset 0 0 0 1px rgba(0,240,255,.3)}
+  .orb.tw .ring{background:conic-gradient(from 200deg,#7b2fff,#d1a8ff,#9147ff,#ff2a6d,#7b2fff);box-shadow:0 0 18px 4px rgba(145,71,255,.8)}
+  .orb.kk .ring{background:conic-gradient(from 200deg,#2fbf00,#c2ff9a,#53fc18,#00f0ff,#2fbf00);box-shadow:0 0 18px 4px rgba(83,252,24,.65)}
+  .orb .ring .avatar{box-shadow:0 0 0 3px #05060a}
+  .orb .vw{background:var(--mg);border-radius:2px;font-family:var(--mono);box-shadow:0 0 8px rgba(255,42,109,.8)}
+  .orb .nm{font-family:var(--mono);font-size:12px;color:#6f8296}
+  .orb.live .nm{color:#e6fbff}
+  .orb:focus .ring{outline:none;animation:nhalo 1.5s ease-in-out infinite}
+  .orb:focus .nm{color:var(--yl)}
+  .wcard .thumb{border-radius:4px;box-shadow:0 8px 22px rgba(0,0,0,.6),inset 0 0 0 1px rgba(0,240,255,.25)}
+  .wcard .thumb::after{content:'';position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(var(--cy),var(--cy)) top left/18px 2px no-repeat,linear-gradient(var(--cy),var(--cy)) top left/2px 18px no-repeat,
+    linear-gradient(var(--mg),var(--mg)) bottom right/18px 2px no-repeat,linear-gradient(var(--mg),var(--mg)) bottom right/2px 18px no-repeat}
+  .wcard .ov .t1{font-family:var(--mono);letter-spacing:.3px}
+  .wcard:focus .thumb,.wcard.tw:focus .thumb,.wcard.kk:focus .thumb{animation:nhalo 1.5s ease-in-out infinite}
+  .wcard:focus .ov .t1{color:var(--yl)}
+  /* buttons */
+  .chip{border-radius:3px;background:var(--panel);box-shadow:inset 0 0 0 1px rgba(0,240,255,.4);font-family:var(--mono);letter-spacing:.5px}
+  .chip.on{background:var(--cy);color:#05060a;box-shadow:0 0 12px rgba(0,240,255,.6)}
+  .chip:focus{background:var(--yl);color:#05060a;animation:nhalo 1.5s ease-in-out infinite}
+  .big-btn{border-radius:3px;font-family:var(--mono);letter-spacing:1px;text-transform:uppercase;font-size:16px;
+    background:linear-gradient(135deg,transparent 12px,rgba(0,240,255,.12) 12px);box-shadow:inset 0 0 0 1px rgba(0,240,255,.5),0 0 10px rgba(0,240,255,.2)}
+  .big-btn.tw{background:linear-gradient(135deg,transparent 12px,#8a3dff 12px);box-shadow:0 0 14px rgba(145,71,255,.6);color:#fff}
+  .big-btn.kk{background:linear-gradient(135deg,transparent 12px,#53fc18 12px);box-shadow:0 0 14px rgba(83,252,24,.5);color:#05060a}
+  .big-btn.grey{background:linear-gradient(135deg,transparent 12px,rgba(0,240,255,.1) 12px)}
+  .big-btn:focus{background:linear-gradient(135deg,transparent 12px,var(--yl) 12px);color:#05060a;animation:nhalo 1.5s ease-in-out infinite}
+  .notice{border-radius:4px;background:var(--panel);box-shadow:var(--edge);color:#b9cbe0}
+  .notice b{font-family:var(--mono);color:var(--cy);letter-spacing:1px;text-transform:uppercase;font-size:17px}
+  .key{border-radius:3px;background:rgba(0,240,255,.07);box-shadow:inset 0 0 0 1px rgba(0,240,255,.28);font-family:var(--mono)}
+  .key:focus,.sug:focus{background:var(--yl);color:#05060a;animation:nhalo 1.5s ease-in-out infinite}
+  .key.fn:focus,.sug:focus svg{color:#05060a}
+  .key.go{background:var(--mg);color:#fff;box-shadow:0 0 12px rgba(255,42,109,.6)}
+  .key.go:focus{background:var(--yl);color:#05060a}
+  .sug{border-radius:3px}
+  .login .code{color:var(--yl);border-color:var(--mg);font-family:var(--mono);text-shadow:0 0 12px rgba(252,238,10,.6)}
+  /* player */
+  .ctl{border-radius:3px;background:linear-gradient(135deg,transparent 9px,rgba(8,14,22,.92) 9px);box-shadow:inset 0 -2px 0 rgba(0,240,255,.55);color:#cffcff}
+  .ctl.live{background:var(--mg);color:#fff}
+  .round{border-radius:6px;background:rgba(5,6,10,.6);box-shadow:inset 0 0 0 1px rgba(0,240,255,.55),0 0 12px rgba(0,240,255,.3);color:#cffcff}
+  .round:focus,.ctl:focus{background:var(--yl);color:#05060a;animation:nhalo 1.5s ease-in-out infinite}
+  #mute-btn.on{color:var(--mg)}
+  .bar{border-radius:0;background:rgba(0,240,255,.18)}
+  #p-fill{border-radius:0;background:linear-gradient(90deg,var(--cy),var(--mg))}
+  #p-dot{border-radius:2px;transform:translateY(-50%) rotate(45deg);background:var(--yl);box-shadow:0 0 10px 2px rgba(252,238,10,.8)}
+  .bar:focus{box-shadow:0 0 0 2px var(--yl),0 0 16px 3px rgba(252,238,10,.5)}
+  .time-row{font-family:var(--mono);color:#9fe9f2}
+  #seek-pop{border-radius:4px;background:rgba(5,6,10,.9);box-shadow:inset 0 0 0 1px var(--cy),0 0 22px rgba(0,240,255,.4)}
+  #seek-pop b{font-family:var(--mono);color:#fff;text-shadow:0 0 10px rgba(0,240,255,.8)}
+  #seek-pop span{color:var(--yl)}
+  .spinner{border-color:rgba(0,240,255,.15);border-top-color:var(--cy);border-right-color:var(--mg);filter:drop-shadow(0 0 6px rgba(0,240,255,.7))}
+  #load-msg,#player-msg{border-radius:4px;background:rgba(5,6,10,.9);box-shadow:inset 3px 0 0 var(--cy);font-family:var(--mono)}
+  #p-sub .lv{color:var(--mg)}
+  #toast{border-radius:3px;background:var(--yl);color:#05060a;font-family:var(--mono);font-weight:700;box-shadow:0 0 18px rgba(252,238,10,.55)}
 </style>
 </head>
 <body>
@@ -306,7 +427,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-12 clean reloads';
+  const APP_VERSION = '2026-12-12 new hub';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -338,7 +459,15 @@
     refresh: S('<path d="M19 12a7 7 0 1 1-2.1-5" ' + st + '/><path d="M19 4.5V9h-4.5" ' + st + '/>')
   };
   const setIcon = (id, name) => { $(id).innerHTML = ICON[name]; };
-  $('logo').innerHTML = '<img src="logo.svg" alt="" width="40" height="40"><span>StreamLens</span>';
+  // logo + the running version and its update date (2 small lines): APP_VERSION is 'YYYY-MM-DD name'
+  (() => {
+    const m = APP_VERSION.match(/^(\d{4})-(\d{2})-(\d{2})\s*(.*)$/);
+    const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const name = m ? (m[4] || 'update') : APP_VERSION, date = m ? 'Updated ' + (+m[3]) + ' ' + MO[+m[2] - 1] : '';
+    $('logo').innerHTML = '<img src="logo.svg" alt="" width="40" height="40"><span class="nm">StreamLens</span><span class="ver"><b></b><i></i></span>';
+    $('logo').querySelector('.ver b').textContent = 'v ' + name;
+    $('logo').querySelector('.ver i').textContent = date;
+  })();
   setIcon('home-favs', 'starOn'); setIcon('home-search', 'search'); setIcon('home-account', 'user');
   ['search-back', 'results-back', 'channel-back', 'account-back', 'login-back', 'favs-back', 'back-btn'].forEach((id) => setIcon(id, 'back'));
   setIcon('rew-btn', 'rew'); setIcon('play-btn', 'pause'); setIcon('fwd-btn', 'fwd');
@@ -389,7 +518,7 @@
     const t = $('toast'); t.textContent = text; t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms || 2000);
   }
-  function focusEl(e) { if (!e) return; e.focus({ preventScroll: true }); e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  function focusEl(e) { if (!e) return; e.focus({ preventScroll: true }); e.scrollIntoView({ block: e.classList && e.classList.contains('wcard') ? 'center' : 'nearest', inline: 'nearest', behavior: e.classList && e.classList.contains('wcard') ? 'smooth' : 'auto' }); }
   function avatarEl(url, name, live) {
     const a = el('div', 'avatar' + (live ? ' on' : ''));
     if (url) a.appendChild(img(url)); else a.textContent = (name || '?').trim().charAt(0).toUpperCase();
@@ -698,6 +827,50 @@
     b.addEventListener('click', () => onPick(it));
     return b;
   }
+  // ===== Hub pieces =====
+  // A favorite as a round avatar: purple glow = live on Twitch, green glow = live on Kick, dim = offline
+  function orb(it) {
+    const b = el('button', 'orb ' + (it.live ? 'live ' + it.pf : 'off')); b.type = 'button';
+    b.setAttribute('aria-label', it.name + (it.live ? ', live on ' + (it.pf === 'tw' ? 'Twitch' : 'Kick') + (it.game ? ', ' + it.game : '') : ', offline'));
+    const r = el('div', 'ring');
+    r.appendChild(avatarEl(it.avatar || avatarCache[it.id], it.name, false));
+    if (it.live && it.viewers != null) r.appendChild(el('span', 'vw', compact(it.viewers)));
+    b.append(r, el('div', 'nm', it.name));
+    b.addEventListener('click', () => (it.live ? playLive(it) : openChannel(it)));
+    return b;
+  }
+  // A live stream on the wheel: big picture, the essentials written on it
+  function wheelCard(it) {
+    const b = el('button', 'wcard ' + it.pf); b.type = 'button';
+    const th = el('div', 'thumb');
+    if (it.thumb) th.appendChild(img(it.thumb));
+    th.appendChild(el('span', 'tag live', 'LIVE'));
+    th.appendChild(el('span', 'tag pf ' + it.pf, it.pf === 'tw' ? 'Twitch' : 'Kick'));
+    const ov = el('div', 'ov');
+    ov.appendChild(avatarEl(it.avatar || avatarCache[it.id], it.name, false));
+    const t = el('div', 'text');
+    t.appendChild(el('div', 't1', it.name + (it.viewers != null ? ' · ' + compact(it.viewers) : '')));
+    t.appendChild(el('div', 't2', [it.game, it.started ? uptime(it.started) : ''].filter(Boolean).join(' · ') || it.title || ''));
+    ov.appendChild(t); th.appendChild(ov);
+    b.appendChild(th);
+    b.setAttribute('aria-label', it.name + ', ' + (it.title || '') + (it.game ? ', ' + it.game : ''));
+    b.addEventListener('click', () => playLive(it));
+    return b;
+  }
+  function wheel(box, items) { const w = el('div', 'wheel'); items.forEach((it) => w.appendChild(wheelCard(it))); box.appendChild(w); return w; }
+  // the drum effect: cards lean back and shrink as they move away from the middle of the lens (transforms only)
+  let wheelRaf = 0;
+  function turnWheels() {
+    wheelRaf = 0;
+    const feed = $('home-feed'); if (!feed || view !== 'home') return;
+    const fr = feed.getBoundingClientRect(), mid = fr.top + fr.height / 2, span = fr.height * 0.62;
+    feed.querySelectorAll('.wcard').forEach((c) => {
+      const r = c.getBoundingClientRect(), t = Math.max(-1, Math.min(1, ((r.top + r.bottom) / 2 - mid) / span));
+      c.style.transform = 'rotateX(' + (-t * 30).toFixed(1) + 'deg) scale(' + (1 - Math.abs(t) * 0.16).toFixed(3) + ')';
+      c.style.opacity = (1 - Math.abs(t) * 0.5).toFixed(2);
+    });
+  }
+  $('home-feed').addEventListener('scroll', () => { if (!wheelRaf) wheelRaf = requestAnimationFrame(turnWheels); }, { passive: true });
   function channelRow(it, side, onPick) {
     const b = el('button', 'row'); b.type = 'button';
     b.appendChild(avatarEl(it.avatar || avatarCache[it.id], it.name, it.live));
@@ -972,38 +1145,47 @@
     await twAvatars(twLive.map((s) => s.id).concat(twAll.slice(0, 100).map((c) => c.id), twTop.map((s) => s.id)));
     if (seq !== homeSeq) return;
 
+    // Twitch favorites you don't follow: ask Twitch whether they're live (one request)
+    const twF = twFavs(), followedLive = new Set(twLive.map((x) => x.id));
+    let favLive = [];
+    const ask = twF.filter((f) => !followedLive.has(f.id)).map((f) => f.id);
+    if (twReady() && auth && ask.length) { try { const d = await helix('streams', { user_id: ask.slice(0, 100), first: 100 }); favLive = (d.data || []).map(streamToItem); } catch (e) { /* offline */ } }
+    if (seq !== homeSeq) return;
+    const liveById = new Map(twLive.concat(favLive).map((x) => [x.id, x]));
+
     box.textContent = '';
-    // 1) Followed channels that are live, most viewers first
-    const liveAll = twLive.concat(kk.filter((k) => k.live)).sort((a, b) => (b.viewers || 0) - (a.viewers || 0));
+    // 1) Favorites as orbs: live first (most viewers), then offline
+    const orbItems = twF.map((f) => liveById.get(f.id) ? Object.assign({}, liveById.get(f.id), { avatar: avatarCache[f.id] || f.avatar }) : Object.assign({ pf: 'tw', live: false }, f, { avatar: avatarCache[f.id] || f.avatar }))
+      .concat(kk.map((k) => Object.assign({}, k)));
+    orbItems.sort((x, y) => (y.live - x.live) || ((y.viewers || 0) - (x.viewers || 0)) || String(x.name).localeCompare(String(y.name)));
+    if (orbItems.length) { const o = el('div', 'orbs'); orbItems.forEach((it) => o.appendChild(orb(it))); box.appendChild(o); }
+
+    // 2) Live now: followed + favorites, on the wheel, most viewers first
+    const seen = new Set();
+    const liveAll = twLive.concat(favLive, kk.filter((k) => k.live)).filter((x) => { const k = x.pf + (x.id || x.login); if (seen.has(k)) return false; seen.add(k); return true; })
+      .sort((a, b) => (b.viewers || 0) - (a.viewers || 0));
     section(box, 'Live now', liveAll.length, true);
-    if (liveAll.length) liveAll.forEach((it) => box.appendChild(liveCard(it, playLive)));
+    if (liveAll.length) wheel(box, liveAll);
     else if (signedIn || favs.length) notice(box, null, 'None of your channels are live right now.');
 
     if (!twReady()) notice(box, 'Twitch is not set up yet', 'Add your Twitch Client ID to config.js (see README).');
     else if (!auth) {
       const n = notice(box, 'Sign in with Twitch', 'See the channels you follow, live first.');
-      n.appendChild(el('div', null, ' '));
+      n.appendChild(el('div', null, ' '));
       bigButton(box, 'tw', 'Sign in with Twitch', 'user', startLogin);
     } else if (live.status === 'rejected') notice(box, 'Could not load Twitch', explain(live.reason));
 
-    // 2) Kick favorites that are not live
-    const kkOff = kk.filter((k) => !k.live);
-    if (kkOff.length) {
-      section(box, 'Kick favorites', kkOff.length);
-      kkOff.forEach((k) => box.appendChild(channelRow(k, k.known ? 'Offline' : 'Watch', openChannel)));
-    }
-    // 3) Followed Twitch channels that are offline
-    const off = twAll.filter((c) => !liveIds.has(c.id)).sort((a, b) => a.name.localeCompare(b.name));
+    // 3) Popular on Twitch, on its own wheel
+    const pop = twTop.filter((x) => !liveIds.has(x.id) && !liveById.has(x.id)).slice(0, 8);
+    if (pop.length) { section(box, 'Popular on Twitch'); wheel(box, pop); }
+    // 4) Followed Twitch channels that are offline (favorites already sit in the orbs)
+    const favIds = new Set(twF.map((f) => f.id));
+    const off = twAll.filter((c) => !liveIds.has(c.id) && !favIds.has(c.id)).sort((a, b) => a.name.localeCompare(b.name));
     if (off.length) {
       section(box, 'Following', off.length);
       off.forEach((c) => box.appendChild(channelRow(c, 'Offline', openChannel)));
     }
-    // 4) Popular on Twitch
-    const pop = twTop.filter((s) => !liveIds.has(s.id)).slice(0, 8);
-    if (pop.length) {
-      section(box, 'Popular on Twitch');
-      pop.forEach((it) => box.appendChild(liveCard(it, playLive)));
-    }
+    requestAnimationFrame(turnWheels);
     if (!favs.length && !twReady()) notice(box, 'Kick', 'Search a Kick channel name and add it to your favorites.');
     if (view === 'home' && (hadFocus || !$('screen-home').contains(document.activeElement) || document.activeElement === $('home-search'))) defaultFocus();
   }
