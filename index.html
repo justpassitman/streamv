@@ -306,7 +306,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-11 start at 20%';
+  const APP_VERSION = '2026-12-12 clean reloads';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1898,7 +1898,7 @@
         if (!plain) return super.load(context, config, callbacks); // headers, audio-only tracks: the normal way
         const st = this.stats; st.loading.start = performance.now();
         let entry = pf.get(url);
-        if (entry) pf.delete(url);
+        if (entry) { pf.delete(url); this.ac = entry.ac; } // a timeout can now stop an early download too
         else { this.ac = new AbortController(); const prog = { loaded: 0, total: 0, first: 0 }; entry = { prog, p: fetchPiece(url, prog, this.ac.signal) }; }
         if (load.phase === 'setup') { learn(current && current.viaRelay ? 'setupRelay' : 'setupDirect', (st.loading.start - load.setupStart) / 1000); load.phase = 'piece'; }
         dl.prog = entry.prog; dl.t0 = st.loading.start; dl.hist = []; dl.sn = frag.sn;
@@ -1932,12 +1932,15 @@
     const det = hls.levels[frag.level] && hls.levels[frag.level].details;
     const nf = det && det.fragments.find((f) => f.sn === frag.sn + 1);
     if (!nf || !nf.url || pf.has(nf.url)) return;
-    const prog = { loaded: 0, total: 0, first: 0 };
-    const entry = { prog, p: fetchPiece(nf.url, prog) };
+    const prog = { loaded: 0, total: 0, first: 0 }, ac = new AbortController();
+    const entry = { prog, ac, p: fetchPiece(nf.url, prog, ac.signal) };
     entry.p.catch(() => {});
     pf.set(nf.url, entry);
-    setTimeout(() => { if (pf.get(nf.url) === entry) pf.delete(nf.url); }, 60000); // never used (seek, level change)
+    setTimeout(() => { if (pf.get(nf.url) === entry) { pf.delete(nf.url); ac.abort(); } }, 60000); // never used (seek, level change)
   }
+  // early downloads that will never be used (stream left or reloaded) stop at once: on a 0.1-0.6 Mb/s link they
+  // slowed the new stream's first piece, and stale entries blocked early downloads for a minute
+  function pfClear() { pf.forEach((e) => { try { e.ac && e.ac.abort(); } catch (x) { /* ignore */ } }); pf.clear(); dl.prog = null; }
 
   // ===== Mac relay =====
   // Your Mac re-encodes the stream into small HEVC pieces sized for the glasses (360p ~0.3 Mb/s, 240p ~0.19 Mb/s)
@@ -1952,21 +1955,31 @@
   function onComputer() { return /Macintosh|Windows NT|X11|CrOS/i.test(navigator.userAgent || ''); }
   function relayCode() { return onComputer() ? '' : store.get('relayCode', ''); }
   const relay = { url: '', ok: false, t: 0, enc: '', off: false };
-  async function findRelay(force) {
+  // one lookup at a time: a play pressed during the 60 s background check reuses it instead of seeing 'not ok'
+  // for a moment and going through the slow wake path while the relay was up
+  let relayLookup = null;
+  function findRelay(force) {
     const code = relayCode();
-    if (!code) return null;
-    if (!force && Date.now() - relay.t < 60000) return relay.ok ? relay.url : null;
-    relay.t = Date.now(); relay.ok = false;
+    if (!code) return Promise.resolve(null);
+    if (relayLookup) return force ? relayLookup.then((u) => u || findRelay(true)) : relayLookup; // forced (after a wake): a fresh look if the running one said no
+    if (!force && Date.now() - relay.t < 60000) return Promise.resolve(relay.ok ? relay.url : null);
+    relay.t = Date.now();
+    relayLookup = relayLookupRun(code).finally(() => { relayLookup = null; });
+    return relayLookup;
+  }
+  async function relayLookupRun(code) {
+    let ok = false; // relay.ok changes only once the answer is in (it is read meanwhile)
     try {
       const r = await fetchT('https://streamlens.sy91es.workers.dev/relay?code=' + code, {}, 5000);
       const j = await r.json();
       relay.off = !!(j && (j.mode === 'off' || (!j.mode && j.enabled === 0)));
       if (j && j.url && !relay.off) {
         const h = await fetchT(j.url + '/health?k=' + code, {}, 5000);
-        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; if (!hj.paused) { relay.url = j.url; relay.ok = true; relay.enc = hj.enc || ''; } }
+        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; if (!hj.paused) { relay.url = j.url; ok = true; relay.enc = hj.enc || ''; } }
       }
     } catch (e) { /* Mac off, asleep or offline */ }
-    return relay.ok ? relay.url : null;
+    relay.ok = ok;
+    return ok ? relay.url : null;
   }
   // Automatic relay: StreamLens opening on the glasses wakes the Mac relay; closing StreamLens lets it rest
   // 3 minutes later (the glasses' screen turning off is not closing). Nothing is sent from a computer browser.
@@ -2031,13 +2044,16 @@
   async function fastPlay(it, attempt) {
     let url;
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
-    load.phase = 'setup'; load.setupStart = performance.now(); load.relayTry = attempt === 1 && !!relayCode();
+    load.phase = 'setup'; load.setupStart = performance.now(); 
+    // reloading a direct stream while the relay is in its failure wait: stay direct (each relay try cost up to 25 s)
+    const tryRelay = attempt === 1 && !(reloading && !it.viaRelay && Date.now() < relayFailUntil);
+    load.relayTry = tryRelay && !!relayCode();
     loadStage(attempt > 1 ? 'Retrying (' + attempt + '/3)…' : relayCode() ? 'Checking your Mac relay…' : 'Getting the stream…');
-    let rel = attempt === 1 ? await findRelay() : null;
-    if (attempt === 1 && !rel && relayCode() && !relay.off) {
+    let rel = tryRelay ? await findRelay() : null;
+    if (tryRelay && !rel && relayCode() && !relay.off) {
       loadStage('Waking your Mac relay…'); lastWake = 0; await relayWake(); rel = relay.ok ? relay.url : await findRelay(true);
     }
-    if (attempt === 1 && !rel && relayCode() && !relay.off) toast('Mac relay not reachable (Mac asleep, or relay stopped in its menu): playing directly', 4000);
+    if (tryRelay && !rel && relayCode() && !relay.off) toast('Mac relay not reachable (Mac asleep, or relay stopped in its menu): playing directly', 4000);
     loadStage(rel ? 'Mac relay is preparing the stream…' : 'Getting the stream from ' + (it.pf === 'kk' ? 'Kick' : 'Twitch') + '…');
     // Kick videos: ask Kick from the glasses' own browser first (Kick refuses the proxy's requests since 12-11).
     // If Kick's site allows it, the address goes to the relay or the player; if not, the proxy is tried as before.
@@ -2230,6 +2246,7 @@
   // 3) If it's stuck buffering for 10 s, the stream is quietly restarted.
   let lastRelayRetry = 0; let relayFixAt = 0; let relayProbeAt = 0; let noProg = [];
   let stallSince = 0, lastProgress = 0, userPaused = false, playingIt = null, reloading = false, lastReload = 0, autoResumes = [];
+  let reloadGen = 0; // a reload left over from a stream the user has left must never touch the new one
   function liveLatency() {
     try {
       if (ivs && ivs.getLiveLatency) { const l = ivs.getLiveLatency(); if (isFinite(l) && l > 0) return l; }
@@ -2241,14 +2258,17 @@
     const it = playingIt;
     if (!it || reloading || current !== it || view !== 'player') return;
     reloading = true; lastReload = Date.now(); stallSince = 0; relay.t = 0;
+    const gen = ++reloadGen;
+    fbSend(); // pieces so far belong to the engine that played them (relay <-> direct switches mixed them before)
     if (it.vod) { try { const v = $('pl-box').querySelector('video'); if (v && v.currentTime > 5) savePos(it.vid, v.currentTime, seekDur()); } catch (e) { /* ignore */ } }
     const vol = (() => { try { return twp.getVolume(); } catch (e) { return null; } })();
     if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } hls = null; }
     if (ivs) { try { ivs.delete(); } catch (e) { /* ignore */ } ivs = null; }
-    twp = null; playingIt = null;
+    twp = null; playingIt = null; pfClear();
     twEvent = why; setLoading(true);
-    for (let attempt = 1; attempt <= 3 && current === it; attempt++) {
+    for (let attempt = 1; attempt <= 3 && current === it && gen === reloadGen; attempt++) {
       try { await fastPlay(it, attempt); if (it.viaRelay) relayFailWait = 0; break; } catch (e) {
+        if (current !== it || gen !== reloadGen) return; // the user moved on: the new stream's player is not ours to destroy
         // drop the failed attempt's player: left alone it kept loading pieces into a detached video (data, battery, Mac never rests)
         if (hls) { try { hls.destroy(); } catch (x) { /* ignore */ } hls = null; }
         if (ivs) { try { ivs.delete(); } catch (x) { /* ignore */ } ivs = null; }
@@ -2257,6 +2277,7 @@
         await sleep(1500);
       }
     }
+    if (gen !== reloadGen) return;
     try { if (twp && vol != null) twp.setVolume(boost.gain ? vol : wantVol()); } catch (e) { /* ignore */ }
     reloading = false;
     if (!twp && current === it && view === 'player') showStartFail(it); // all attempts failed: say so, Play retries
@@ -2501,8 +2522,8 @@
   });
 
   function destroyPlayer() {
-    pf.clear(); dl.prog = null;
-    fbSend(); fb.t0 = 0; fb.last = 0;
+    reloadGen++; reloading = false; pfClear();
+    fbSend(); fb.pieces = []; fb.stalls = 0; fb.errors = []; fb.t0 = 0; fb.last = 0; // a short stream's data never spills into the next one's report
     for (const k in lvRate) delete lvRate[k]; relayTierPref = -1; relaySwitchAt = 0;
     net.aheadHist = []; net.stalls = []; net.bw = 0; net.cap = 0; net.ttfb = 0; net.ratio = 0; net.samples = 0; $('net-dot').hidden = true;
     playingIt = null; stallSince = 0; ramp.on = false; smooth.holding = false; smooth.capUntil = 0; smooth.top = -1;

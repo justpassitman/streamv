@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-11 r';
+const VERSION = '2026-12-12 a';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -387,7 +387,9 @@ async function liveSession(pf, id, tierName) {
   try { src = await sourceVariant('live', pf, id, tier); } catch (e) { sessions.delete(key); await guardFail(e.message); throw e; }
   measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding'; s.spawnedAt = Date.now();
   // a stuck connection ends after 10 s instead of hanging (and holding the source) forever
-  s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-live_start_index', '-3', '-i', src, ...mapArgs(tier, 2, true), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
+  // one keyframe per 4 s piece (was every 2 s: a second, costly full picture in each piece for no benefit; videos
+  // already used 4 s). Same data, the saved bits go to detail: SSIM/PSNR up in every local trial at the lo/hi rates.
+  s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-live_start_index', '-3', '-i', src, ...mapArgs(tier, SEG, true), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
     ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist'])], s);
   log('live', key, ENCODER);
   return s;
