@@ -768,7 +768,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-12 sharp frames';
+  const APP_VERSION = '2026-12-12 relay tuning';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2091,9 +2091,11 @@
   // Kept in tuning.json so they can be adjusted from real feedback without touching the code.
   // Every value is clamped to a safe range here, so a bad file can't break playback.
   const TUNE_DEFAULTS = { version: 'built-in', pieceWeight: 1.2, upRatio: 0.8, downRatio: 0.95, upHoldSec: 10, refillSec: 6, liveSyncPieces: 5,
-    slowLinkMbps: 0.45, slowRefillSec: 10, slowStartSec: 8, slowLiveSyncPieces: 7, maxHeight: 480, minHeight: 360, prefetch: 1 };
+    slowLinkMbps: 0.45, slowRefillSec: 10, slowStartSec: 8, slowLiveSyncPieces: 7, maxHeight: 480, minHeight: 360, prefetch: 1,
+    relayLiveSyncPieces: 5, relayUpHoldSec: 180, relayDownHoldSec: 20, relayHiMbps: 0.3, relayMaxMbps: 0.45, relayLateRatio: 0.7 };
   const TUNE_RANGE = { pieceWeight: [1, 1.6], upRatio: [0.5, 0.9], downRatio: [0.8, 1.1], upHoldSec: [4, 60], refillSec: [3, 15], liveSyncPieces: [3, 10],
-    slowLinkMbps: [0.2, 1.5], slowRefillSec: [4, 20], slowStartSec: [0, 15], slowLiveSyncPieces: [3, 12], maxHeight: [160, 480], minHeight: [160, 480], prefetch: [0, 1] };
+    slowLinkMbps: [0.2, 1.5], slowRefillSec: [4, 20], slowStartSec: [0, 15], slowLiveSyncPieces: [3, 12], maxHeight: [160, 480], minHeight: [160, 480], prefetch: [0, 1],
+    relayLiveSyncPieces: [3, 10], relayUpHoldSec: [60, 600], relayDownHoldSec: [10, 60], relayHiMbps: [0.2, 0.6], relayMaxMbps: [0.3, 0.9], relayLateRatio: [0.5, 0.9] };
   const TUNE = { ...TUNE_DEFAULTS };
   fetch('tuning.json?r=' + Date.now(), { cache: 'no-store' }).then((r) => r.json()).then((j) => {
     Object.keys(TUNE_RANGE).forEach((k) => { const v = +j[k]; if (isFinite(v)) TUNE[k] = Math.min(TUNE_RANGE[k][1], Math.max(TUNE_RANGE[k][0], v)); });
@@ -2155,7 +2157,7 @@
     try {
       // through the Mac relay, a pause while pieces load fast means the Mac was late (busy), not that the
       // connection is too slow: keep the quality, just wait for the reserve
-      const macLate = current && current.viaRelay && net.ratio > 0 && net.ratio < 0.7;
+      const macLate = current && current.viaRelay && net.ratio > 0 && net.ratio < TUNE.relayLateRatio;
       if (smooth.pos > 0 && !macLate) pickLevel(smooth.pos - 1);
       smooth.capUntil = Date.now() + 60000; // no stepping up for a minute after a pause
     } catch (e) { /* ignore */ }
@@ -2199,7 +2201,7 @@
     // restart cleanly on the new level (the Mac starts it first). Down: at most every 20 s; up: every 3 min.
     if (current && current.viaRelay && !current.vod && !audioOnly()) {
       const now = Date.now(), up = pos > smooth.pos;
-      if (now - relaySwitchAt < (up ? 180000 : 20000) || reloading) return;
+      if (now - relaySwitchAt < (up ? TUNE.relayUpHoldSec : TUNE.relayDownHoldSec) * 1000 || reloading) return;
       relaySwitchAt = now; relayTierPref = pos; smooth.pos = pos; smooth.goodSince = 0;
       const rel = relay.url, it = current;
       if (rel) fetch(rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + RELAY_TIERS[pos] + '/index.m3u8?k=' + relayCode() + relaySrc(it)).catch(() => {});
@@ -2597,7 +2599,7 @@
   function relayTierIndex() {
     if (relayTierPref >= 0) return relayTierPref;
     const mb = (net.cap || +store.get('linkTypical', 0) || 0) / 1e6;
-    return mb >= 0.45 ? 2 : mb >= 0.3 ? 1 : 0;
+    return mb >= TUNE.relayMaxMbps ? 2 : mb >= TUNE.relayHiMbps ? 1 : 0;
   }
   const RELAY_TIERS = ['lo', 'hi', 'max'];
   let lastWarm = '';
@@ -2712,7 +2714,7 @@
       if (window.Hls && window.Hls.isSupported()) {
         // Smooth first: play ~10 s behind live so there is always video in reserve, never speed up to catch up,
         // and only move to a higher quality when the connection is twice as fast as it needs.
-        hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: it.viaRelay ? 5 : slowLink() ? TUNE.slowLiveSyncPieces : TUNE.liveSyncPieces, liveMaxLatencyDurationCount: 40, maxLiveSyncPlaybackRate: 1,
+        hls = new Hls({ lowLatencyMode: false, liveSyncDurationCount: it.viaRelay ? TUNE.relayLiveSyncPieces : slowLink() ? TUNE.slowLiveSyncPieces : TUNE.liveSyncPieces, liveMaxLatencyDurationCount: 40, maxLiveSyncPlaybackRate: 1,
                         maxBufferLength: 40, maxMaxBufferLength: 60, maxBufferSize: 30 * 1000 * 1000, backBufferLength: 8, maxBufferHole: 1,
                         startFragPrefetch: true, enableWorker: true, testBandwidth: true,
                         abrEwmaDefaultEstimate: Math.min(3000000, Math.max(250000, (store.get('netBw', 500000) || 500000) * 0.8)), abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
