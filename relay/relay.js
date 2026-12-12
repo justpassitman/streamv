@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-12 a';
+const VERSION = '2026-12-12 b';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -224,6 +224,28 @@ async function runLab(ch, secs, set) {
 // (not to the StreamLens server, not to the glasses, never logged). Without it, or if Twitch refuses it, the
 // relay gets the stream anonymously as before.
 let turbo = CONF.twitchAuth ? 'checking' : 'off', lastFlags = '';
+// Which Twitch account the saved token belongs to, and whether that account has Turbo (Twitch's own answer), checked
+// once per token. The owner kept getting ads: Twitch said signed in but turbo=false, i.e. the token is from an account
+// without Turbo (e.g. another account logged in on this Mac). The login name and yes/no are logged, shown in the menu
+// and reported; the token itself still never leaves this Mac except to Twitch.
+let tokenAccount = null, tokenAccountFor = '';
+async function twitchAccount() {
+  if (tokenAccountFor === CONF.twitchAuth && tokenAccount) return tokenAccount;
+  tokenAccountFor = CONF.twitchAuth; tokenAccount = null;
+  try {
+    const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST',
+      headers: { 'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko', Authorization: 'OAuth ' + CONF.twitchAuth, 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({ query: 'query { currentUser { login hasTurbo } }' }) });
+    const j = r.ok ? await r.json() : null; const u = j && j.data && j.data.currentUser;
+    if (!u) return null;
+    tokenAccount = { login: u.login, hasTurbo: u.hasTurbo === true };
+    log('Twitch token belongs to', u.login + ':', tokenAccount.hasTurbo ? 'this account has Turbo' : 'this account has NO Turbo (ads)');
+    report('turbo', { account: u.login, hasTurbo: tokenAccount.hasTurbo });
+    if (!tokenAccount.hasTurbo && process.platform === 'darwin')
+      spawn('osascript', ['-e', `display notification "The saved token is from ${u.login}, which has no Turbo. Log in to twitch.tv with your Turbo account, then menu: Twitch Turbo." with title "StreamLens relay: Twitch ads"`], { stdio: 'ignore' });
+  } catch (e) { /* the check is a nicety: the stream still plays */ }
+  return tokenAccount;
+}
 async function twitchAsYou(kind, id) {
   const vod = kind !== 'live';
   const query = 'query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $vodID: ID!, $isVod: Boolean!, $playerType: String!) {' +
@@ -243,9 +265,11 @@ async function twitchAsYou(kind, id) {
   // Twitch's own answer for this request (the fields it puts in the token), never guessed
   const flags = ['turbo', 'hide_ads', 'show_ads', 'server_ads', 'subscriber'].filter((k) => k in info).map((k) => k + '=' + info[k]).join(' ');
   if (flags !== lastFlags) { lastFlags = flags; log('Twitch token for this stream:', info.user_id ? 'signed in' : 'anonymous', flags || '(no ad fields)'); }
+  const acct = await twitchAccount();
   turbo = !info.user_id ? 'Twitch treated the request as anonymous (token not recognised)'
     : info.turbo === true || info.hide_ads === true || info.show_ads === false ? 'active: no ads (Twitch: ' + flags + ')'
-    : 'signed in, but Twitch still plans ads (' + (flags || 'no ad fields') + ')';
+    : acct && !acct.hasTurbo ? 'token is from ' + acct.login + ', which has no Turbo: set the token of your Turbo account'
+    : (acct ? 'signed in as ' + acct.login + ' (Turbo), but' : 'signed in, but') + ' Twitch still plans ads (' + (flags || 'no ad fields') + ')';
   const q = new URLSearchParams({ sig: t.signature, token: t.value, allow_source: 'true', allow_audio_only: 'true', fast_bread: 'true',
     p: String(Math.floor(Math.random() * 999999)), player_backend: 'mediaplayer', playlist_include_framerate: 'true', supported_codecs: 'avc1' });
   return vod ? 'https://usher.ttvnw.net/vod/' + id + '.m3u8?' + q : 'https://usher.ttvnw.net/api/channel/hls/' + id + '.m3u8?' + q;
