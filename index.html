@@ -328,6 +328,9 @@
   .orb .ring{isolation:isolate}
   .orb .ring .avatar{width:56px;height:56px;box-shadow:0 0 0 2px #050507}
   .orb.off .ring{opacity:.55}
+  @keyframes newflash{0%,100%{transform:translateX(-50%) scale(1)}50%{transform:translateX(-50%) scale(1.12)}}
+  .orb .nw{position:absolute;left:50%;top:-7px;transform:translateX(-50%);padding:0 6px;font-size:11px;font-weight:700;letter-spacing:1px;line-height:16px;
+    background:var(--y);color:#000;clip-path:polygon(5px 0,100% 0,100% 100%,0 100%,0 5px);animation:newflash 1s ease-in-out infinite}
   .orb .vw{border-radius:0;font-family:var(--font);font-weight:700;letter-spacing:.5px;background:var(--r);box-shadow:none;clip-path:polygon(0 0,100% 0,100% 60%,calc(100% - 5px) 100%,0 100%)}
   .orb .nm{font-family:var(--font);font-size:12.5px;letter-spacing:.5px;text-transform:uppercase;color:#7d7d89}
   .orb.live .nm{color:#fff}
@@ -343,7 +346,7 @@
   .wcard .ov{background:linear-gradient(transparent,rgba(5,5,7,.92) 55%)}
   .wcard .ov .t1{font-size:17px;font-weight:700;letter-spacing:.5px;text-transform:uppercase}
   .wcard .ov .t2{color:var(--c);font-size:13px;letter-spacing:.3px}
-  .wcard:focus .thumb::before{content:'▶ PLAY';position:absolute;right:10px;bottom:12px;z-index:3;padding:3px 9px;font-weight:700;font-size:13px;letter-spacing:1.5px;
+  .wcard:focus .thumb::before{content:'▶ PLAY   ⇆ VIDEOS';position:absolute;right:10px;bottom:12px;z-index:3;padding:3px 9px;font-weight:700;font-size:13px;letter-spacing:1.5px;
     background:var(--y);color:#000;clip-path:polygon(8px 0,100% 0,100% 100%,0 100%,0 8px)}
 
   /* --- buttons --- */
@@ -494,7 +497,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-12 night city';
+  const APP_VERSION = '2026-12-12 hub extras';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -902,6 +905,7 @@
     const r = el('div', 'ring');
     r.appendChild(avatarEl(it.avatar || avatarCache[it.id], it.name, false));
     if (it.live && it.viewers != null) r.appendChild(el('span', 'vw', compact(it.viewers)));
+    if (it.live && it.started && Date.now() - Date.parse(it.started) < 10 * 60000) { b.classList.add('new'); r.appendChild(el('span', 'nw', 'NEW')); }
     b.append(r, el('div', 'nm', it.name));
     b.addEventListener('click', () => (it.live ? playLive(it) : openChannel(it)));
     return b;
@@ -921,6 +925,7 @@
     ov.appendChild(t); th.appendChild(ov);
     b.appendChild(th);
     b.setAttribute('aria-label', it.name + ', ' + (it.title || '') + (it.game ? ', ' + it.game : ''));
+    b._it = it;
     b.addEventListener('click', () => playLive(it));
     return b;
   }
@@ -1134,6 +1139,8 @@
       showUI();
     }
     if (view === 'player' && document.activeElement === $('p-bar') && (k === 'ArrowLeft' || k === 'ArrowRight')) { e.preventDefault(); seekStep(k === 'ArrowRight' ? 1 : -1); return; }
+    // on the hub's wheel: swipe left/right on a live card opens that channel's past broadcasts
+    if ((k === 'ArrowLeft' || k === 'ArrowRight') && view === 'home' && document.activeElement && document.activeElement._it) { e.preventDefault(); openChannel(document.activeElement._it); return; }
     if (k.startsWith('Arrow')) { e.preventDefault(); moveFocus(k); return; }
     if (e.target === qInput) {
       if (k === 'Enter') { e.preventDefault(); runSearch(qInput.value); }
@@ -1234,6 +1241,9 @@
     section(box, 'Live now', liveAll.length, true);
     if (liveAll.length) wheel(box, liveAll);
     else if (signedIn || favs.length) notice(box, null, 'None of your channels are live right now.');
+
+    const resume = store.get('recentVods', []).filter((r) => getPos(r.vid) >= 30).slice(0, 4);
+    if (resume.length) { section(box, 'Continue watching', resume.length); resume.forEach((v) => box.appendChild(vodRow(v, playVod))); }
 
     if (!twReady()) notice(box, 'Twitch is not set up yet', 'Add your Twitch Client ID to config.js (see README).');
     else if (!auth) {
@@ -2933,6 +2943,16 @@
   function savePos(id, t, dur) {
     const pos = store.get('pos', {});
     if (dur && t > dur - 30) delete pos[id]; else pos[id] = Math.floor(t);
+    // "Continue watching" on the hub: the video's card details, newest first (finished ones drop out)
+    try {
+      let rec = store.get('recentVods', []).filter((r) => r.vid !== id);
+      if (pos[id] && current && current.vod && current.vid === id) {
+        const keep = {}; ['pf', 'vid', 'id', 'login', 'name', 'title', 'thumb', 'seconds', 'src', 'created', 'avatar', 'game'].forEach((k) => { if (current[k] != null) keep[k] = current[k]; });
+        if (!keep.seconds && dur) keep.seconds = Math.round(dur);
+        keep.vod = true; keep.at = Date.now(); rec.unshift(keep);
+      }
+      store.set('recentVods', rec.slice(0, 12));
+    } catch (e) { /* ignore */ }
     const keys = Object.keys(pos); if (keys.length > 150) keys.slice(0, keys.length - 150).forEach((k) => delete pos[k]);
     store.set('pos', pos);
   }
