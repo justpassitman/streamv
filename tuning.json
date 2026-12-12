@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-11 a",
+  "version": "2026-12-12 a",
   "note": "StreamLens playback tuning. Values outside the safe ranges in index.html (TUNE_RANGE) are clamped. Updated from SpeedLens + StreamLens feedback. relay* values apply only to streams through the Mac relay (live delay in 4 s pieces, seconds between level changes, link speeds that pick hi/max at start, load ratio under which a pause is blamed on the Mac).",
   "lastReportId": 142,
   "pieceWeight": 1.2,
@@ -14,11 +14,11 @@
   "slowLiveSyncPieces": 10,
   "maxHeight": 480,
   "changes": [
-    "slowLinkMbps 0.6 -> 0.75: direct 360p sessions on 0.62-0.71 Mb/s links stayed in normal mode and paused often (Twitch 59/60: pieces at ~1.2x play time, 4 pauses; Kick videos 93/94: 1.0-1.3x, 6 and 11 pauses in 2 min), while slow-mode sessions with heavier loads (68/69 at ~1.5x, 92) paused 0-2 times; 360p needs ~0.7 Mb/s, so these links now get the deeper slow-link reserve."
+    "relayUpHoldSec 180 -> 120: in the 17:05-17:16 relay watch (reports 133-134) the link measured 0.61-0.67 Mb/s but the stream sat at the lowest relay level for over 3 minutes with pieces loading in only 0.2-0.4x their play time; once it stepped up (135-137) hi and max played with 0 pauses, so stepping up a minute sooner gives better picture without extra risk (down-steps stay fast at 20 s)."
   ],
   "minHeight": 360,
   "relayLiveSyncPieces": 5,
-  "relayUpHoldSec": 180,
+  "relayUpHoldSec": 120,
   "relayDownHoldSec": 20,
   "relayHiMbps": 0.3,
   "relayMaxMbps": 0.45,
