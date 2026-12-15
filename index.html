@@ -768,7 +768,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-12 relay tuning';
+  const APP_VERSION = '2026-12-15 resume anywhere';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2643,10 +2643,14 @@
       } catch (e) { /* not allowed from this page: the proxy is tried */ }
     }
     it.viaRelay = !!rel;
+    // Twitch videos: resume where you left off on any device, the official Twitch apps included (Twitch's own
+    // viewing history, read by your Mac with its saved Twitch login; the newer of that and this app's position wins)
+    if (it.vod && it.pf === 'tw' && attempt === 1 && !reloading) await twitchResume(it, rel || (relay.ok ? relay.url : ''));
     if (rel) {
       const code = relayCode();
       // audio-only mode: the relay sends sound only (Opus ~0.04 Mb/s), the lightest possible stream
-      url = rel + '/' + (it.vod ? 'vod' : 'live') + '/' + it.pf + '/' + encodeURIComponent(it.vod ? it.vid : it.login) + (audioOnly() ? '/au/index.m3u8?k=' : '/master.m3u8?k=') + code + relaySrc(it);
+      url = rel + '/' + (it.vod ? 'vod' : 'live') + '/' + it.pf + '/' + encodeURIComponent(it.vod ? it.vid : it.login) + (audioOnly() ? '/au/index.m3u8?k=' : '/master.m3u8?k=') + code + relaySrc(it) +
+        (it.vod && !audioOnly() && getPos(it.vid) > 5 ? '&at=' + Math.floor(getPos(it.vid) / 4) : ''); // the Mac starts encoding at the resume spot
     } else if (proxy) {
       // Through your own proxy (like your friend's server): it fetches the stream address for the app.
       const segQ = CFG.proxySegments || attempt >= 2;
@@ -2719,7 +2723,9 @@
                         startFragPrefetch: true, enableWorker: true, testBandwidth: true,
                         abrEwmaDefaultEstimate: Math.min(3000000, Math.max(250000, (store.get('netBw', 500000) || 500000) * 0.8)), abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
                         abrEwmaFastLive: 5, abrEwmaSlowLive: 15, fragLoadingTimeOut: 20000, manifestLoadingTimeOut: 20000, levelLoadingTimeOut: it.viaRelay ? 25000 : 12000, levelLoadingRetryDelay: 500,
-                        fragLoadingMaxRetry: 8, levelLoadingMaxRetry: 8, fragLoadingRetryDelay: 500, ...prefetchConfig() });
+                        fragLoadingMaxRetry: 8, levelLoadingMaxRetry: 8, fragLoadingRetryDelay: 500, ...prefetchConfig(),
+                        // videos: the first piece asked for is the resume spot (before: piece 0 first, then a seek)
+                        startPosition: it.vod && !it.startNearEnd && getPos(it.vid) > 5 ? getPos(it.vid) : -1 });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           const L = hls.levels.map((l, i) => ({ i, h: l.height || 0, b: l.averageBitrate || l.bitrate || 0 })).filter((l) => l.h).sort((a, b) => (a.h - b.h) || (a.b - b.b));
           if (audioMode || !L.length) return;
@@ -3262,6 +3268,7 @@
   function savePos(id, t, dur) {
     const pos = store.get('pos', {});
     if (dur && t > dur - 30) delete pos[id]; else pos[id] = Math.floor(t);
+    try { const pa = store.get('posAt', {}); pa[id] = Date.now(); const ks = Object.keys(pa); if (ks.length > 150) ks.slice(0, ks.length - 150).forEach((k) => delete pa[k]); store.set('posAt', pa); } catch (e) { /* ignore */ }
     // "Continue watching" on the hub: the video's card details, newest first (finished ones drop out)
     try {
       let rec = store.get('recentVods', []).filter((r) => r.vid !== id);
@@ -3276,6 +3283,23 @@
     store.set('pos', pos);
   }
   const getPos = (id) => store.get('pos', {})[id] || 0;
+  // Twitch's own resume point (set by the official apps on any device) wins when it is newer than ours
+  async function twitchResume(it, rel) {
+    if (!rel || !relayCode()) return;
+    try {
+      const r = await fetchT(rel + '/resume/tw/' + encodeURIComponent(it.vid) + '?k=' + relayCode(), {}, 3500);
+      if (!r.ok) return;
+      const j = await r.json(), at = Date.parse(j.at || '') || 0, p = Math.floor(+j.pos || 0);
+      if (!at) return;
+      const rec = store.get('recentVods', []).find((x) => x.vid === it.vid);
+      const mine = store.get('posAt', {})[it.vid] || (rec && rec.at) || 0;
+      if (at <= mine + 5000) return;
+      const len = +j.len || +it.seconds || 0, pos = store.get('pos', {});
+      if (p < 5 || (len && p > len - 30)) delete pos[it.vid]; else pos[it.vid] = p;
+      store.set('pos', pos);
+      const pa = store.get('posAt', {}); pa[it.vid] = at; store.set('posAt', pa);
+    } catch (e) { /* the Mac or Twitch didn't answer: our own position is used */ }
+  }
 
   setInterval(() => {
     if (view !== 'player' || !twp || !current) return;

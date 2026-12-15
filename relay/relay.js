@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-12 c';
+const VERSION = '2026-12-15 a';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -320,6 +320,9 @@ async function mediaDuration(u) {
 
 // ---------- sessions ----------
 const sessions = new Map(); // key -> session
+// videos: the piece the glasses will start at (sent with the master playlist as ?at=), so the first encoder starts
+// right there instead of at 0 and then again at the resume spot (12-15: a resume 2 h in waited 5-7 s per piece, timed out, fell back to direct)
+const vodStartAt = new Map();
 // How long the two steps without a progress meter take on this Mac, measured each time (seconds)
 const TIMES_F = path.join(HOME, 'timings.json');
 const TIMES = Object.assign({ src: 1.2, first: 2.5 }, (() => { try { return JSON.parse(fs.readFileSync(TIMES_F, 'utf8')); } catch (e) { return {}; } })());
@@ -434,7 +437,7 @@ async function vodSession(pf, id, tierName) {
   guardCheck();
   for (const o of [...sessions.values()]) if (!o.key.startsWith(`vod/${pf}/${id}/`)) stopSession(o);
   const tier = TIERS[tierName];
-  s = { key, kind: 'vod', tier, dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now(), from: -1, wanted: 0 };
+  s = { key, kind: 'vod', tier, dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now(), from: -1, wanted: vodStartAt.get(`${pf}/${id}`.toLowerCase()) || 0 };
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
   s.phase = 'source'; const t0 = Date.now();
@@ -557,6 +560,20 @@ async function handle(req, res) {
   if (u.pathname === '/control') return send(res, 200, control(u.searchParams));
   // only real watching counts as use (12-11: the watchdog's /health checks kept the relay awake for hours)
   if (u.pathname !== '/health' && u.pathname !== '/progress') lastUse = Date.now();
+  // where the owner's Twitch account left a video (Twitch's own viewing history, which the official apps keep up to
+  // date): one question to Twitch with the saved token, 5 s limit; the token never leaves this Mac except to Twitch
+  const rm = u.pathname.match(/^\/resume\/tw\/(\d{4,15})$/);
+  if (rm) {
+    if (!CONF.twitchAuth) return send(res, 200, '{}', 'application/json');
+    try {
+      const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST', signal: AbortSignal.timeout(5000),
+        headers: { 'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko', Authorization: 'OAuth ' + CONF.twitchAuth, 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: JSON.stringify({ query: `query { video(id: "${rm[1]}") { lengthSeconds self { viewingHistory { position updatedAt } } } }` }) });
+      const j = await r.json();
+      const v = j && j.data && j.data.video, h = v && v.self && v.self.viewingHistory;
+      return send(res, 200, JSON.stringify(h ? { pos: h.position || 0, at: h.updatedAt || '', len: v.lengthSeconds || 0 } : {}), 'application/json');
+    } catch (e) { return send(res, 200, JSON.stringify({ err: String(e.message || e).slice(0, 80) }), 'application/json'); }
+  }
   if (paused && u.pathname !== '/health') return send(res, 503, 'relay resting (' + mode + ')');
   if (u.pathname === '/progress') {
     const key = String(u.searchParams.get('p') || '');
@@ -569,7 +586,11 @@ async function handle(req, res) {
   noteSrc(pf, id, u.searchParams.get('src'), u.searchParams.get('ch'), kind);
   // a stream is being watched: a 'closed' message that arrived out of order must not rest the relay
   if (leaveTimer && mode === 'auto') { clearTimeout(leaveTimer); leaveTimer = null; awake = true; }
-  if (file === 'master.m3u8') return send(res, 200, master(kind, pf, id), 'application/vnd.apple.mpegurl');
+  if (file === 'master.m3u8') {
+    const at = parseInt(u.searchParams.get('at'), 10);
+    if (kind === 'vod') vodStartAt.set(`${pf}/${id}`.toLowerCase(), at > 0 && at < 100000 ? at : 0);
+    return send(res, 200, master(kind, pf, id), 'application/vnd.apple.mpegurl');
+  }
   if (!tierName) return send(res, 404, 'tier missing');
 
   if (kind === 'live') {
