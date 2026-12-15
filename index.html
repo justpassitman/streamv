@@ -474,6 +474,17 @@
   #net-dot.o b,#net-dot.o i:nth-of-type(-n+2){background:#ffa31a}
   #net-dot.r b,#net-dot.r i:nth-of-type(1){background:#ff3b3b}
   #net-dot.r b{animation:blink 1s steps(2) infinite}
+  /* the Mac relay's state on the home header, same look as the player's R chip: green = ready, orange = waking up,
+     red = not reachable, grey = switched off */
+  #relay-chip{display:flex;align-items:stretch;gap:2px;height:24px;align-self:center;margin:0 6px;pointer-events:none;font:700 14px/24px var(--mono);color:#000}
+  #relay-chip[hidden]{display:none}
+  #relay-chip b{display:block;width:24px;text-align:center;background:#8a93a8;clip-path:polygon(0 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%);transition:background .5s}
+  #relay-chip i{display:block;width:6px;align-self:flex-end;background:#2a3350;transform:skewX(-14deg);transition:background .5s}
+  #relay-chip i:nth-of-type(1){height:9px}#relay-chip i:nth-of-type(2){height:15px}#relay-chip i:nth-of-type(3){height:22px}
+  #relay-chip.g b,#relay-chip.g i{background:#2bd96b}
+  #relay-chip.o b,#relay-chip.o i:nth-of-type(-n+2){background:#ffa31a}
+  #relay-chip.o b{animation:blink 1s steps(2) infinite}
+  #relay-chip.r b,#relay-chip.r i:nth-of-type(1){background:#ff3b3b}
   .ui-top{padding-right:80px}
   #load-msg{transform:translate(-50%,46px)}
   /* the frame around the live card: the owner's Gemini HUD, one per season, animated in three layers:
@@ -662,6 +673,7 @@
   <section id="screen-home" class="screen" aria-label="Home">
     <div class="header">
       <div class="logo" id="logo"></div>
+      <div id="relay-chip" hidden aria-label="Mac relay"><b>R</b><i></i><i></i><i></i></div>
       <button class="icon-btn" id="home-favs" type="button" aria-label="Favorites"></button>
       <button class="icon-btn" id="home-search" type="button" aria-label="Search"></button>
       <button class="icon-btn" id="home-account" type="button" aria-label="Account"></button>
@@ -768,7 +780,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-15 keep my place';
+  const APP_VERSION = '2026-12-15 relay chip';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2560,7 +2572,7 @@
     return ok ? relay.url : null;
   }
   // Automatic relay: StreamLens opening on the glasses wakes the Mac relay; closing StreamLens lets it rest
-  // 3 minutes later (the glasses' screen turning off is not closing). Nothing is sent from a computer browser.
+  // 10 minutes later (owner, 12-15; the Mac relay applies it) (the glasses' screen turning off is not closing). Nothing is sent from a computer browser.
   const RELAY_API = 'https://streamlens.sy91es.workers.dev/relay';
   let lastWake = 0;
   // The resting Mac has no tunnel: a wake starts it, and the server answers once the Mac's new tunnel is up
@@ -2583,7 +2595,14 @@
     })().finally(() => { wakeP = null; });
     return wakeP;
   }
-  relayWake();
+  // home header chip: the relay's state at a glance (no network of its own: it reads what the lookups found)
+  function relayChip() {
+    const c = $('relay-chip'); if (!c) return;
+    c.hidden = !relayCode(); if (c.hidden) return;
+    c.className = relay.off ? '' : relay.ok ? 'g' : (wakeP || relay.resting) ? 'o' : 'r';
+  }
+  setInterval(relayChip, 2000);
+  relayWake().then(relayChip); relayChip();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') relayWake(); });
   window.addEventListener('pagehide', () => {
     if (view === 'player') fbSend(); // the session's last minutes (and short sessions) were never reported

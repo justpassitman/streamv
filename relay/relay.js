@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-15 b';
+const VERSION = '2026-12-15 c';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -498,7 +498,7 @@ function etaFor(s, k) {
 
 // ---------- on/off: automatic by default ----------
 // mode 'auto' (default): the relay rests (no encoding, streams refused) until StreamLens opens on the glasses
-// (/control?wake=1), and rests again 3 minutes after StreamLens is closed (/control?leave=180) — turning the
+// (/control?wake=1), and rests again 10 minutes after StreamLens is closed (/control?leave=…, at least 600 s) — turning the
 // glasses' screen off doesn't count as closing. Safety net: awake but unused for an hour → rests.
 // mode 'on' / 'off': forced, when the owner asks Claude (/control?mode=…). The server's mode wins at start.
 let mode = 'auto', awake = false, leaveTimer = null, lastUse = Date.now();
@@ -524,7 +524,8 @@ function control(q) {
   else if (q.get('wake')) { clearTimeout(leaveTimer); awake = true; lastUse = Date.now(); apply('StreamLens opened'); wantReady = true; sayReady(); }
   else if (q.get('leave')) {
     clearTimeout(leaveTimer);
-    leaveTimer = setTimeout(() => { awake = false; apply('StreamLens closed'); }, Math.min(3600, +q.get('leave') || 180) * 1000);
+    // owner (12-15): stay online 10 min after StreamLens closes, so reopening it finds the relay ready
+    leaveTimer = setTimeout(() => { awake = false; apply('StreamLens closed'); }, Math.min(3600, Math.max(600, +q.get('leave') || 600)) * 1000);
   }
   return paused ? 'resting (' + mode + ')' : 'ready (' + mode + ')';
 }
