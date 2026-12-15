@@ -476,8 +476,9 @@
   #net-dot.r b{animation:blink 1s steps(2) infinite}
   /* the Mac relay's state on the home header, same look as the player's R chip: green = ready, orange = waking up,
      red = not reachable, grey = switched off */
-  #relay-chip{position:absolute;top:19px;right:174px;z-index:40;display:flex;align-items:stretch;gap:2px;height:24px;padding:0;border:0;background:none;cursor:pointer;font:700 14px/24px var(--mono);color:#000}
-  #relay-chip:focus-visible{outline:2px solid #ffe600;outline-offset:3px}
+  #relay-chip{position:absolute;top:11px;right:166px;z-index:40;display:flex;align-items:stretch;gap:2px;height:40px;padding:8px;border:0;background:none;cursor:pointer;font:700 14px/24px var(--mono);color:#000;outline:none;transition:filter .3s}
+  #relay-chip.g{filter:drop-shadow(0 0 4px rgba(43,217,107,.7))}#relay-chip.r{filter:drop-shadow(0 0 4px rgba(255,59,59,.7))}#relay-chip.o{filter:drop-shadow(0 0 4px rgba(255,163,26,.7))}
+  #relay-chip:focus,#relay-chip:focus-visible{outline:none;filter:drop-shadow(0 0 6px #ffe600) drop-shadow(0 0 14px #ffe600)}
   #app.in-player #relay-chip{display:none} /* while watching, the player's own R/D chip on the side takes over */
   #relay-out{white-space:pre-wrap;font:12px/1.45 var(--mono);color:#cfd6e6;padding:8px 14px}
   #relay-chip b{display:block;width:24px;text-align:center;background:#8a93a8;clip-path:polygon(0 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%);transition:background .5s}
@@ -791,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-15 relay menu';
+  const APP_VERSION = '2026-12-15 relay first';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1212,7 +1213,7 @@
   }
   // A live stream on the wheel: big picture, the essentials written on it
   function wheelCard(it) {
-    const b = el('button', 'wcard ' + it.pf); b.type = 'button';
+    const b = el('button', 'wcard ' + it.pf); b.type = 'button'; warmOnFocus(b, it);
     const th = el('div', 'thumb');
     if (it.thumb) th.appendChild(img(it.thumb));
     th.appendChild(el('span', 'tag live', 'LIVE'));
@@ -1286,7 +1287,7 @@
     return b;
   }
   function vodRow(v, onPick) {
-    const b = el('button', 'vrow'); b.type = 'button';
+    const b = el('button', 'vrow'); b.type = 'button'; warmOnFocus(b, v);
     const th = el('div', 'thumb');
     if (v.thumb) th.appendChild(img(v.thumb));
     if (v.nowLive) th.appendChild(el('span', 'tag nowlive', 'LIVE NOW'));
@@ -2233,6 +2234,13 @@
       setTimeout(() => { if (current === it) reloadStream(up ? 'better quality' : 'lighter quality'); }, up ? 3000 : 500);
       return;
     }
+    // relay videos: each level is a cold encoder on the Mac (12-15 session 301: a drop from max after the first slow
+    // piece started a second encoder, the next piece timed out, the video fell back to direct)
+    if (current && current.viaRelay && current.vod && !audioOnly()) {
+      const now = Date.now(), up = pos > smooth.pos;
+      if (now - relaySwitchAt < (up ? TUNE.relayUpHoldSec : Math.max(30, TUNE.relayDownHoldSec)) * 1000) return;
+      relaySwitchAt = now;
+    }
     smooth.pos = pos; smooth.goodSince = 0;
     try { hls.nextLevel = smooth.order[pos]; } catch (e) { /* ignore */ }
   }
@@ -2640,6 +2648,8 @@
         } catch (e) { lines.push('State: not reachable (Mac asleep, offline, or the tunnel is restarting)'); }
       }
     } catch (e) { lines.push('The StreamLens server did not answer'); }
+    const ls = store.get('lastStart', null);
+    if (ls) lines.push('Last start (' + (ls.relay ? 'relay' : 'direct') + (ls.vod ? ' video' : ' live') + '): ' + ls.steps.map((x) => x[0] + ' ' + (x[1] / 1000).toFixed(1) + 's').join(' → ') + (ls.fail ? ' · failed: ' + ls.fail : ''));
     lines.push('This app: ' + (relay.ok ? 'connected' : wakeP ? 'waking it up' : 'not connected') + (Date.now() < relayFailUntil ? ' · relay skipped until ' + new Date(relayFailUntil).toLocaleTimeString().slice(0, 5) + ' after a failure' : ''));
     if (view === 'relay' && $('relay-out') === out) out.textContent = (msg ? msg + '\n\n' : '') + lines.join('\n');
   }
@@ -2699,9 +2709,22 @@
   }
   const RELAY_TIERS = ['lo', 'hi', 'max'];
   let lastWarm = '';
+  // a card you stay on for 1.5 s is prepared on the Mac before you press it (one at a time; the Mac drops it
+  // after 45 s if you don't open it). It existed but was never called.
+  let warmTimer = 0;
+  function warmOnFocus(b, it) {
+    b.addEventListener('focus', () => { clearTimeout(warmTimer); warmTimer = setTimeout(() => { if (document.activeElement === b) relayPrewarm(it); }, 1500); });
+  }
   async function relayPrewarm(it) {
-    if (!it || it.vod || audioOnly() || view === 'player') return;
+    if (!it || audioOnly() || view === 'player') return;
     const rel = relay.ok ? relay.url : await findRelay(); if (!rel) return;
+    if (it.vod) { // the Mac fetches the video's playlists now (no video download, no encoding) so the start skips that step
+      const key = 'v' + it.pf + '/' + it.vid; if (key === lastWarm) return; lastWarm = key;
+      const p = getPos(it.vid), base = rel + '/vod/' + it.pf + '/' + encodeURIComponent(it.vid);
+      fetch(base + '/master.m3u8?k=' + relayCode() + relaySrc(it) + (p > 5 ? '&at=' + Math.floor(p / 4) : '')).then(() => fetch(base + '/' + RELAY_TIERS[Math.min(1, relayTierIndex())] + '/index.m3u8?k=' + relayCode())).catch(() => {});
+      setTimeout(() => { if (lastWarm === key) lastWarm = ''; }, 40000);
+      return;
+    }
     const key = it.pf + '/' + it.login; if (key === lastWarm) return; lastWarm = key;
     const u = rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + RELAY_TIERS[relayTierIndex()] + '/index.m3u8?k=' + relayCode() + relaySrc(it);
     fetch(u).catch(() => {}); // the Mac starts encoding; stops by itself after 45 s if you don't open it
@@ -2720,14 +2743,17 @@
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
     load.phase = 'setup'; load.setupStart = performance.now(); 
     // reloading a direct stream while the relay is in its failure wait: stay direct (each relay try cost up to 25 s)
-    const tryRelay = attempt === 1 && !(reloading && !it.viaRelay && Date.now() < relayFailUntil);
+    // owner (12-15): with a Mac relay set up, every attempt goes to the relay; direct only when chosen ('Play direct')
+    const relayFirst = !!relayCode() && !relay.off && !it.forceDirect;
+    const tryRelay = relayFirst || (!it.forceDirect && attempt === 1 && !(reloading && !it.viaRelay && Date.now() < relayFailUntil));
+    diag = { t0: Date.now(), attempt, vod: !!it.vod, steps: [] }; const mark = (k) => diag.steps.push([k, Date.now() - diag.t0]);
     load.relayTry = tryRelay && !!relayCode();
     loadStage(attempt > 1 ? 'Retrying (' + attempt + '/3)…' : relayCode() ? 'Checking your Mac relay…' : 'Getting the stream…');
-    let rel = tryRelay ? await findRelay() : null;
+    let rel = tryRelay ? await findRelay() : null; mark(rel ? 'found' : 'lookup');
     if (tryRelay && !rel && relayCode() && !relay.off) {
-      loadStage('Waking your Mac relay…'); lastWake = 0; await relayWake(); rel = relay.ok ? relay.url : await findRelay(true);
+      loadStage('Waking your Mac relay…'); lastWake = 0; await relayWake(); rel = relay.ok ? relay.url : await findRelay(true); mark(rel ? 'woke' : 'wake-failed');
     }
-    if (tryRelay && !rel && relayCode() && !relay.off) toast('Mac relay not reachable (Mac asleep, or relay stopped in its menu): playing directly', 4000);
+    if (relayFirst && !rel) { lastReason = 'Mac relay not reachable (Mac asleep, offline, or relay stopped)'; diag.fail = lastReason; sendDiag(); throw new Error(lastReason); }
     loadStage(rel ? 'Mac relay is preparing the stream…' : 'Getting the stream from ' + (it.pf === 'kk' ? 'Kick' : 'Twitch') + '…');
     // Kick videos: ask Kick from the glasses' own browser first (Kick refuses the proxy's requests since 12-11).
     // If Kick's site allows it, the address goes to the relay or the player; if not, the proxy is tried as before.
@@ -2834,11 +2860,13 @@
           // direct: 160p first (always keeps up). Mac relay: straight to the level your measured link carries.
           // the level chosen at the start is kept through any restart (12-11: a restart re-picked from the link speed
           // and jumped to the 30 fps level after 88 s); only the picker changes it
-          if (it.viaRelay) { smooth.pos = Math.min(smooth.order.length - 1, relayTierIndex()); if (relayTierPref < 0 && !it.vod) relayTierPref = smooth.pos; if (!relaySwitchAt) relaySwitchAt = Date.now(); } // no level change in the first 20 s, no step up in the first 3 min
+          if (it.viaRelay) { smooth.pos = Math.min(smooth.order.length - 1, it.vod ? Math.min(1, relayTierIndex()) : relayTierIndex()); relaySwitchAt = it.vod ? Date.now() : relaySwitchAt; if (relayTierPref < 0 && !it.vod) relayTierPref = smooth.pos; if (!relaySwitchAt) relaySwitchAt = Date.now(); } // no level change in the first 20 s, no step up in the first 3 min
           hls.startLevel = smooth.order[smooth.pos];
           try { hls.currentLevel = smooth.order[smooth.pos]; } catch (e) { /* ignore */ } // manual: the picker below decides
         });
+        hls.on(Hls.Events.MANIFEST_LOADED, () => { if (diag && !diag.man) { diag.man = 1; diag.steps.push(['playlist', Date.now() - diag.t0]); } });
         hls.on(Hls.Events.FRAG_LOADED, (_, d) => {
+          if (diag && !diag.frag) { diag.frag = 1; diag.steps.push(['piece', Date.now() - diag.t0]); }
           try {
             const st = d.frag.stats || {}, ld = st.loading || {};
             netSample(st.loaded || st.total || 0, (ld.end || 0) - (ld.start || 0), d.frag.duration || 0, ld.first ? ld.first - ld.start : -1);
@@ -2890,7 +2918,7 @@
     }
     if (it.startNearEnd) v.addEventListener('loadedmetadata', () => { const d = seekDur(); if (d > 90) { try { twp.seek(d - 60); } catch (e) { v.currentTime = d - 60; } toast('1 min behind live · swipe the bar to go further back', 3500); } }, { once: true });
     else if (it.vod) { const pos = getPos(it.vid); if (pos > 5) { v.addEventListener('loadedmetadata', () => { try { twp.seek(pos); } catch (e) { v.currentTime = pos; } }, { once: true }); toast('Resuming at ' + fmtTime(pos)); } }
-    v.addEventListener('playing', () => { setLoading(false); if (audioMode) twEvent = ''; });
+    v.addEventListener('playing', () => { setLoading(false); if (audioMode) twEvent = ''; if (diag && !diag.sent) { diag.steps.push(['picture', Date.now() - diag.t0]); sendDiag(); } });
     audioLabel = audioMode ? (pureAudio ? 'Audio only' : 'Audio only (video hidden)') : '';
     v.addEventListener('playing', () => { if (boost.gain && boost.ctx && boost.ctx.state !== 'running' && !needsSoundTap) { needsSoundTap = true; toast('Select Vol+ for sound', 3500); focusEl($('vup-btn')); } twEvent = ''; setPlayerMsg(''); $('play-btn').innerHTML = ICON.pause; try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ } showUI(); });
     v.addEventListener('pause', () => { if (!started || smooth.holding) return; /* ignore pauses while the stream is still loading */ twEvent = 'paused'; setLoading(false); $('play-btn').innerHTML = ICON.play; try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ } showUI(); clearTimeout(uiTimer); });
@@ -2968,12 +2996,22 @@
   // otherwise a relay that answers /health but can't serve looped spinner -> direct -> relay every ~minute.
   let relayFailUntil = 0, relayFailWait = 0;
   function relayFailed() { relayFailWait = Math.min(1800000, relayFailWait ? relayFailWait * 2 : 300000); relayFailUntil = Date.now() + relayFailWait; }
+  // each start, timed step by step (relay found / woke, playlist, first piece, first picture), sent to D1 as
+  // app 'streamlens' label 'start' so slow starts can be explained; the relay screen shows the last one
+  let diag = null;
+  function sendDiag() {
+    if (!diag || diag.sent) return; diag.sent = true;
+    const d = { app: 'streamlens', label: 'start', v: APP_VERSION, relay: !!(current && current.viaRelay), vod: diag.vod, attempt: diag.attempt, steps: diag.steps, fail: diag.fail || '', cap: Math.round(net.cap || 0) };
+    store.set('lastStart', d);
+    try { fetch('https://streamlens.sy91es.workers.dev/report', { method: 'POST', body: JSON.stringify(d), keepalive: true }).catch(() => {}); } catch (e) { /* ignore */ }
+  }
   function showStartFail(it) {
     $('pl-box').textContent = '';
     setPlayerMsg('The stream didn’t start: ' + (lastReason || 'unknown error') + '. Select ▶ to try again, or “Old player”.');
     setLoading(false);
     $('q-now').textContent = 'Stream not started';
-    $('q-btn').hidden = false; $('q-btn').textContent = 'Old player'; $('q-btn').dataset.mode = 'old';
+    const dir = !!relayCode() && !it.forceDirect; // relay set up: offer direct play (only ever by your choice)
+    $('q-btn').hidden = false; $('q-btn').textContent = dir ? 'Play direct' : 'Old player'; $('q-btn').dataset.mode = dir ? 'direct' : 'old';
     $('play-btn').innerHTML = ICON.play; retryIt = it;
     showUI(); clearTimeout(uiTimer); focusEl($('play-btn'));
   }
@@ -2995,7 +3033,7 @@
     if (now - seekAt < 20000) return; // just jumped: give the new spot time to load
     if (!it.viaRelay && relayCode() && !relay.off && now > relayFailUntil && now - lastRelayRetry > 30000 && now - lastReload > 30000) {
       lastRelayRetry = now;
-      findRelay(true).then((r) => { if (r && current === it && !it.viaRelay && !reloading) { toast('Mac relay is back: switching to 600×338', 2500); reloadStream('switching to your Mac relay'); } });
+      if (!it.forceDirect) findRelay(true).then((r) => { if (r && current === it && !it.viaRelay && !reloading) { toast('Mac relay is back: switching to 600×338', 2500); reloadStream('switching to your Mac relay'); } });
     }
     const stuck = (stallSince && now - stallSince > 25000) || (now - lastProgress > 30000);
     if (stuck && now - lastReload > 20000) { reloadStream('reconnecting'); return; }
@@ -3082,8 +3120,12 @@
           if (hls) { try { hls.destroy(); } catch (x) { /* ignore */ } hls = null; }
           if (ivs) { try { ivs.delete(); } catch (x) { /* ignore */ } ivs = null; }
           twp = null;
-          if (it.viaRelay && !(it.vod && lastReason === 'Mac relay too slow, playing direct')) relayFailed(); // a slow video start doesn't bar the relay for live streams
-          if (it.viaRelay) toast('Mac relay didn’t answer in time (' + (lastReason || 'error') + '): playing directly', 3500);
+          if (diag && !diag.fail) { diag.fail = lastReason || 'error'; sendDiag(); }
+          if (it.viaRelay && attempt < 3) {
+            toast('Mac relay slow (' + (lastReason || 'error') + '): trying the relay again (' + (attempt + 1) + '/3)', 3500);
+            // second failure: clear the relay's encoders and network guard before the last try
+            if (attempt === 2 && relay.url) { try { await fetchT(relay.url + '/restart?k=' + relayCode(), {}, 5000); } catch (x) { /* ignore */ } }
+          }
           if (attempt < 3) { $('q-now').textContent = 'Reconnecting… (' + (attempt + 1) + '/3)'; await sleep(it.viaRelay ? 300 : 1500); }
         }
       }
@@ -3195,6 +3237,7 @@
     $('q-now').textContent = state !== 'playing' ? 'Player: ' + (twEvent || state) : audioLabel ? audioLabel : (current.viaRelay ? 'Mac relay · ' : '') + (q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : 'Playing') + (net.samples >= 2 ? ' · ' + (net.bw / 1e6).toFixed(1) + ' Mb/s' : '');
   }
   $('q-btn').addEventListener('click', () => {
+    if ($('q-btn').dataset.mode === 'direct' && retryIt) { const it = retryIt; retryIt = null; $('q-btn').dataset.mode = ''; setPlayerMsg(''); it.forceDirect = true; current = null; startPlayer(it); return; }
     if ($('q-btn').dataset.mode === 'old') { $('q-btn').dataset.mode = ''; setPlayerMsg(''); retryIt = null; if (oldPlayer) oldPlayer(); return; }
     qPref = Q_ORDER[(Q_ORDER.indexOf(qPref) + 1) % Q_ORDER.length];
     store.set('quality', qPref);
