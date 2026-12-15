@@ -768,7 +768,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-15 relay videos';
+  const APP_VERSION = '2026-12-15 keep my place';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2805,7 +2805,7 @@
       if (started) netStall();
       if (started && hls) smoothStall(v);
     });
-    v.addEventListener('ended', () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1); showUI(); clearTimeout(uiTimer); });
+    v.addEventListener('ended', () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1, 'end'); showUI(); clearTimeout(uiTimer); });
     let firstPlay = true;
     v.addEventListener('playing', () => {
       stallSince = 0;
@@ -3049,7 +3049,7 @@
       try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ }
       showUI(); clearTimeout(uiTimer);
     });
-    twp.addEventListener(P.ENDED, () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1); showUI(); clearTimeout(uiTimer); });
+    twp.addEventListener(P.ENDED, () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1, 'end'); showUI(); clearTimeout(uiTimer); });
     twp.addEventListener(P.OFFLINE, () => { if (!it.vod) { setPlayerMsg(it.name + ' is offline right now.'); showUI(); } });
     twp.addEventListener(P.ONLINE, () => setPlayerMsg(''));
   }
@@ -3140,7 +3140,7 @@
     try {
       const dur = twp.getDuration() || current.seconds || Infinity;
       const t = Math.max(0, Math.min(dur - 1, twp.getCurrentTime() + d));
-      twp.seek(t); updateProgress(t, dur);
+      twp.seek(t); updateProgress(t, dur); savePos(current.vid, t, dur, 'user');
     } catch (e) { /* ignore */ }
   }
   // ===== Fast seeking for the Neural Band =====
@@ -3176,7 +3176,7 @@
     // stop a running reserve-hold first, then jump
     const v = $('pl-box').querySelector('video'); if (v && smooth.holding) { try { v.playbackRate = 1; } catch (e) { /* ignore */ } }
     try { twp.seek(t); } catch (e) { /* ignore */ }
-    if (current && current.vod) savePos(current.vid, t, seekDur());
+    if (current && current.vod) savePos(current.vid, t, seekDur(), 'user');
     try { if (v && v.paused && !userPaused) twp.play(); } catch (e) { /* ignore */ }
     setTimeout(() => { if (sk.target == null) $('seek-pop').hidden = true; }, 700);
     holdUI(6000);
@@ -3267,9 +3267,15 @@
   $('touch-btn').addEventListener('click', () => { startTouch(); setTimeout(stopTouch, 15000); }); // never leave the D-pad stuck in the frame
 
   // VOD resume positions
-  function savePos(id, t, dur) {
-    const pos = store.get('pos', {});
-    if (dur && t > dur - 30) delete pos[id]; else pos[id] = Math.floor(t);
+  // how: 'user' = the viewer jumped (any spot is kept), 'end' = the video ended. Otherwise a spot more than 30 s before the
+  // saved one is ignored (12-15: relay -> direct -> relay switches, a stream left while still loading, and the end
+  // signal a torn-down player gives all saved 0 or the start, and the next start lost the owner's place)
+  function savePos(id, t, dur, how) {
+    const pos = store.get('pos', {}), old = pos[id] || 0;
+    const len = (current && current.vid === id && +current.seconds) || 0;
+    if (how === 'end') { if (len && old && old < len - 300) return; delete pos[id]; }
+    else if (how !== 'user' && old && t < old - 30) return;
+    else if ((len || dur) && t > (len || dur) - 30) delete pos[id]; else pos[id] = Math.floor(t);
     try { const pa = store.get('posAt', {}); pa[id] = Date.now(); const ks = Object.keys(pa); if (ks.length > 150) ks.slice(0, ks.length - 150).forEach((k) => delete pa[k]); store.set('posAt', pa); } catch (e) { /* ignore */ }
     // "Continue watching" on the hub: the video's card details, newest first (finished ones drop out)
     try {
