@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-15 g';
+const VERSION = '2026-12-15 h';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -756,6 +756,19 @@ async function checkTunnel() {
 // 12-15 f checked the tunnel from this Mac at every wake and replaced it when it didn't answer: from this Mac (behind
 // its VPN) a working tunnel often doesn't answer within seconds, so f killed good tunnels at every wake (reports
 // 343-354, glasses got nothing for 5 min). Removed: no self-check kills a tunnel at a wake.
+// The glasses (not this Mac) judge whether the tunnel address works: when they can't reach it, their wake says so
+// and the server sends 'renew <address>'. Replaced only if it is still the current address, the tunnel is older
+// than 45 s (a new one needs time) and the last renewal is 2+ min ago; then the usual 'ready <new address>'.
+let lastRenew = 0;
+function renewTunnel(dead) {
+  const now = Date.now();
+  if (!paused && tunnelProc && tunnelUrl && dead === tunnelUrl && now - tunnelStarted > 45000 && now - lastRenew > 120000) {
+    lastRenew = now; const p = tunnelProc;
+    log('the glasses cannot reach', tunnelUrl, '- getting a new tunnel address'); report('tunnel-dead', { url: tunnelUrl, at: 'glasses' });
+    tunnelBackoff = 5000; tunnelUrl = ''; p.kill();
+  }
+  control(new URLSearchParams('wake=1')); // 'ready' goes out once there is a (new) address
+}
 // ---------- Hub: one quiet connection to the StreamLens server, for pushed messages ----------
 // Wake / leave / mode / update arrive here even while the relay rests without a tunnel. Idle cost: one tiny
 // ping a minute. Reconnects with a growing wait (5 s ... 5 min) and never retries fast while offline.
@@ -776,6 +789,7 @@ function hubConnect() {
       if (t === 'pong') { pong = Date.now(); return; }
       log('hub:', t);
       if (t === 'wake') control(new URLSearchParams('wake=1'));
+      else if (t.startsWith('renew ')) renewTunnel(t.slice(6).trim());
       else if (t === 'leave') control(new URLSearchParams('leave=180'));
       else if (t.startsWith('mode ')) control(new URLSearchParams('mode=' + t.slice(5)));
       else if (t === 'update') updateWhenIdle();

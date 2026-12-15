@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-15 relay reach';
+  const APP_VERSION = '2026-12-15 tunnel renew';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2581,16 +2581,17 @@
     return relayLookup;
   }
   async function relayLookupRun(code) {
-    let ok = false; // relay.ok changes only once the answer is in (it is read meanwhile)
+    let ok = false, lookupUrl = ''; // relay.ok changes only once the answer is in (it is read meanwhile)
     try {
       const r = await fetchT('https://streamlens.sy91es.workers.dev/relay?code=' + code, {}, 5000);
       const j = await r.json();
       relay.off = !!(j && (j.mode === 'off' || (!j.mode && j.enabled === 0)));
       if (j && j.url && !relay.off) {
+        lookupUrl = j.url;
         const h = await fetchT(j.url + '/health?k=' + code, {}, 5000);
-        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; if (!hj.paused) { relay.url = j.url; ok = true; relay.enc = hj.enc || ''; } }
+        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.deadUrl = ''; if (!hj.paused) { relay.url = j.url; ok = true; relay.enc = hj.enc || ''; } }
       }
-    } catch (e) { /* Mac off, asleep or offline */ }
+    } catch (e) { if (lookupUrl) relay.deadUrl = lookupUrl; /* registered address unreachable from here: the next wake asks the Mac for a new one (it only does so if it is awake with that address) */ }
     relay.ok = ok;
     return ok ? relay.url : null;
   }
@@ -2613,7 +2614,8 @@
     if (Date.now() - lastWake < 60000) return Promise.resolve();
     lastWake = Date.now();
     wakeP = (async () => {
-      try { await fetchT(RELAY_API + '/wake?code=' + code, {}, 24000); } catch (e) { /* Mac asleep or offline */ }
+      const dead = relay.deadUrl; relay.deadUrl = '';
+      try { await fetchT(RELAY_API + '/wake?code=' + code + (dead ? '&dead=' + encodeURIComponent(dead) : ''), {}, 28000); } catch (e) { /* Mac asleep or offline */ }
       await findRelay(true);
     })().finally(() => { wakeP = null; });
     return wakeP;
@@ -2910,7 +2912,7 @@
           if (it.viaRelay && code === 0 && /trycloudflare/.test(host) && /Error$/.test(d.details || '') && Date.now() - relayProbeAt > 30000) {
             relayProbeAt = Date.now(); const t0 = Date.now();
             fetchT(relay.url + '/health?k=' + relayCode(), {}, 6000).then((h) => fbError(['relayHealth', h.status, host.replace(/^[^.]+\./, '*.'), 0, Date.now() - t0]))
-              .catch(() => fbError(['relayHealth', 0, host.replace(/^[^.]+\./, '*.'), 0, Date.now() - t0]));
+              .catch(() => { relay.deadUrl = relay.url; fbError(['relayHealth', 0, host.replace(/^[^.]+\./, '*.'), 0, Date.now() - t0]); });
           }
           if (it.viaRelay && [0, 502, 503, 530].includes(code) && /trycloudflare/.test(host) && Date.now() - relayFixAt > 15000 && Date.now() - lastReload > 20000) {
             relayFixAt = Date.now();

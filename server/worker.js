@@ -145,8 +145,12 @@ export default {
         q = url.pathname === '/relay/wake' ? 'wake=1' : 'leave=180';
       }
       // through the hub first (the resting Mac has no tunnel); a wake waits until the Mac's tunnel is up
-      const msg = q.startsWith('mode=') ? 'mode ' + q.slice(5) : q.startsWith('wake') ? 'wake' : 'leave';
-      const h = await hub(env, code, msg, msg === 'wake' ? 22000 : 0);
+      let msg = q.startsWith('mode=') ? 'mode ' + q.slice(5) : q.startsWith('wake') ? 'wake' : 'leave';
+      // the glasses could not reach the registered tunnel address: the Mac replaces it (it can't test its own
+      // address reliably from behind its VPN, 12-15), then answers 'ready' with the new one
+      const dead = url.searchParams.get('dead') || '';
+      if (msg === 'wake' && dead && dead === row.url) msg = 'renew ' + dead;
+      const h = await hub(env, code, msg, msg !== 'leave' && !msg.startsWith('mode') ? 25000 : 0);
       // StreamLens closed: the moment to make sure the Mac runs the published relay (it updates once idle), so a
       // missed update can never last longer than one watch (12-15: the Mac stayed on an old relay for hours)
       if (msg === 'leave' && ctx) ctx.waitUntil(pushRelayUpdate(env).catch(() => {}));
