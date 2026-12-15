@@ -768,7 +768,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-15 resume anywhere';
+  const APP_VERSION = '2026-12-15 relay videos';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2682,8 +2682,10 @@
     let started = false;
     const failed = new Promise((_, rej) => {
       v.addEventListener('error', () => { if (!started) { lastReason = lastReason || 'the video could not load'; rej(new Error('video error')); } });
-      // through the Mac relay the first picture comes within ~10 s; if not, fall back to the direct stream sooner
-      const limit = it.viaRelay ? 25000 : 30000;
+      // through the Mac relay the first picture comes within ~10 s; if not, fall back to the direct stream sooner.
+      // Videos need longer (12-15: the Mac looks the video up, then encodes from the resume spot; resumes 2 h in
+      // missed 25 s and fell back to direct every time)
+      const limit = it.viaRelay ? (it.vod ? 45000 : 25000) : 30000;
       setTimeout(() => { if (!started) { lastReason = it.viaRelay ? 'Mac relay too slow, playing direct' : 'no video after 30 seconds'; rej(new Error('timeout')); } }, limit);
     });
     failed.catch(() => {}); // an early throw below leaves it unwatched: no false 'promise: timeout' jserror later
@@ -2984,7 +2986,7 @@
           if (hls) { try { hls.destroy(); } catch (x) { /* ignore */ } hls = null; }
           if (ivs) { try { ivs.delete(); } catch (x) { /* ignore */ } ivs = null; }
           twp = null;
-          if (it.viaRelay) relayFailed();
+          if (it.viaRelay && !(it.vod && lastReason === 'Mac relay too slow, playing direct')) relayFailed(); // a slow video start doesn't bar the relay for live streams
           if (it.viaRelay) toast('Mac relay didn’t answer in time (' + (lastReason || 'error') + '): playing directly', 3500);
           if (attempt < 3) { $('q-now').textContent = 'Reconnecting… (' + (attempt + 1) + '/3)'; await sleep(it.viaRelay ? 300 : 1500); }
         }
