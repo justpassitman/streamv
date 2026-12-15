@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-15 f';
+const VERSION = '2026-12-15 g';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -535,7 +535,7 @@ function apply(reason) {
 function control(q) {
   if (q.get('mode')) { mode = ['on', 'off', 'auto'].includes(q.get('mode')) ? q.get('mode') : 'auto'; clearTimeout(leaveTimer); apply('forced'); }
   else if (q.get('on')) { mode = q.get('on') === '1' ? 'on' : 'off'; apply('forced'); } // older server
-  else if (q.get('wake')) { clearTimeout(leaveTimer); awake = true; lastUse = Date.now(); apply('StreamLens opened'); wantReady = true; verifyTunnel().then(sayReady); }
+  else if (q.get('wake')) { clearTimeout(leaveTimer); awake = true; lastUse = Date.now(); apply('StreamLens opened'); wantReady = true; sayReady(); }
   else if (q.get('leave')) {
     clearTimeout(leaveTimer);
     // owner (12-15): stay online 10 min after StreamLens closes, so reopening it finds the relay ready
@@ -753,20 +753,9 @@ async function checkTunnel() {
   if (!(await online())) { log('this Mac is offline: leaving the tunnel alone'); tunnelFails = 0; return; }
   if (++tunnelFails >= 2) { log('tunnel address not answering from outside, getting a new one'); tunnelFails = 0; report('tunnel-dead', { url: tunnelUrl }); tunnelProc.kill(); }
 }
-// 12-15: checkTunnel was never scheduled, so a dead public address stayed registered for hours; the glasses got
-// status 0 on every request and each wake answered 'ready' with that dead address. Now: every wake checks the
-// address first (5 s, at most once a minute) and replaces it at once if it doesn't answer while this Mac is online;
-// while awake, it is also checked every 5 minutes (one tiny request).
-let tunnelOkAt = 0;
-async function verifyTunnel() {
-  if (!tunnelUrl || !tunnelProc || Date.now() - tunnelOkAt < 60000) return;
-  const p = tunnelProc;
-  try { const r = await fetch(tunnelUrl + '/health?k=' + CODE, { signal: AbortSignal.timeout(5000) }); if (r.status < 500) { tunnelOkAt = Date.now(); return; } } catch (e) { /* dead below */ }
-  if (!(await online()) || tunnelProc !== p) return;
-  log('tunnel address not answering at a wake, getting a new one'); report('tunnel-dead', { url: tunnelUrl, at: 'wake' });
-  tunnelBackoff = 5000; tunnelUrl = ''; p.kill(); // the new address is sent as 'ready' once it answers
-}
-setInterval(() => { if (!paused && tunnelProc) checkTunnel(); }, 5 * 60 * 1000);
+// 12-15 f checked the tunnel from this Mac at every wake and replaced it when it didn't answer: from this Mac (behind
+// its VPN) a working tunnel often doesn't answer within seconds, so f killed good tunnels at every wake (reports
+// 343-354, glasses got nothing for 5 min). Removed: no self-check kills a tunnel at a wake.
 // ---------- Hub: one quiet connection to the StreamLens server, for pushed messages ----------
 // Wake / leave / mode / update arrive here even while the relay rests without a tunnel. Idle cost: one tiny
 // ping a minute. Reconnects with a growing wait (5 s ... 5 min) and never retries fast while offline.
