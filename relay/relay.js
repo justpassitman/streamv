@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-15 c';
+const VERSION = '2026-12-15 d';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -280,7 +280,18 @@ async function twitchAsYou(kind, id) {
     p: String(Math.floor(Math.random() * 999999)), player_backend: 'mediaplayer', playlist_include_framerate: 'true', supported_codecs: 'avc1' });
   return vod ? 'https://usher.ttvnw.net/vod/' + id + '.m3u8?' + q : 'https://usher.ttvnw.net/api/channel/hls/' + id + '.m3u8?' + q;
 }
+// the source's list of qualities, kept 2 min per stream: a level change (hi -> lo) or a restart asked Twitch again
+// each time (12-15 log: two Twitch lookups within 20 s for one video, each adding seconds to the start)
+const srcCache = new Map();
 async function sourceVariant(kind, pf, id, tier) {
+  const ck = `${kind}/${pf}/${id}`.toLowerCase(), c = srcCache.get(ck);
+  if (c && Date.now() - c.t < 120000) return pickVariant(c.m, c.mu, tier);
+  const r = await sourceList(kind, pf, id);
+  srcCache.set(ck, { t: Date.now(), m: r.m, mu: r.mu });
+  for (const [k, v] of srcCache) if (Date.now() - v.t > 120000) srcCache.delete(k);
+  return pickVariant(r.m, r.mu, tier);
+}
+async function sourceList(kind, pf, id) {
   let mu = sourceMaster(kind, pf, id), m = null;
   if (pf === 'tw' && CONF.twitchAuth) {
     try { const u = await twitchAsYou(kind, id); m = await text(u); mu = u; } catch (e) { log('Twitch Turbo: using the normal stream (' + e.message.replace(/OAuth \S+/g, '') + ')'); if (turbo === 'checking' || turbo.startsWith('active') || turbo.startsWith('signed')) turbo = 'not used for the last stream (' + e.message.slice(0, 60) + ')'; }
@@ -293,6 +304,9 @@ async function sourceVariant(kind, pf, id, tier) {
       mu = await macKickVod(id); m = await text(mu);
     }
   }
+  return { m, mu };
+}
+function pickVariant(m, mu, tier) {
   const L = m.split('\n').map((s) => s.trim()); const v = [];
   for (let i = 0; i < L.length; i++) {
     if (!L[i].startsWith('#EXT-X-STREAM-INF')) continue;
@@ -560,6 +574,18 @@ async function handle(req, res) {
   if (u.pathname === '/lab') { const q = labQueue(u.searchParams); return send(res, 200, q); }
   if (u.pathname === '/update') { updateWhenIdle(); return send(res, 200, sessions.size ? 'update after the current stream' : 'updating'); }
   if (u.pathname === '/control') return send(res, 200, control(u.searchParams));
+  // the owner's relay menu on the glasses: soft = stop every encoder and clear the network guard (same process,
+  // same tunnel); hard = the relay quits and launchd starts it again at once (new tunnel, comes back awake)
+  if (u.pathname === '/restart') {
+    if (u.searchParams.get('hard')) {
+      log('hard restart asked from the glasses'); send(res, 200, 'restarting');
+      noteExit('restart (asked from the glasses)'); setTimeout(() => shutdown(0), 800); return;
+    }
+    for (const s of [...sessions.values()]) stopSession(s);
+    guard.fails = 0; guard.until = 0; guard.wait = 30000; guard.starts = []; srcCache.clear();
+    log('soft restart asked from the glasses');
+    return send(res, 200, 'soft restart done');
+  }
   // only real watching counts as use (12-11: the watchdog's /health checks kept the relay awake for hours)
   if (u.pathname !== '/health' && u.pathname !== '/progress') lastUse = Date.now();
   // where the owner's Twitch account left a video (Twitch's own viewing history, which the official apps keep up to

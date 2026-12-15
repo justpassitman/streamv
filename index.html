@@ -476,8 +476,10 @@
   #net-dot.r b{animation:blink 1s steps(2) infinite}
   /* the Mac relay's state on the home header, same look as the player's R chip: green = ready, orange = waking up,
      red = not reachable, grey = switched off */
-  #relay-chip{display:flex;align-items:stretch;gap:2px;height:24px;align-self:center;margin:0 6px;pointer-events:none;font:700 14px/24px var(--mono);color:#000}
-  #relay-chip[hidden]{display:none}
+  #relay-chip{position:absolute;top:19px;right:174px;z-index:40;display:flex;align-items:stretch;gap:2px;height:24px;padding:0;border:0;background:none;cursor:pointer;font:700 14px/24px var(--mono);color:#000}
+  #relay-chip:focus-visible{outline:2px solid #ffe600;outline-offset:3px}
+  #app.in-player #relay-chip{display:none} /* while watching, the player's own R/D chip on the side takes over */
+  #relay-out{white-space:pre-wrap;font:12px/1.45 var(--mono);color:#cfd6e6;padding:8px 14px}
   #relay-chip b{display:block;width:24px;text-align:center;background:#8a93a8;clip-path:polygon(0 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%);transition:background .5s}
   #relay-chip i{display:block;width:6px;align-self:flex-end;background:#2a3350;transform:skewX(-14deg);transition:background .5s}
   #relay-chip i:nth-of-type(1){height:9px}#relay-chip i:nth-of-type(2){height:15px}#relay-chip i:nth-of-type(3){height:22px}
@@ -668,12 +670,12 @@
 </head>
 <body>
 <div id="app">
+  <button id="relay-chip" type="button" aria-label="Mac relay"><b>R</b><i></i><i></i><i></i></button>
 
   <!-- HOME -->
   <section id="screen-home" class="screen" aria-label="Home">
     <div class="header">
       <div class="logo" id="logo"></div>
-      <div id="relay-chip" hidden aria-label="Mac relay"><b>R</b><i></i><i></i><i></i></div>
       <button class="icon-btn" id="home-favs" type="button" aria-label="Favorites"></button>
       <button class="icon-btn" id="home-search" type="button" aria-label="Search"></button>
       <button class="icon-btn" id="home-account" type="button" aria-label="Account"></button>
@@ -718,6 +720,15 @@
       <div class="h-title">Favorites</div>
     </div>
     <div class="feed" id="favs-feed"></div>
+  </section>
+
+  <!-- MAC RELAY (opened from the R chip at the top of every menu) -->
+  <section id="screen-relay" class="screen" aria-label="Mac relay" hidden>
+    <div class="header">
+      <button class="icon-btn" id="relay-back" type="button" aria-label="Back"></button>
+      <div class="h-title">Mac relay</div>
+    </div>
+    <div class="feed" id="relay-feed"></div>
   </section>
 
   <!-- ACCOUNT -->
@@ -780,7 +791,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-15 relay chip';
+  const APP_VERSION = '2026-12-15 relay menu';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -822,7 +833,7 @@
     $('logo').querySelector('.ver i').textContent = date;
   })();
   setIcon('home-favs', 'starOn'); setIcon('home-search', 'search'); setIcon('home-account', 'user');
-  ['search-back', 'results-back', 'channel-back', 'account-back', 'login-back', 'favs-back', 'back-btn'].forEach((id) => setIcon(id, 'back'));
+  ['search-back', 'results-back', 'channel-back', 'account-back', 'login-back', 'favs-back', 'relay-back', 'back-btn'].forEach((id) => setIcon(id, 'back'));
   setIcon('rew-btn', 'rew'); setIcon('play-btn', 'pause'); setIcon('fwd-btn', 'fwd');
   setIcon('touch-btn', 'hand'); setIcon('vdown-btn', 'volDown'); setIcon('vup-btn', 'volUp'); setIcon('mute-btn', 'mute');
 
@@ -1359,7 +1370,7 @@
   }
 
   // ================= screens + Back =================
-  const VIEWS = ['home', 'favs', 'search', 'results', 'channel', 'account', 'login', 'player'];
+  const VIEWS = ['home', 'favs', 'search', 'results', 'channel', 'account', 'login', 'player', 'relay'];
   const lastFocus = {};
   const stack = ['home'];
   let view = 'home';
@@ -1392,6 +1403,7 @@
     if (v === 'login') v = 'home';
     show(v);
     if (v === 'account') renderAccount();
+    if (v === 'relay') renderRelay();
     if (v === 'favs') loadFavs(true);
     restoreFocus();
   });
@@ -1407,6 +1419,7 @@
     else if (view === 'channel') focusEl(first($('channel-feed')) || $('channel-back'));
     else if (view === 'account') focusEl(first($('account-feed')) || $('account-back'));
     else if (view === 'favs') focusEl(first($('favs-feed')) || $('favs-back'));
+    else if (view === 'relay') focusEl(first($('relay-feed')) || $('relay-back'));
     else if (view === 'login') focusEl(first($('login-box')) || $('login-back'));
     else focusEl(visible($('play-btn')) ? $('play-btn') : $('back-btn'));
   }
@@ -2598,9 +2611,73 @@
   // home header chip: the relay's state at a glance (no network of its own: it reads what the lookups found)
   function relayChip() {
     const c = $('relay-chip'); if (!c) return;
-    c.hidden = !relayCode(); if (c.hidden) return;
-    c.className = relay.off ? '' : relay.ok ? 'g' : (wakeP || relay.resting) ? 'o' : 'r';
+    c.className = !relayCode() || relay.off ? '' : relay.ok ? 'g' : (wakeP || relay.resting) ? 'o' : 'r';
   }
+  // ===== Relay menu: state, a test on a random live channel, soft / hard restart =====
+  $('relay-chip').addEventListener('click', () => { if (view !== 'relay') { renderRelay(); go('relay'); } });
+  $('relay-back').addEventListener('click', () => history.back());
+  let relayTestRun = 0;
+  async function renderRelay(msg) {
+    const box = $('relay-feed'); box.textContent = '';
+    const code = relayCode();
+    if (!code) { notice(box, 'No Mac relay set up', 'Open StreamLens once with ?relay=<code> (the code the Mac installer shows).'); return; }
+    const out = el('div'); out.id = 'relay-out'; out.textContent = msg || 'Asking your Mac…';
+    bigButton(box, 'tw', 'Test on a random live channel', null, relayTest);
+    bigButton(box, '', 'Soft restart (stop encoders, clear the network guard)', null, () => relayRestart(false));
+    bigButton(box, '', 'Hard restart (relay process restarts, ~20 s)', null, () => relayRestart(true));
+    box.appendChild(out);
+    const lines = [];
+    try {
+      const t0 = Date.now();
+      const r = await fetchT('https://streamlens.sy91es.workers.dev/relay?code=' + code, {}, 6000); const j = await r.json();
+      lines.push('Mode: ' + (j.mode || 'auto') + (j.url ? '' : ' · no tunnel address'));
+      if (j.url) {
+        try {
+          const h = await fetchT(j.url + '/health?k=' + code, {}, 6000); const hj = await h.json();
+          lines.push('State: ' + (hj.paused ? 'resting' : 'ready') + ' · answered in ' + (Date.now() - t0) + ' ms');
+          lines.push('Relay version: ' + hj.v + ' · encoder ' + (hj.enc === 'libx264' ? 'H.264' : 'HEVC') + (hj.speed ? ' · speed ' + hj.speed : ''));
+          lines.push('Running: ' + ((hj.sessions || []).join(', ') || 'nothing'));
+        } catch (e) { lines.push('State: not reachable (Mac asleep, offline, or the tunnel is restarting)'); }
+      }
+    } catch (e) { lines.push('The StreamLens server did not answer'); }
+    lines.push('This app: ' + (relay.ok ? 'connected' : wakeP ? 'waking it up' : 'not connected') + (Date.now() < relayFailUntil ? ' · relay skipped until ' + new Date(relayFailUntil).toLocaleTimeString().slice(0, 5) + ' after a failure' : ''));
+    if (view === 'relay' && $('relay-out') === out) out.textContent = (msg ? msg + '\n\n' : '') + lines.join('\n');
+  }
+  async function relayRestart(hard) {
+    const code = relayCode(); if (!code) return;
+    const rel = relay.ok ? relay.url : await findRelay(true);
+    if (!rel) { renderRelay('Relay not reachable: nothing to restart'); return; }
+    try { const r = await fetchT(rel + '/restart?k=' + code + (hard ? '&hard=1' : ''), {}, 8000); toast(await r.text(), 2500); } catch (e) { toast('No answer from the relay', 2500); }
+    relayFailUntil = 0; relayFailWait = 0;
+    if (hard) { relay.ok = false; renderRelay('Hard restart: waiting for the relay to come back…'); await sleep(15000); lastWake = 0; await relayWake(); }
+    renderRelay(hard ? 'Hard restart done' : 'Soft restart done');
+  }
+  // one live channel through the relay at the lowest level: time to the first playlist and the first piece
+  async function relayTest() {
+    const code = relayCode(), run = ++relayTestRun, out = $('relay-out'); if (!code || !out) return;
+    const say = (t) => { if (run === relayTestRun && $('relay-out') === out) out.textContent += '\n' + t; };
+    out.textContent = 'Test started';
+    const t0 = Date.now();
+    lastWake = 0; await relayWake();
+    const rel = relay.ok ? relay.url : await findRelay(true);
+    if (!rel) { say('Relay not reachable after ' + Math.round((Date.now() - t0) / 1000) + ' s (wake sent)'); return; }
+    say('Relay ready in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s');
+    let list = []; try { list = await twTopLive(); } catch (e) { /* not signed in */ }
+    if (!list.length) { say('Could not get a live channel from Twitch'); return; }
+    const ch = list[Math.floor(Math.random() * list.length)];
+    say('Channel: ' + ch.login);
+    try {
+      const base = rel + '/live/tw/' + encodeURIComponent(ch.login) + '/lo/';
+      const t1 = Date.now(); const r = await fetchT(base + 'index.m3u8?k=' + code, {}, 30000); const pl = await r.text();
+      say('Playlist: ' + r.status + ' in ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s (Mac looked the stream up and started encoding)');
+      const seg = (pl.match(/^s\d+\.m4s\S*/m) || [])[0];
+      if (!seg) { say('No piece listed: ' + pl.slice(0, 80)); return; }
+      const t2 = Date.now(); const pr = await fetchT(base + seg, {}, 30000); const buf = await pr.arrayBuffer(); const sec = (Date.now() - t2) / 1000;
+      say('First piece: ' + Math.round(buf.byteLength / 1024) + ' KB in ' + sec.toFixed(1) + ' s = ' + (buf.byteLength * 8 / sec / 1e6).toFixed(2) + ' Mb/s (4 s of video: under 4 s keeps up)');
+      say('Total: ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s from tap to a playable piece');
+    } catch (e) { say('Failed: ' + String(e.message || e).slice(0, 80)); }
+  }
+
   setInterval(relayChip, 2000);
   relayWake().then(relayChip); relayChip();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') relayWake(); });
