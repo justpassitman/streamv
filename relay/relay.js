@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-15 a';
+const VERSION = '2026-12-15 b';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -354,7 +354,8 @@ setInterval(() => {
   const now = Date.now();
   for (const s of [...sessions.values()]) {
     const idle = now - s.used;
-    const replaced = s.kind === 'live' && [...sessions.values()].some((o) => o !== s && o.kind === 'live' && o.key.slice(0, o.key.lastIndexOf('/')) === s.key.slice(0, s.key.lastIndexOf('/')) && o.used > s.used);
+    // videos too (12-15): a level the player left kept encoding ahead for 45 s, two sources on the Mac's network
+    const replaced = [...sessions.values()].some((o) => o !== s && o.kind === s.kind && o.key.slice(0, o.key.lastIndexOf('/')) === s.key.slice(0, s.key.lastIndexOf('/')) && o.used > s.used);
     if (idle > 45000 || (replaced && idle > 12000)) stopSession(s);
   }
 }, 3000);
