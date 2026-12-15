@@ -30,18 +30,24 @@ function cors(req, extra = {}) {
 // Relay updates are pushed once, when a new relay is published: GET /relay/notify compares the published
 // version with the last one announced and, only if it changed, calls /update on every registered Mac relay.
 // No timers: nothing runs between updates.
-async function pushRelayUpdate(env) {
+// The published relay's version. 12-15: this worker's fetch of Pages kept getting an older relay.js from Cloudflare's
+// cache (Pages already served the new one), so /relay/notify said 'no change' for hours. Now: never cached, and
+// GitHub (the source Pages builds from) is read too; the newer version wins.
+async function publishedRelayVersion() {
+  const get = async (u) => { try { const r = await fetch(u + '?' + Date.now(), { cache: 'no-store', cf: { cacheTtl: -1 } }); return r.ok ? ((await r.text()).match(/const VERSION = '([^']+)'/) || [])[1] : ''; } catch (e) { return ''; } };
+  const [a, b] = await Promise.all([get('https://streamlens.pages.dev/relay/relay.js'), get('https://raw.githubusercontent.com/justpassitman/streamv/main/relay/relay.js')]);
+  return [a, b].filter(Boolean).sort().pop() || '';
+}
+async function pushRelayUpdate(env, force) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)').run();
   const note = (k, v) => env.DB.prepare("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, String(v)).run();
-  const r = await fetch('https://streamlens.pages.dev/relay/relay.js?' + Date.now());
-  if (!r.ok) { await note('cronLastError', 'pages ' + r.status); return; }
-  const v = ((await r.text()).match(/const VERSION = '([^']+)'/) || [])[1];
+  const v = await publishedRelayVersion();
   if (!v) { await note('cronLastError', 'no version'); return; }
   const last = await env.DB.prepare("SELECT v FROM meta WHERE k = 'relayVersion'").first();
   // also push again when the Mac last reported an older version (an announced update can be missed, e.g. it
   // arrived while Pages still served the old file): one push per call, never on a timer
   const mac = await env.DB.prepare("SELECT json_extract(data, '$.v') AS v FROM reports WHERE app = 'relay' AND json_valid(data) AND json_extract(data, '$.v') IS NOT NULL ORDER BY id DESC LIMIT 1").first();
-  if (last && last.v === v && (!mac || mac.v === v)) return;
+  if (!force && last && last.v === v && (!mac || mac.v === v)) return;
   const rows = (await env.DB.prepare('SELECT code, url FROM relays').all()).results || [];
   for (const x of rows) { const h = await hub(env, x.code, 'update'); if (h.mac === 'offline') { try { await fetch(x.url + '/update?k=' + x.code); } catch (e) { /* Mac asleep: it checks at start */ } } }
   await env.DB.prepare("INSERT INTO meta (k, v) VALUES ('relayVersion', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(v).run();
@@ -94,8 +100,8 @@ async function hub(env, code, msg, waitMs) {
 }
 
 export default {
-  async fetch(req, env) {
-    if (new URL(req.url).pathname === '/relay/notify') { const v = await pushRelayUpdate(env); return new Response(JSON.stringify({ pushed: v || 'no change' }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }); }
+  async fetch(req, env, ctx) {
+    if (new URL(req.url).pathname === '/relay/notify') { const v = await pushRelayUpdate(env, new URL(req.url).searchParams.has('force')); return new Response(JSON.stringify({ pushed: v || 'no change' }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }); }
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
 
@@ -141,6 +147,9 @@ export default {
       // through the hub first (the resting Mac has no tunnel); a wake waits until the Mac's tunnel is up
       const msg = q.startsWith('mode=') ? 'mode ' + q.slice(5) : q.startsWith('wake') ? 'wake' : 'leave';
       const h = await hub(env, code, msg, msg === 'wake' ? 22000 : 0);
+      // StreamLens closed: the moment to make sure the Mac runs the published relay (it updates once idle), so a
+      // missed update can never last longer than one watch (12-15: the Mac stayed on an old relay for hours)
+      if (msg === 'leave' && ctx) ctx.waitUntil(pushRelayUpdate(env).catch(() => {}));
       let mac = h.mac, out = h.url ? { url: h.url } : {};
       if (mac === 'offline') {
         mac = 'unreachable';
