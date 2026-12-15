@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-15 tunnel renew';
+  const APP_VERSION = '2026-12-15 relay rollback';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2589,9 +2589,9 @@
       if (j && j.url && !relay.off) {
         lookupUrl = j.url;
         const h = await fetchT(j.url + '/health?k=' + code, {}, 5000);
-        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.deadUrl = ''; if (!hj.paused) { relay.url = j.url; ok = true; relay.enc = hj.enc || ''; } }
+        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; ok = true; relay.enc = hj.enc || ''; } }
       }
-    } catch (e) { if (lookupUrl) relay.deadUrl = lookupUrl; /* registered address unreachable from here: the next wake asks the Mac for a new one (it only does so if it is awake with that address) */ }
+    } catch (e) { if (lookupUrl) { relay.failN = relay.failUrl === lookupUrl ? (relay.failN || 0) + 1 : 1; relay.failUrl = lookupUrl; if (relay.failN >= 2) relay.deadUrl = lookupUrl; } /* two misses in a row (one slow answer through the tunnel is not a dead address):  registered address unreachable from here: the next wake asks the Mac for a new one (it only does so if it is awake with that address) */ }
     relay.ok = ok;
     return ok ? relay.url : null;
   }
@@ -2637,7 +2637,8 @@
     bigButton(box, 'tw', 'Test on a random live channel', null, relayTest);
     bigButton(box, '', 'Soft restart (stop encoders, clear the network guard)', null, () => relayRestart(false));
     bigButton(box, '', 'Hard restart (relay process restarts, ~20 s)', null, () => relayRestart(true));
-    box.appendChild(out);
+    const vbox = el('div'); box.appendChild(out); box.appendChild(vbox);
+    relayVersions(vbox);
     const lines = [];
     try {
       const t0 = Date.now();
@@ -2656,6 +2657,21 @@
     if (ls) lines.push('Last start (' + (ls.relay ? 'relay' : 'direct') + (ls.vod ? ' video' : ' live') + '): ' + ls.steps.map((x) => x[0] + ' ' + (x[1] / 1000).toFixed(1) + 's').join(' → ') + (ls.fail ? ' · failed: ' + ls.fail : ''));
     lines.push('This app: ' + (relay.ok ? 'connected' : wakeP ? 'waking it up' : 'not connected') + (Date.now() < relayFailUntil ? ' · relay skipped until ' + new Date(relayFailUntil).toLocaleTimeString().slice(0, 5) + ' after a failure' : ''));
     if (view === 'relay' && $('relay-out') === out) out.textContent = (msg ? msg + '\n\n' : '') + lines.join('\n');
+  }
+  // rollback: the Mac keeps its last versions; through the tunnel when it answers, else through the server's hub
+  async function relayVersions(vbox) {
+    const code = relayCode(); if (!code) return;
+    section(vbox, 'Relay versions');
+    let j = null;
+    try { const rel = relay.ok ? relay.url : await findRelay(); if (rel) j = await (await fetchT(rel + '/versions?k=' + code, {}, 6000)).json(); } catch (e) { /* not reachable */ }
+    const go = async (to) => {
+      try { const rel = relay.url; const r = await fetchT(rel + '/rollback?k=' + code + '&to=' + encodeURIComponent(to), {}, 8000); toast('Your Mac: ' + (await r.text()), 3500); } catch (e) { toast('Relay not reachable: use the Mac menu bar (StreamLens → Roll back to…)', 4500); return; }
+      relay.ok = false; relayFailUntil = 0; setTimeout(() => { lastWake = 0; relayWake().then(() => { if (view === 'relay') renderRelay('Relay restarted after the version change'); }); }, 15000);
+    };
+    if (!j) { notice(vbox, 'Relay not reachable', 'Roll back from the Mac: menu bar icon → Roll back to… (or reopen this screen when the relay answers).'); return; }
+    notice(vbox, 'Running ' + j.current, j.autoUpdate ? 'Automatic updates on.' : 'Automatic updates off (rolled back): pick “Latest” to update again.');
+    (j.versions || []).filter((t) => t.replace('_', ' ') !== j.current).slice(0, 3).forEach((t) => bigButton(vbox, '', 'Roll back to ' + t.replace('_', ' '), null, () => go(t)));
+    bigButton(vbox, '', 'Latest version (automatic updates on)', null, () => go('latest'));
   }
   async function relayRestart(hard) {
     const code = relayCode(); if (!code) return;

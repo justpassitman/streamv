@@ -68,5 +68,20 @@ PY
     fi
     osascript -e 'display notification "Log sent. Tell Claude in the chat." with title "StreamLens relay"' 2>/dev/null
     ;;
+  rollback)
+    # relayctl.sh rollback <version file token, e.g. 2026-12-15_h> | latest
+    # Older version: copy it over relay.js and turn automatic updates off (every relay version honours that), restart.
+    # latest: automatic updates back on and an update check right away.
+    if [ "$2" = "latest" ]; then
+      "$D/autoupdate.sh" on; sleep 4; touch "$D/update-now"; say "back to the latest version (automatic updates on)"
+    else
+      F="$D/versions/relay-$2.js"
+      [ -f "$F" ] || { osascript -e 'display alert "That relay version is not on this Mac."' 2>/dev/null; exit 0; }
+      node --check "$F" >/dev/null 2>&1 || { osascript -e 'display alert "That saved version is damaged."' 2>/dev/null; exit 0; }
+      cp "$D/relay.js" "$D/relay.js.bak"; cp "$F" "$D/relay.js.new" && mv "$D/relay.js.new" "$D/relay.js"
+      say "rolled back to $2 from the menu bar (automatic updates off)"
+      "$D/autoupdate.sh" off
+    fi
+    ;;
 esac
 exit 0

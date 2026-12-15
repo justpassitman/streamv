@@ -89,6 +89,13 @@ else
   echo "Automatic updates: on (turn off) | bash=$D/autoupdate.sh param1=off terminal=false refresh=true"
 fi
 echo "Check for an update now | bash=/usr/bin/touch param1=$D/update-now terminal=false refresh=true"
+# the last versions this Mac ran (kept by the relay in versions/): roll back with one click
+if ls "$D"/versions/relay-*.js >/dev/null 2>&1; then
+  echo "Roll back to…"
+  for F in $(ls -t "$D"/versions/relay-*.js); do T="$(basename "$F" .js)"; T="${T#relay-}"
+    echo "--${T/_/ } | bash=$D/relayctl.sh param1=rollback param2=$T terminal=false refresh=true"; done
+  echo "--Latest version (automatic updates on) | bash=$D/relayctl.sh param1=rollback param2=latest terminal=false refresh=true"
+fi
 if [ -n "$VER" ]; then echo "Version $VER · ${ENC:-?} | size=11 color=#888888"; fi
 # SwiftBar shows an error box when the script ends with a failing command: always end cleanly
 exit 0

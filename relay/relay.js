@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-15 h';
+const VERSION = '2026-12-15 i';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -574,6 +574,8 @@ async function handle(req, res) {
   if (u.pathname === '/lab') { const q = labQueue(u.searchParams); return send(res, 200, q); }
   if (u.pathname === '/update') { updateWhenIdle(); return send(res, 200, sessions.size ? 'update after the current stream' : 'updating'); }
   if (u.pathname === '/control') return send(res, 200, control(u.searchParams));
+  if (u.pathname === '/versions') return send(res, 200, JSON.stringify({ current: VERSION, autoUpdate: CONF.autoUpdate !== false, versions: listVersions() }), 'application/json');
+  if (u.pathname === '/rollback') return send(res, 200, rollback(String(u.searchParams.get('to') || '')));
   // the owner's relay menu on the glasses: soft = stop every encoder and clear the network guard (same process,
   // same tunnel); hard = the relay quits and launchd starts it again at once (new tunnel, comes back awake)
   if (u.pathname === '/restart') {
@@ -790,6 +792,7 @@ function hubConnect() {
       log('hub:', t);
       if (t === 'wake') control(new URLSearchParams('wake=1'));
       else if (t.startsWith('renew ')) renewTunnel(t.slice(6).trim());
+      else if (t.startsWith('rollback ')) log('hub:', rollback(t.slice(9).trim()));
       else if (t === 'leave') control(new URLSearchParams('leave=180'));
       else if (t.startsWith('mode ')) control(new URLSearchParams('mode=' + t.slice(5)));
       else if (t === 'update') updateWhenIdle();
@@ -809,7 +812,8 @@ if (!NO_TUNNEL) {
   // cloudflared left over from a relay that died hard would hold an old address: clear them first
   try { execFileSync('pkill', ['-f', `cloudflared tunnel --no-autoupdate`]); log('cleared a leftover tunnel'); } catch (e) { /* none */ }
   hubConnect();
-  setInterval(checkTunnel, 5 * 60 * 1000);
+  // no periodic self-check: from this Mac (behind its VPN) a working address often doesn't answer, and the check
+  // replaced good tunnels every few minutes (12-15 15:29, 15:39). Dead addresses are reported by the glasses ('renew').
   if (!paused) startTunnel();
 }
 // status file for the menu bar icon (SwiftBar plugin)
@@ -859,6 +863,61 @@ async function updateHelpers() {
     try { execFileSync('launchctl', ['bootstrap', 'gui/' + process.getuid(), plist]); log('installed the watchdog'); } catch (e) { log('watchdog install:', e.message); }
   }
 }
+// ---------- Versions kept for rollback ----------
+// Every version this Mac runs is kept in versions/ (the 4 newest), so the owner can roll back from the app
+// (/versions, /rollback?to=, or hub 'rollback <token>' when the tunnel is down) or from the menu bar
+// (relayctl.sh rollback). A rollback turns automatic updates off (every older version honours that);
+// 'latest' turns them back on and updates at once.
+const VDIR = path.join(HOME, 'versions');
+const vtok = (v) => String(v).replace(/[^0-9A-Za-z-]/g, '_');
+function keepVersion() {
+  try {
+    fs.mkdirSync(VDIR, { recursive: true });
+    const f = path.join(VDIR, 'relay-' + vtok(VERSION) + '.js');
+    if (!fs.existsSync(f)) fs.copyFileSync(__filename, f);
+    const all = fs.readdirSync(VDIR).filter((x) => /^relay-.+\.js$/.test(x)).map((x) => ({ x, t: fs.statSync(path.join(VDIR, x)).mtimeMs })).sort((a, b) => b.t - a.t);
+    all.slice(4).forEach((o) => fs.unlinkSync(path.join(VDIR, o.x)));
+  } catch (e) { log('could not keep this version:', e.message); }
+}
+// first run of relay i: the versions before it come from the .bak (the one just replaced) and from GitHub (known
+// good ones, one small download each, only while fewer than 3 are kept)
+async function seedVersions() {
+  try {
+    const bak = fs.readFileSync(__filename + '.bak', 'utf8'); const v = (bak.match(/const VERSION = '([^']+)'/) || [])[1];
+    const f = v && path.join(VDIR, 'relay-' + vtok(v) + '.js');
+    if (f && !fs.existsSync(f)) { fs.writeFileSync(f, bak); fs.utimesSync(f, new Date(Date.now() - 60000), new Date(Date.now() - 60000)); }
+  } catch (e) { /* no backup */ }
+  const known = [['2026-12-15_g', 'e57ea14'], ['2026-12-15_e', 'b7b2097']];
+  for (let i = 0; i < known.length && listVersions().length < 4; i++) {
+    const [tok, sha] = known[i], f = path.join(VDIR, 'relay-' + tok + '.js');
+    if (fs.existsSync(f)) continue;
+    try { const r = await fetch(`https://raw.githubusercontent.com/justpassitman/streamv/${sha}/relay/relay.js`, { signal: AbortSignal.timeout(15000) }); if (r.ok) { fs.writeFileSync(f, await r.text()); const t = new Date(Date.now() - 120000 * (i + 2)); fs.utimesSync(f, t, t); } } catch (e) { /* offline: next start */ }
+  }
+}
+if (!NO_TUNNEL) { keepVersion(); setTimeout(() => seedVersions().catch(() => {}), 20000); }
+function listVersions() {
+  try { return fs.readdirSync(VDIR).filter((x) => /^relay-.+\.js$/.test(x)).map((x) => ({ tok: x.slice(6, -3), t: fs.statSync(path.join(VDIR, x)).mtimeMs })).sort((a, b) => b.t - a.t).map((o) => o.tok); } catch (e) { return []; }
+}
+function setAutoUpdate(on) {
+  try { const f = path.join(HOME, 'config.json'); const c = JSON.parse(fs.readFileSync(f, 'utf8')); c.autoUpdate = on; fs.writeFileSync(f + '.new', JSON.stringify(c)); fs.chmodSync(f + '.new', 0o600); fs.renameSync(f + '.new', f); CONF.autoUpdate = on; } catch (e) { log('config not saved:', e.message); }
+}
+function rollback(tok) {
+  if (tok === 'latest') { setAutoUpdate(true); log('back to the latest version (automatic updates on)'); setTimeout(() => checkUpdate(true), 500); return 'updating to the latest version'; }
+  if (tok === 'prev') tok = listVersions().find((t) => t !== vtok(VERSION)) || '';
+  const f = path.join(VDIR, 'relay-' + vtok(tok) + '.js');
+  if (!tok || !fs.existsSync(f)) return 'version not on this Mac';
+  try { execFileSync(process.execPath, ['--check', f]); } catch (e) { return 'that saved version is damaged'; }
+  if (vtok(tok) === vtok(VERSION)) return 'already running it';
+  fs.writeFileSync(__filename + '.bak', fs.readFileSync(__filename));
+  fs.copyFileSync(f, __filename + '.new'); fs.renameSync(__filename + '.new', __filename);
+  setAutoUpdate(false);
+  log('rolled back', VERSION, '->', tok, '(automatic updates off)');
+  noteExit('rollback'); setTimeout(() => shutdown(0), 1500);
+  return 'rolling back to ' + tok.replace('_', ' ');
+}
+setInterval(() => {
+  try { for (const x of fs.readdirSync(HOME)) { const m = x.match(/^rollback-to-(.+)$/); if (m) { fs.unlinkSync(path.join(HOME, x)); log('menu:', rollback(m[1])); } } } catch (e) { /* ignore */ }
+}, 3000);
 async function checkUpdate(manual) {
   if (sessions.size) return;
   const auto = CONF.autoUpdate !== false;
