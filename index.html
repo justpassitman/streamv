@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-15 relay first';
+  const APP_VERSION = '2026-12-15 relay ready';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2721,7 +2721,11 @@
     if (it.vod) { // the Mac fetches the video's playlists now (no video download, no encoding) so the start skips that step
       const key = 'v' + it.pf + '/' + it.vid; if (key === lastWarm) return; lastWarm = key;
       const p = getPos(it.vid), base = rel + '/vod/' + it.pf + '/' + encodeURIComponent(it.vid);
-      fetch(base + '/master.m3u8?k=' + relayCode() + relaySrc(it) + (p > 5 ? '&at=' + Math.floor(p / 4) : '')).then(() => fetch(base + '/' + RELAY_TIERS[Math.min(1, relayTierIndex())] + '/index.m3u8?k=' + relayCode())).catch(() => {});
+      // playlists, then the header: the Mac starts encoding at your spot, so pressing it finds the first pieces ready
+      // (12-15: a cold video start took 8-21 s to its first piece). One at a time; the Mac drops it after 45 s unused.
+      const tb = base + '/' + RELAY_TIERS[Math.min(1, relayTierIndex())] + '/';
+      fetch(base + '/master.m3u8?k=' + relayCode() + relaySrc(it) + (p > 5 ? '&at=' + Math.floor(p / 4) : ''))
+        .then(() => fetch(tb + 'index.m3u8?k=' + relayCode())).then(() => fetch(tb + 'init.mp4?k=' + relayCode())).catch(() => {});
       setTimeout(() => { if (lastWarm === key) lastWarm = ''; }, 40000);
       return;
     }
@@ -2753,8 +2757,12 @@
     if (tryRelay && !rel && relayCode() && !relay.off) {
       loadStage('Waking your Mac relay…'); lastWake = 0; await relayWake(); rel = relay.ok ? relay.url : await findRelay(true); mark(rel ? 'woke' : 'wake-failed');
     }
+    // 12-15 13:23: the relay was up and streaming, but its /health check through the tunnel was slow right after a
+    // failed try, so the app called it 'not reachable'; with an address in hand, let the stream request decide
+    if (relayFirst && !rel && relay.url && !relay.resting) { rel = relay.url; mark('known-address'); }
     if (relayFirst && !rel) { lastReason = 'Mac relay not reachable (Mac asleep, offline, or relay stopped)'; diag.fail = lastReason; sendDiag(); throw new Error(lastReason); }
-    loadStage(rel ? 'Mac relay is preparing the stream…' : 'Getting the stream from ' + (it.pf === 'kk' ? 'Kick' : 'Twitch') + '…');
+    // the relay is up here: say what it is actually doing (the owner read 'preparing' as 'the Mac is starting')
+    loadStage(rel ? (it.vod ? 'Relay ready · encoding from ' + fmtTime(getPos(it.vid) > 5 ? getPos(it.vid) : 0) + '…' : 'Relay ready · encoding the live stream…') : 'Getting the stream from ' + (it.pf === 'kk' ? 'Kick' : 'Twitch') + '…');
     // Kick videos: ask Kick from the glasses' own browser first (Kick refuses the proxy's requests since 12-11).
     // If Kick's site allows it, the address goes to the relay or the player; if not, the proxy is tried as before.
     if (it.pf === 'kk' && it.vod && !it.src) {
@@ -2796,7 +2804,7 @@
       try { const a = await audioVariant(url); url = a.url; pureAudio = a.pure; } catch (e) { /* play the normal stream with the picture hidden */ }
     }
     if (current !== it) return true;
-    loadStage(it.viaRelay ? 'Mac relay encoding' : 'Loading video');
+    loadStage(it.viaRelay ? 'Relay ready · first piece on its way' : 'Loading video');
     const v = document.createElement('video');
     v.muted = muteLock; setTimeout(applyMute, 0);
     v.setAttribute('playsinline', ''); v.autoplay = true; v.preload = 'auto'; v.tabIndex = -1;
@@ -3123,8 +3131,6 @@
           if (diag && !diag.fail) { diag.fail = lastReason || 'error'; sendDiag(); }
           if (it.viaRelay && attempt < 3) {
             toast('Mac relay slow (' + (lastReason || 'error') + '): trying the relay again (' + (attempt + 1) + '/3)', 3500);
-            // second failure: clear the relay's encoders and network guard before the last try
-            if (attempt === 2 && relay.url) { try { await fetchT(relay.url + '/restart?k=' + relayCode(), {}, 5000); } catch (x) { /* ignore */ } }
           }
           if (attempt < 3) { $('q-now').textContent = 'Reconnecting… (' + (attempt + 1) + '/3)'; await sleep(it.viaRelay ? 300 : 1500); }
         }

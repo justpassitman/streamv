@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-15 d';
+const VERSION = '2026-12-15 e';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -88,7 +88,7 @@ function videoArgs(t, gopSec, live) {
   if (ENCODER === 'libx265') {
     // live must keep up with real time even while the Mac does other things: lighter preset than for videos
     // videos: 'slow' (best detail per bit; the Mac has time); live: 'fast' (keeps real time even when the Mac is busy)
-    return [...common, '-c:v', 'libx265', '-preset', live ? 'fast' : 'slow', '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', t.max + 'k',
+    return [...common, '-c:v', 'libx265', '-preset', live ? 'fast' : 'medium', /* videos: 'slow' made a cold start 8-21 s to the first piece (12-15) */ '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', t.max + 'k',
       '-x265-params', `keyint=${gop}:min-keyint=${gop}:scenecut=0:rc-lookahead=${live ? 15 : 25}:aq-mode=3:aq-strength=0.9:psy-rd=2.0:psy-rdoq=1.0:deblock=-1,-1:log-level=error`];
   }
   if (ENCODER === 'hevc_videotoolbox') {
