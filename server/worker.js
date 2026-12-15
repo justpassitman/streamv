@@ -34,7 +34,7 @@ function cors(req, extra = {}) {
 // cache (Pages already served the new one), so /relay/notify said 'no change' for hours. Now: never cached, and
 // GitHub (the source Pages builds from) is read too; the newer version wins.
 async function publishedRelayVersion() {
-  const get = async (u) => { try { const r = await fetch(u + '?' + Date.now(), { cache: 'no-store', cf: { cacheTtl: -1 } }); return r.ok ? ((await r.text()).match(/const VERSION = '([^']+)'/) || [])[1] : ''; } catch (e) { return ''; } };
+  const get = async (u) => { try { const r = await fetch(u + '?' + Date.now(), { cache: 'no-store', cf: { cacheTtl: -1 }, headers: { 'User-Agent': 'streamlens-server' } } /* GitHub refuses requests without one */); return r.ok ? ((await r.text()).match(/const VERSION = '([^']+)'/) || [])[1] : ''; } catch (e) { return ''; } };
   const [a, b] = await Promise.all([get('https://streamlens.pages.dev/relay/relay.js'), get('https://raw.githubusercontent.com/justpassitman/streamv/main/relay/relay.js')]);
   return [a, b].filter(Boolean).sort().pop() || '';
 }
