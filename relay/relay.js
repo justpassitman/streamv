@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-15 i';
+const VERSION = '2026-12-15 j';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -775,6 +775,23 @@ function renewTunnel(dead) {
 // Wake / leave / mode / update arrive here even while the relay rests without a tunnel. Idle cost: one tiny
 // ping a minute. Reconnects with a growing wait (5 s ... 5 min) and never retries fast while offline.
 let hubWs = null, hubBackoff = 5000, hubPing = null, hubOpenedAt = 0;
+// Hub path: the glasses' request comes over this Mac's hub WebSocket (server /hub/<code>/...), is answered by the
+// local relay server and goes back as one binary message. No tunnel involved: works when the quick tunnel is dead.
+function hubRequest(ws, t) {
+  const sp = t.indexOf(' ', 4), id = +t.slice(4, sp), p = t.slice(sp + 1);
+  if (!/^\//.test(p)) return;
+  const reply = (status, type, body) => {
+    const tb = Buffer.from(type || ''), head = Buffer.alloc(8);
+    head.writeUInt32BE(id >>> 0, 0); head.writeUInt16BE(status, 4); head.writeUInt16BE(tb.length, 6);
+    try { ws.send(Buffer.concat([head, tb, body])); } catch (e) { /* hub reconnects */ }
+  };
+  const rq = http.get({ host: '127.0.0.1', port: PORT, path: p, timeout: 44000 }, (r) => {
+    const parts = []; r.on('data', (d) => parts.push(d));
+    r.on('end', () => { const b = Buffer.concat(parts); if (b.length > 1000000) reply(502, 'text/plain', Buffer.from('too big for the hub path')); else reply(r.statusCode || 502, r.headers['content-type'] || '', b); });
+  });
+  rq.on('timeout', () => rq.destroy(new Error('timeout')));
+  rq.on('error', (e) => reply(502, 'text/plain', Buffer.from(String(e.message || e))));
+}
 function sayReady() { if (wantReady && tunnelUrl && hubWs && hubWs.readyState === 1) { try { hubWs.send('ready ' + tunnelUrl); wantReady = false; } catch (e) { /* reconnects */ } } }
 function hubConnect() {
   if (exitReason || typeof WebSocket === 'undefined') return;
@@ -789,6 +806,7 @@ function hubConnect() {
     ws.onmessage = (ev) => {
       const t = String(ev.data || '');
       if (t === 'pong') { pong = Date.now(); return; }
+      if (t.startsWith('req ')) { hubRequest(ws, t); return; }
       log('hub:', t);
       if (t === 'wake') control(new URLSearchParams('wake=1'));
       else if (t.startsWith('renew ')) renewTunnel(t.slice(6).trim());

@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-15 relay rollback';
+  const APP_VERSION = '2026-12-15 relay hub path';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2582,6 +2582,13 @@
   }
   async function relayLookupRun(code) {
     let ok = false, lookupUrl = ''; // relay.ok changes only once the answer is in (it is read meanwhile)
+    // hub path first (12-15): requests go through the StreamLens server and the Mac's own hub connection, no
+    // tunnel; the quick tunnels kept dying or never answering. The tunnel address stays as the backup.
+    try {
+      const hb = 'https://streamlens.sy91es.workers.dev/hub/' + code;
+      const h = await fetchT(hb + '/health?k=' + code, {}, 4000);
+      if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; if (!hj.paused) { relay.url = hb; relay.via = 'hub'; relay.enc = hj.enc || ''; relay.ok = true; return hb; } }
+    } catch (e) { /* older relay or Mac not connected: the tunnel below */ }
     try {
       const r = await fetchT('https://streamlens.sy91es.workers.dev/relay?code=' + code, {}, 5000);
       const j = await r.json();
@@ -2589,7 +2596,7 @@
       if (j && j.url && !relay.off) {
         lookupUrl = j.url;
         const h = await fetchT(j.url + '/health?k=' + code, {}, 5000);
-        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; ok = true; relay.enc = hj.enc || ''; } }
+        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; relay.via = 'tunnel'; ok = true; relay.enc = hj.enc || ''; } }
       }
     } catch (e) { if (lookupUrl) { relay.failN = relay.failUrl === lookupUrl ? (relay.failN || 0) + 1 : 1; relay.failUrl = lookupUrl; if (relay.failN >= 2) relay.deadUrl = lookupUrl; } /* two misses in a row (one slow answer through the tunnel is not a dead address):  registered address unreachable from here: the next wake asks the Mac for a new one (it only does so if it is awake with that address) */ }
     relay.ok = ok;
@@ -2655,7 +2662,7 @@
     } catch (e) { lines.push('The StreamLens server did not answer'); }
     const ls = store.get('lastStart', null);
     if (ls) lines.push('Last start (' + (ls.relay ? 'relay' : 'direct') + (ls.vod ? ' video' : ' live') + '): ' + ls.steps.map((x) => x[0] + ' ' + (x[1] / 1000).toFixed(1) + 's').join(' → ') + (ls.fail ? ' · failed: ' + ls.fail : ''));
-    lines.push('This app: ' + (relay.ok ? 'connected' : wakeP ? 'waking it up' : 'not connected') + (Date.now() < relayFailUntil ? ' · relay skipped until ' + new Date(relayFailUntil).toLocaleTimeString().slice(0, 5) + ' after a failure' : ''));
+    lines.push('This app: ' + (relay.ok ? 'connected (' + (relay.via === 'hub' ? 'through the StreamLens server' : 'through the tunnel') + ')' : wakeP ? 'waking it up' : 'not connected') + (Date.now() < relayFailUntil ? ' · relay skipped until ' + new Date(relayFailUntil).toLocaleTimeString().slice(0, 5) + ' after a failure' : ''));
     if (view === 'relay' && $('relay-out') === out) out.textContent = (msg ? msg + '\n\n' : '') + lines.join('\n');
   }
   // rollback: the Mac keeps its last versions; through the tunnel when it answers, else through the server's hub

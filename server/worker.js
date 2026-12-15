@@ -62,6 +62,7 @@ export class RelayHub {
   constructor(state, env) {
     this.state = state; this.waiters = [];
     state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    this.pending = new Map(); this.nextId = 1;
   }
   async fetch(req) {
     const url = new URL(req.url);
@@ -83,10 +84,32 @@ export class RelayHub {
       const u = await p;
       return Response.json(u ? { mac: 'ready', url: u } : { mac: 'no answer' });
     }
+    // Hub path (12-15): a relay request carried over the Mac's own WebSocket, no tunnel needed. The quick tunnels
+    // kept dying or never answering; this connection is the one that never failed. Request: text 'req <id> <path>';
+    // answer: binary [u32 id][u16 status][u16 type length][type][body].
+    if (url.pathname === '/proxy') {
+      const socks = this.state.getWebSockets();
+      if (!socks.length) return new Response('Mac not connected', { status: 503 });
+      const id = this.nextId++ % 4000000000, p = url.searchParams.get('p') || '/';
+      const ans = new Promise((res) => { const t = setTimeout(() => { this.pending.delete(id); res(null); }, 45000); this.pending.set(id, (a) => { clearTimeout(t); res(a); }); });
+      try { socks[0].send('req ' + id + ' ' + p); } catch (e) { this.pending.delete(id); return new Response('Mac not connected', { status: 503 }); }
+      const a = await ans;
+      if (!a) return new Response('Mac did not answer in time', { status: 504 });
+      return new Response(a.body, { status: a.status, headers: { 'Content-Type': a.type || 'application/octet-stream', 'Content-Length': String(a.body.byteLength), 'Cache-Control': 'no-store' } });
+    }
     return new Response('not found', { status: 404 });
   }
   async webSocketMessage(ws, m) {
-    const t = typeof m === 'string' ? m : '';
+    if (typeof m !== 'string') {
+      const b = new Uint8Array(m), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+      if (b.byteLength < 8) return;
+      const id = dv.getUint32(0), status = dv.getUint16(4), tl = dv.getUint16(6);
+      const f = this.pending.get(id); if (!f) return;
+      this.pending.delete(id);
+      f({ status, type: new TextDecoder().decode(b.subarray(8, 8 + tl)), body: b.slice(8 + tl) });
+      return;
+    }
+    const t = m;
     if (t.startsWith('ready ')) { const u = t.slice(6).trim(); const w = this.waiters; this.waiters = []; for (const f of w) f(u); }
   }
   async webSocketClose(ws, code) { try { ws.close(code, 'closed'); } catch (e) { /* done */ } }
@@ -105,6 +128,16 @@ export default {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
 
+    // the relay through the hub: /hub/<code>/<relay path>?k=<code> (GET), same answers as the tunnel address
+    if (url.pathname.startsWith('/hub/')) {
+      const H = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': '*', 'Cache-Control': 'no-store' };
+      const mm = url.pathname.match(/^\/hub\/([A-Z2-9]{6,12})(\/.*)$/);
+      if (!mm || req.method !== 'GET') return new Response('bad request', { status: 400, headers: H });
+      const stub = env.HUB.get(env.HUB.idFromName(mm[1]));
+      const r = await stub.fetch('https://hub/proxy?p=' + encodeURIComponent(mm[2] + url.search));
+      const h = new Headers(r.headers); for (const [k, v] of Object.entries(H)) h.set(k, v);
+      return new Response(r.body, { status: r.status, headers: h });
+    }
     if (url.pathname === '/ping') return new Response('ok', { headers: cors(req, { 'Content-Type': 'text/plain' }) });
 
     if (url.pathname === '/report' && req.method === 'POST') {
