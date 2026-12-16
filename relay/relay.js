@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-15 j';
+const VERSION = '2026-12-16 k';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -110,7 +110,7 @@ function noteSrc(pf, id, src, ch, kind) {
   const k = (kind === 'vod' ? 'vod:' : '') + id.toLowerCase();
   if (ch && /^[a-z0-9_-]{2,40}$/i.test(ch)) chHint.set(id.toLowerCase(), ch.toLowerCase());
   if (!src) return;
-  try { const h = new URL(src); if (h.protocol === 'https:' && /(^|\.)(live-video\.net|kick\.com|cloudfront\.net)$/.test(h.hostname)) srcHint.set(k, src); } catch (e) { /* ignore */ }
+  try { const h = new URL(src); if (h.protocol === 'https:' && /(^|\.)(live-video\.net|kick\.com|cloudfront\.net)$/.test(h.hostname)) { if (srcHint.get(k) !== src) refused.delete(`${kind === 'vod' ? 'vod' : 'live'}/${pf}/${id}`.toLowerCase()); srcHint.set(k, src); } } catch (e) { /* ignore */ }
 }
 // Last resort for Kick videos when the proxy is refused: ask Kick from this Mac (like a browser would), once
 async function macKickVod(uuid) {
@@ -415,12 +415,37 @@ async function guardFail(why) {
   report('guard', { why: String(why).slice(0, 200), pauseSec: Math.round(guard.wait / 1000) });
   guard.wait = Math.min(600000, guard.wait * 2); guard.fails = 0;
 }
+// A source the platform REFUSED (Kick/Twitch 4xx: bot wall, subscribers only, offline) is remembered for a while
+// (live 1 min, videos 5 min): the glasses' retries get the same answer at once instead of asking Kick or Twitch
+// again from this Mac. 12-16 13:16-13:24 UTC: one refused Kick video = ~40 Kick requests from the Mac in 8 min, and
+// the failed starts used up the encoder-start budget ('too many restarts' x16).
+const refused = new Map();
+function refusedCheck(kind, pf, id) {
+  const r = refused.get(`${kind}/${pf}/${id}`.toLowerCase());
+  if (r && Date.now() < r.until) throw new Error(r.msg + ' (remembered, asking again in ' + Math.ceil((r.until - Date.now()) / 1000) + ' s)');
+}
+function refusedNote(kind, pf, id, e) {
+  const msg = String((e && e.message) || e);
+  if (!/\b(40[1-4]|410|451)\b|subscribers only|no address|offline/i.test(msg) || /fetch failed|timeout|aborted|network/i.test(msg)) return;
+  refused.set(`${kind}/${pf}/${id}`.toLowerCase(), { until: Date.now() + (kind === 'live' ? 60000 : 300000), msg });
+  for (const [k, v] of refused) if (Date.now() > v.until) refused.delete(k);
+}
+// A prewarm (the glasses' card focused 1.5 s, request marked &warm=1) may start an encoder only while the start
+// budget is mostly unused and not more often than every 15 s, so scrolling past cards can never use up the starts
+// the real play needs (12-16 08:43-08:44: 5 prewarmed channels in 16 s, then 'too many restarts').
+let lastWarmStart = 0;
+function warmAllowed() {
+  const now = Date.now();
+  if (now < guard.until || now - lastWarmStart < 15000 || guard.starts.filter((t) => now - t < 60000).length >= 3) return false;
+  lastWarmStart = now; return true;
+}
 function guardOk() { if (guard.fails || guard.wait > 30000) { guard.fails = 0; guard.wait = 30000; } }
 async function liveSession(pf, id, tierName) {
   const key = `live/${pf}/${id}/${tierName}`;
   let s = sessions.get(key);
   if (s && (s.ff || Date.now() - s.started < 5000)) { s.used = Date.now(); return s; }
   if (s) { stopSession(s); if (s.exited) await guardFail('encoder stopped: ' + (s.err || s.exited)); }
+  refusedCheck('live', pf, id);
   guardCheck();
   // switching streams: stop the other live streams right away; never more than 2 encoders (level switch)
   for (const o of [...sessions.values()]) if (o.kind === 'live' && !o.key.startsWith(`live/${pf}/${id}/`)) stopSession(o);
@@ -432,7 +457,7 @@ async function liveSession(pf, id, tierName) {
   sessions.set(key, s); keepAwake();
   s.phase = 'source'; const t0 = Date.now();
   let src;
-  try { src = await sourceVariant('live', pf, id, tier); } catch (e) { sessions.delete(key); await guardFail(e.message); throw e; }
+  try { src = await sourceVariant('live', pf, id, tier); } catch (e) { sessions.delete(key); refusedNote('live', pf, id, e); await guardFail(e.message); throw e; }
   measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding'; s.spawnedAt = Date.now();
   // a stuck connection ends after 10 s instead of hanging (and holding the source) forever
   // one keyframe per 4 s piece (was every 2 s: a second, costly full picture in each piece for no benefit; videos
@@ -449,6 +474,7 @@ async function vodSession(pf, id, tierName) {
   const key = `vod/${pf}/${id}/${tierName}`;
   let s = sessions.get(key);
   if (s) { s.used = Date.now(); return s; }
+  refusedCheck('vod', pf, id);
   guardCheck();
   for (const o of [...sessions.values()]) if (!o.key.startsWith(`vod/${pf}/${id}/`)) stopSession(o);
   const tier = TIERS[tierName];
@@ -456,7 +482,7 @@ async function vodSession(pf, id, tierName) {
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
   s.phase = 'source'; const t0 = Date.now();
-  try { s.src = await sourceVariant('vod', pf, id, tier); s.dur = await mediaDuration(s.src); } catch (e) { sessions.delete(key); await guardFail(e.message); throw e; }
+  try { s.src = await sourceVariant('vod', pf, id, tier); s.dur = await mediaDuration(s.src); } catch (e) { sessions.delete(key); refusedNote('vod', pf, id, e); await guardFail(e.message); throw e; }
   measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding';
   s.count = Math.ceil(s.dur / SEG);
   log('vod', key, Math.round(s.dur / 60) + ' min', ENCODER);
@@ -584,7 +610,7 @@ async function handle(req, res) {
       noteExit('restart (asked from the glasses)'); setTimeout(() => shutdown(0), 800); return;
     }
     for (const s of [...sessions.values()]) stopSession(s);
-    guard.fails = 0; guard.until = 0; guard.wait = 30000; guard.starts = []; srcCache.clear();
+    guard.fails = 0; guard.until = 0; guard.wait = 30000; guard.starts = []; srcCache.clear(); refused.clear();
     log('soft restart asked from the glasses');
     return send(res, 200, 'soft restart done');
   }
@@ -622,6 +648,7 @@ async function handle(req, res) {
     return send(res, 200, master(kind, pf, id), 'application/vnd.apple.mpegurl');
   }
   if (!tierName) return send(res, 404, 'tier missing');
+  if (u.searchParams.get('warm') === '1' && !sessions.has(`${kind}/${pf}/${id}/${tierName}`) && !warmAllowed()) return send(res, 429, 'prewarm skipped (keeping the start budget for play)');
 
   if (kind === 'live') {
     const s = await liveSession(pf, id, tierName);
