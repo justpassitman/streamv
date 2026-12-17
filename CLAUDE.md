@@ -1,10 +1,9 @@
 # StreamLens: rules for every Claude session working on this repo
 
-Several Claude sessions work on this repo: the main chat with the owner, the scheduled
-"StreamLens auto-tune from feedback" task (twice a day), the scheduled "StreamLens self-review" task
-(hourly; works only when there are new sessions or an update to verify; web research once a day; it verifies
-every update end to end and may revert a self-review commit that made things worse), and follow-up chats the
-owner opens in those tasks' sessions. They don't share memory, so they coordinate through this repo. Before changing anything:
+Several Claude sessions work on this repo: the main chat with the owner, ONE scheduled task
+"StreamLens daily review" (09:16 Paris, once a day: verifies updates, tunes tuning.json, ships at least one real
+improvement, deep-reviews one part of the code by rotation, web research on Mondays; owner's order since 2026-12-17:
+efficient, no subagents, no useless steps), and follow-up chats the owner opens in its sessions. They don't share memory, so they coordinate through this repo. Before changing anything:
 
 0. Take the shared lock before changing anything, so two sessions never work at the same time
    (D1 database below, table `meta`, row k='lock', v = '<session>|<expiry, UTC YYYY-MM-DD HH:MM:SS>' or empty):
@@ -14,7 +13,7 @@ owner opens in those tasks' sessions. They don't share memory, so they coordinat
      if still held, stops quietly and leaves the work to its next run; the main chat waits too;
    - working longer: renew it the same way (WHERE v LIKE '<session>|%'); done: release it with
      `UPDATE meta SET v = '' WHERE k = 'lock' AND v LIKE '<session>|%'`, also when you stop early.
-   Reading data needs no lock. Session names: main-chat, auto-tune, self-review, follow-up.
+   Reading data needs no lock. Session names: main-chat, daily, follow-up.
    Web access is allowed for every session (owner's wish). Scheduled tasks name the exact addresses they open
    (streamlens.pages.dev/version.json, streamlens.sy91es.workers.dev/ping and /relay/notify, pages from their own
    web searches) and prefer the Cloudflare API for checks; they never stop to ask the owner.
@@ -25,11 +24,11 @@ owner opens in those tasks' sessions. They don't share memory, so they coordinat
 2. Read `CHANGES.md` (newest at top) to see what other sessions changed and why. Don't undo a
    change listed there unless the owner asks; if you think it's wrong, say so in your reply instead.
 3. After every change you push, add one entry at the top of `CHANGES.md`:
-   `- YYYY-MM-DD HH:MM (Paris) · <which session: main chat / auto-tune / self-review / follow-up> · <files> · what and why`.
+   `- YYYY-MM-DD HH:MM (Paris) · <which session: main chat / daily / follow-up> · <files> · what and why`.
 4. Who owns what:
-   - `tuning.json`: the auto-tune task. Other sessions change it only when the owner asks, and log it.
+   - `tuning.json`: the daily review task. Other sessions change it only when the owner asks, and log it.
      `minHeight` stays 360: the owner never wants 160p (don't lower it unless the owner asks).
-   - The self-review task never edits `tuning.json`; its progress is kept in D1 `meta` (reviewLastId, reviewLastWeb, reviewVerified).
+   - The daily task's progress is kept in D1 `meta` (reviewLastId, reviewLastWeb, reviewLastDeep, reviewVerified).
    - Script errors on the glasses arrive in `reports` as app 'streamlens', label 'jserror'.
    - `index.html`, `config.js`: any session; bump `APP_VERSION` in index.html and `version.json` (same text).
    - `relay/relay.js`: any session; bump `VERSION`. From relay `2026-12-11 r` on, the Mac looks for a newer relay
