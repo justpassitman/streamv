@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-16 k';
+const VERSION = '2026-12-17 a';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -79,7 +79,7 @@ function pickEncoder() {
   try { const e = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }); if (/libx265/.test(e)) return 'libx265'; if (/hevc_videotoolbox/.test(e)) return 'hevc_videotoolbox'; } catch (e) { /* ignore */ }
   return 'libx264';
 }
-function videoArgs(t, gopSec, live) {
+function videoArgs(t, gopSec, live, preset) {
   // exact lens size, light sharpening (small screens look soft otherwise)
   // frame rate first (less work), exact lens size, light denoise (grain costs bits and looks like noise on the
   // lens), light sharpening. Measured on a test clip at the same data rate: SSIM 0.972 -> 0.975 (medium) / 0.977 (slow).
@@ -88,7 +88,7 @@ function videoArgs(t, gopSec, live) {
   if (ENCODER === 'libx265') {
     // live must keep up with real time even while the Mac does other things: lighter preset than for videos
     // videos: 'slow' (best detail per bit; the Mac has time); live: 'fast' (keeps real time even when the Mac is busy)
-    return [...common, '-c:v', 'libx265', '-preset', live ? 'fast' : 'medium', /* videos: 'slow' made a cold start 8-21 s to the first piece (12-15) */ '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', t.max + 'k',
+    return [...common, '-c:v', 'libx265', '-preset', preset || (live ? 'fast' : 'medium'), /* videos: 'slow' made a cold start 8-21 s to the first piece (12-15) */ '-tag:v', 'hvc1', '-b:v', t.vb + 'k', '-maxrate', t.max + 'k', '-bufsize', t.max + 'k',
       '-x265-params', `keyint=${gop}:min-keyint=${gop}:scenecut=0:rc-lookahead=${live ? 15 : 25}:aq-mode=3:aq-strength=0.9:psy-rd=2.0:psy-rdoq=1.0:deblock=-1,-1:log-level=error`];
   }
   if (ENCODER === 'hevc_videotoolbox') {
@@ -382,7 +382,7 @@ function ffmpeg(args, s) {
 }
 const audioMap = ['-map', '0:v:0', '-map', '0:a:0?'];
 // what to encode for a tier: video + sound, or sound only
-const mapArgs = (t, gopSec, live) => (t.audio ? ['-map', '0:a:0', '-vn'] : [...audioMap, ...videoArgs(t, gopSec, live)]);
+const mapArgs = (t, gopSec, live, preset) => (t.audio ? ['-map', '0:a:0', '-vn'] : [...audioMap, ...videoArgs(t, gopSec, live, preset)]);
 // decode the source with the Mac's video hardware (leaves the processor free for the encoder and your browser)
 const HW = process.platform === 'darwin' ? ['-hwaccel', 'videotoolbox'] : [];
 function hlsOut(s, extra) {
@@ -470,6 +470,24 @@ async function liveSession(pf, id, tierName) {
 
 // Videos: a full-length playlist up front; a piece is encoded when asked for. A jump far away restarts the
 // encoder at that spot; pieces keep their real timing, so the player sees one continuous video.
+// Videos are encoded with x265 'medium' (best detail per bit) as long as the Mac keeps ahead of the viewer. 12-17: a
+// Twitch video at the 'lo' level played with 36 pauses in 15 min although the link had 7x the room: the encoder ran
+// at ~0.3-0.5x real time on the busy Mac (pieces came 3-19 s late). Now, when the viewer waits for a piece and the
+// encoder runs below 1.1x, it restarts at that piece one preset faster (fast, then veryfast: same size and bit rate,
+// a little less detail per bit), remembered for 30 min so the next video starts there. Reported once ('vod-slow').
+const VOD_PRESETS = ['medium', 'fast', 'veryfast'];
+const vodSlow = { at: 0, preset: VOD_PRESETS[0] };
+function vodSpeedCheck(s, k) {
+  if (!s.ff || ENCODER !== 'libx265' || s.tier.audio || Date.now() - s.spawnedAt < 12000) return false;
+  const pr = progressOf(s), i = VOD_PRESETS.indexOf(s.preset);
+  if (!(pr.speed > 0) || pr.speed >= 1.1 || i < 0 || i >= VOD_PRESETS.length - 1) return false;
+  const from = s.preset; s.preset = VOD_PRESETS[i + 1]; vodSlow.at = Date.now(); vodSlow.preset = s.preset;
+  const load = os.loadavg()[0];
+  log('video encoder too slow (' + pr.speed + 'x, load ' + load.toFixed(1) + ' on ' + os.cpus().length + ' cores): ' + from + ' -> ' + s.preset);
+  if (!s.slowReported) { s.slowReported = true; report('vod-slow', { key: s.key, speed: pr.speed, from, to: s.preset, load1: +load.toFixed(2), cores: os.cpus().length }); }
+  vodEncodeFrom(s, k);
+  return true;
+}
 async function vodSession(pf, id, tierName) {
   const key = `vod/${pf}/${id}/${tierName}`;
   let s = sessions.get(key);
@@ -478,7 +496,7 @@ async function vodSession(pf, id, tierName) {
   guardCheck();
   for (const o of [...sessions.values()]) if (!o.key.startsWith(`vod/${pf}/${id}/`)) stopSession(o);
   const tier = TIERS[tierName];
-  s = { key, kind: 'vod', tier, dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now(), from: -1, wanted: vodStartAt.get(`${pf}/${id}`.toLowerCase()) || 0 };
+  s = { key, kind: 'vod', tier, preset: Date.now() - vodSlow.at < 30 * 60000 ? vodSlow.preset : VOD_PRESETS[0], dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now(), from: -1, wanted: vodStartAt.get(`${pf}/${id}`.toLowerCase()) || 0 };
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
   s.phase = 'source'; const t0 = Date.now();
@@ -494,12 +512,12 @@ function vodEncodeFrom(s, k) {
   try { fs.unlinkSync(path.join(s.dir, 'progress.txt')); } catch (e) { /* none */ }
   const t0 = k * SEG;
   // read the source a bit faster than real time so a reserve builds up, without racing hours ahead
-  s.ff = ffmpeg([...HW, '-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...mapArgs(s.tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
+  s.ff = ffmpeg([...HW, '-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...mapArgs(s.tier, undefined, false, s.preset), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
     ...(s.tier.audio ? [] : ['-force_key_frames', `expr:gte(t,n_forced*${SEG})`]), '-output_ts_offset', String(t0),
     ...audioArgs(s.tier),
     ...hlsOut(s, ['-start_number', String(k), '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments',
       '-hls_segment_options', 'movflags=+frag_discont'])], s); // pieces keep their real position in the video
-  log('encode', s.key, 'from', Math.round(t0) + 's');
+  log('encode', s.key, 'from', Math.round(t0) + 's', s.preset);
 }
 // keep only a window of pieces on disk
 function vodTrim(s, k) {
@@ -690,10 +708,13 @@ async function handle(req, res) {
   const p = produced(s);
   // encoder not on its way to this piece (a jump, or it stopped): restart it right here
   if (!fs.existsSync(f) && (!s.ff || k < s.from || k > Math.max(p, s.from) + 3)) vodEncodeFrom(s, k);
+  else if (!fs.existsSync(f)) vodSpeedCheck(s, k);
   // wait for the piece (the next one must exist too, so this one is complete)
   const end = Date.now() + 25000;
+  let checked = Date.now();
   while (Date.now() < end) {
     if (fs.existsSync(f) && (produced(s) >= k || (!s.ff && s.exited === 0))) break;
+    if (Date.now() - checked > 4000) { checked = Date.now(); vodSpeedCheck(s, k); }
     if (!s.ff && s.exited && s.exited !== 0) break;
     await sleep(150);
   }
