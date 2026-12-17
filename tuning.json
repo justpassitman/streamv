@@ -1,7 +1,7 @@
 {
   "version": "2026-12-16 a",
   "note": "StreamLens playback tuning. Values outside the safe ranges in index.html (TUNE_RANGE) are clamped. Updated from SpeedLens + StreamLens feedback. relay* values apply only to streams through the Mac relay (live delay in 4 s pieces, seconds between level changes, link speeds that pick hi/max at start, load ratio under which a pause is blamed on the Mac).",
-  "lastReportId": 427,
+  "lastReportId": 439,
   "pieceWeight": 1.2,
   "upRatio": 0.8,
   "downRatio": 0.95,
