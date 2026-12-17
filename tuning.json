@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16 a",
+  "version": "2026-12-17 a",
   "note": "StreamLens playback tuning. Values outside the safe ranges in index.html (TUNE_RANGE) are clamped. Updated from SpeedLens + StreamLens feedback. relay* values apply only to streams through the Mac relay (live delay in 4 s pieces, seconds between level changes, link speeds that pick hi/max at start, load ratio under which a pause is blamed on the Mac).",
   "lastReportId": 439,
   "pieceWeight": 1.2,
@@ -14,12 +14,11 @@
   "slowLiveSyncPieces": 10,
   "maxHeight": 480,
   "changes": [
-    "relayUpHoldSec 120 -> 90: in the 12-14 relay live watches (reports 150-194, link 0.3-0.4 Mb/s) hi played at load ratios ~0.65 with almost no pauses, but after each short link dip the stream dropped to lo and sat there a full 2 minutes at ratios ~0.45; on 12-16 (399-401, 0.5-0.64 Mb/s) lo again waited 2+ min at 0.34 before hi played cleanly, so stepping back up 30 s sooner gives better picture at no visible pause cost.",
-    "slowRefillSec 12 -> 15: direct Twitch videos at 360p on a 0.55-0.65 Mb/s link (reports 266-302) load at 1.1-1.25x play time and pause about once every 2 minutes; a bigger reserve after each pause spaces the pauses out (minHeight stays 360); relay videos on 12-15 (261-286, Mac encoding late, ratios 1.2-1.4 at lo) benefit the same way, and relay live pauses were too rare for the longer wait to cost much."
+    "relayUpHoldSec 90 -> 60: in the 12-17 Kick live watch through the relay (reports 433-439, link 0.65-0.79 Mb/s) hi loaded at ~0.42 of play time but had to wait the full 90 s hold before stepping up; max then played 6+ minutes with no pauses at ~0.5, so climbing 30 s sooner gives the better picture earlier (fast step-down stays at 20 s). One session is enough by the owner's rule (12-17)."
   ],
   "minHeight": 360,
   "relayLiveSyncPieces": 5,
-  "relayUpHoldSec": 90,
+  "relayUpHoldSec": 60,
   "relayDownHoldSec": 20,
   "relayHiMbps": 0.3,
   "relayMaxMbps": 0.45,
