@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-16 refused fast';
+  const APP_VERSION = '2026-12-17 hub recovery';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2926,7 +2926,11 @@
         let netFails = [], refusalAsked = false;
         hls.on(Hls.Events.ERROR, (_, d) => {
           const code = (d.response && d.response.code) || 0;
-          let host = ''; try { host = new URL((d.frag && d.frag.url) || (d.context && d.context.url) || d.url || '').host; } catch (e) { /* ignore */ }
+          let host = '', eu = ''; try { eu = (d.frag && d.frag.url) || (d.context && d.context.url) || d.url || ''; host = new URL(eu).host; } catch (e) { /* ignore */ }
+          // a request to the Mac relay: its tunnel address, or the hub path through the StreamLens server (12-15 on).
+          // 12-17: these checks only knew the tunnel, so on the hub path (all relay use since 12-15) a lost Mac
+          // connection never triggered the wake + reconnect, and the /health probe never ran
+          const viaHub = /^https:\/\/streamlens\.sy91es\.workers\.dev\/hub\//.test(eu), relayReq = it.viaRelay && (viaHub || /trycloudflare\.com$/.test(host));
           fbError([d.details || d.type, code, host.replace(/^[^.]+\./, '*.'), d.fatal ? 1 : 0, Math.round(v.currentTime)]);
           // the Mac relay restarted (new tunnel address: 530) or is resting (503): wake it and reconnect to it
           // pieces that don't extend the video (the relay's timeline jumped, e.g. around a Twitch ad break): after
@@ -2937,15 +2941,20 @@
           }
           // status 0 from the relay = no answer we can read (Cloudflare's own error page, or the Mac never answered):
           // one quick look at the relay's /health tells the self-review which (recorded as 'relayHealth')
-          if (it.viaRelay && code === 0 && /trycloudflare/.test(host) && /Error$/.test(d.details || '') && Date.now() - relayProbeAt > 30000) {
-            relayProbeAt = Date.now(); const t0 = Date.now();
-            fetchT(relay.url + '/health?k=' + relayCode(), {}, 6000).then((h) => fbError(['relayHealth', h.status, host.replace(/^[^.]+\./, '*.'), 0, Date.now() - t0]))
-              .catch(() => { relay.deadUrl = relay.url; fbError(['relayHealth', 0, host.replace(/^[^.]+\./, '*.'), 0, Date.now() - t0]); });
-          }
-          if (it.viaRelay && [0, 502, 503, 530].includes(code) && /trycloudflare/.test(host) && Date.now() - relayFixAt > 15000 && Date.now() - lastReload > 20000) {
+          const relayFix = () => {
+            if (Date.now() - relayFixAt <= 15000 || Date.now() - lastReload <= 20000) return;
             relayFixAt = Date.now();
             (async () => { lastWake = 0; await relayWake(); if (relay.ok && current === it) reloadStream('reconnecting to your Mac'); })();
+          };
+          // hub path: a 5xx can be the Mac's encoder being late ('piece not ready', hls.js retries it) or the Mac's
+          // connection being gone ('Mac not connected'); one /health look through the hub tells which, and only a
+          // lost Mac gets the wake + reconnect
+          if (relayReq && (code === 0 || (viaHub && code >= 500)) && /Error$/.test(d.details || '') && Date.now() - relayProbeAt > 30000) {
+            relayProbeAt = Date.now(); const t0 = Date.now(), pu = viaHub ? eu.match(/^https:\/\/[^/]+\/hub\/[A-Z2-9]+/)[0] : relay.url;
+            fetchT(pu + '/health?k=' + relayCode(), {}, 6000).then((h) => { fbError(['relayHealth', h.status, host.replace(/^[^.]+\./, '*.'), 0, Date.now() - t0]); if (viaHub && !h.ok) relayFix(); })
+              .catch(() => { if (!viaHub) relay.deadUrl = relay.url; fbError(['relayHealth', 0, host.replace(/^[^.]+\./, '*.'), 0, Date.now() - t0]); if (viaHub) relayFix(); });
           }
+          if (relayReq && !viaHub && [0, 502, 503, 530].includes(code)) relayFix();
           // the relay answered 502 before the first picture: read its reason once. A source Kick/Twitch refused
           // (12-16: a Kick video, 403 from the proxy and from the Mac) won't start on retries either, so stop now
           // with the real reason instead of 45 s x 3 attempts of 'Mac relay too slow'
