@@ -91,6 +91,7 @@
    "text": "Replay restarts",
    "result": "measuring",
    "state": "Live",
+   "part": "Relay",
    "v": "12-18 a",
    "measured": false
   },
