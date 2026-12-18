@@ -1,5 +1,7 @@
 # Changes (newest first) · every session adds a line here, see CLAUDE.md
 
+- 2026-12-18 11:05 (Paris) · main chat · results.json (b46302a), CLAUDE.md · Owner: the widget's headline is now the latest fix (wins[0]) with its part + version + 'Live since <date>', so he can check the version he uses; numbers move below. wins[0] got part "Relay"; rule added for part/v/date on the latest win.
+
 - 2026-12-18 11:00 (Paris) · main chat · results.json, CLAUDE.md · Owner: the widget may also show text like 'version xx live' / 'faster starts implemented'. results.json gets `live` (Relay 12-18 a live on the Mac, checked by start report 483; App 12-17 live) and wins carry state + short version until measured. Win 'Replays fixed' (12-17 a, preset change) dropped: the daily review showed it did not help (source-bound); replaced by 'Replay restarts' (12-18 a, live, measuring).
 
 - 2026-12-18 10:45 (Paris) · main chat · results.json, tools/results-query.js, CLAUDE.md · Owner: the widget must show results obtained and corrections (any improvement) and the next idea, not actions or state. results.json (served by Pages) holds measured metrics (last 7 days vs the 7 before: pauses per 10 min 4.8 vs 15.6, time to picture 12.8 s, top relay quality 14% vs 26%, failed starts 64%), pauses per day, wins with measured effect, and the next idea; the daily task rewrites it each run. Also: each daily run tries a new improvement angle, different from the previous 5 days (tagged 'angle:' in its CHANGES line).

@@ -37,6 +37,8 @@ efficient, no subagents, no useless steps), and follow-up chats the owner opens 
      `live` = what is running now, checked (max 3, e.g. {"text":"Relay 12-18 a","state":"live on the Mac"} once its
      'start' report shows that VERSION, {"text":"App 12-17","state":"live"} once version.json serves it). A new win
      carries `state` ("Live" / "Testing") and `v` (short version, e.g. "12-18 a") until it is measured.
+     The widget's headline is wins[0], the latest fix: give it `part` ("Relay" / "App" / "Server"), `v` and `date`
+     so it reads "Replay restarts · Relay 12-18 a · Live since 18 Dec" (the owner checks it against the version he uses).
    - Script errors on the glasses arrive in `reports` as app 'streamlens', label 'jserror'.
    - `index.html`, `config.js`: any session; bump `APP_VERSION` in index.html and `version.json` (same text).
    - `relay/relay.js`: any session; bump `VERSION`. From relay `2026-12-11 r` on, the Mac looks for a newer relay
