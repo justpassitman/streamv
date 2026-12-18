@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-17 hub recovery';
+  const APP_VERSION = '2026-12-18 start steps';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2444,6 +2444,9 @@
     try {
       const r = await fetchT(relay.url + '/progress?k=' + relayCode() + '&p=' + encodeURIComponent(key) + (current.vod && dl.sn != null ? '&seg=' + dl.sn : ''), {}, 2500);
       const j = await r.json(); rp.eta = +j.eta; rp.phase = j.phase || ''; rp.at = performance.now();
+      // start diagnostics: what the Mac was doing while the glasses waited (source lookup, encoder start, encoding,
+      // ready), so a slow or failed relay start shows which step took the time (the daily review reads these)
+      if (diag && !diag.sent && rp.phase && rp.phase !== diag.macPhase) { diag.macPhase = rp.phase; diag.steps.push(['mac:' + rp.phase, Date.now() - diag.t0]); }
     } catch (e) { /* keep the last answer */ }
     rp.busy = false;
   }, 500);
@@ -2913,8 +2916,11 @@
           try { hls.currentLevel = smooth.order[smooth.pos]; } catch (e) { /* ignore */ } // manual: the picker below decides
         });
         hls.on(Hls.Events.MANIFEST_LOADED, () => { if (diag && !diag.man) { diag.man = 1; diag.steps.push(['playlist', Date.now() - diag.t0]); } });
+        // 'level' = the quality's own list answered (through the relay: the Mac had its first piece ready)
+        hls.on(Hls.Events.LEVEL_LOADED, () => { if (diag && !diag.lvl && !diag.sent) { diag.lvl = 1; diag.steps.push(['level', Date.now() - diag.t0]); } });
         hls.on(Hls.Events.FRAG_LOADED, (_, d) => {
-          if (diag && !diag.frag) { diag.frag = 1; diag.steps.push(['piece', Date.now() - diag.t0]); }
+          // 'piece' + the first piece's wait for its first byte (ms): Mac/server wait vs the glasses' link
+          if (diag && !diag.frag) { diag.frag = 1; const l0 = ((d.frag && d.frag.stats) || {}).loading || {}; diag.steps.push(['piece', Date.now() - diag.t0, l0.first ? Math.round(l0.first - l0.start) : -1]); }
           try {
             const st = d.frag.stats || {}, ld = st.loading || {};
             netSample(st.loaded || st.total || 0, (ld.end || 0) - (ld.start || 0), d.frag.duration || 0, ld.first ? ld.first - ld.start : -1);

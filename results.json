@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-18T09:23:03Z",
+ "updated": "2026-12-18T10:11:01Z",
  "metrics": [
   {
    "key": "pauses",
@@ -88,6 +88,15 @@
  "wins": [
   {
    "date": "2026-12-18",
+   "text": "Start breakdown",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "App",
+   "v": "12-18",
+   "measured": false
+  },
+  {
+   "date": "2026-12-18",
    "text": "Replay restarts",
    "result": "measuring",
    "state": "Live",
@@ -104,6 +113,6 @@
  ],
  "next": {
   "text": "Quicker starts",
-  "why": "64% fall back to direct"
+  "why": "64% failed; Mac steps now timed"
  }
 }
