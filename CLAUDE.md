@@ -29,6 +29,11 @@ efficient, no subagents, no useless steps), and follow-up chats the owner opens 
    - `tuning.json`: the daily review task. Other sessions change it only when the owner asks, and log it.
      `minHeight` stays 360: the owner never wants 160p (don't lower it unless the owner asks).
    - The daily task's progress is kept in D1 `meta` (reviewLastId, reviewLastWeb, reviewLastDeep, reviewVerified).
+   - `results.json`: what the owner's "StreamLens Results" iPhone widget shows (results obtained, not actions or states).
+     Written by the daily task each run: `metrics`/`days`/`watched` from `tools/results-query.js` (run it with the
+     Cloudflare execute tool), `wins` = improvements with their MEASURED effect (newest first, max 6; text <= 15
+     characters, result <= 14, e.g. "Pauses -98%" / "was 17.1 /10m"; measured:false + result "measuring" until data
+     proves it), `next` = the next idea to improve the app {text <= 15 chars, why}. Never invent numbers.
    - Script errors on the glasses arrive in `reports` as app 'streamlens', label 'jserror'.
    - `index.html`, `config.js`: any session; bump `APP_VERSION` in index.html and `version.json` (same text).
    - `relay/relay.js`: any session; bump `VERSION`. From relay `2026-12-11 r` on, the Mac looks for a newer relay
