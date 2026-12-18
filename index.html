@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-18 start steps';
+  const APP_VERSION = '2026-12-18 kick renew';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -1146,6 +1146,39 @@
     kickCache[slug] = { t: Date.now(), d };
     return d;
   }
+  // Kick live addresses carry a signed token that expires. 12-18 (reports 484-544): a 1 h Kick watch through the relay
+  // broke at 12:52, 13:02 and 13:04 with 'source 403' each time the Mac reopened the old address (a level change or a
+  // restart), and the app then gave up with 'Kick refused this stream'. The app now renews the address before it runs
+  // out (start, every minute while playing, and once when the Mac reports a refusal) and hands the new one to the Mac.
+  function kickTokenExp(u) {
+    try {
+      const t = new URL(u).searchParams.get('token') || '', b = t.split('.')[1];
+      if (!b) return 0;
+      const j = JSON.parse(atob(b.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - b.length % 4) % 4)));
+      return (+j.exp || 0) * 1000;
+    } catch (e) { return 0; }
+  }
+  function kickSrcStale(it) {
+    if (!it.hls) return true;
+    const exp = kickTokenExp(it.hls);
+    return exp ? exp - Date.now() < 10 * 60000 : Date.now() - (it.hlsAt || 0) > 20 * 60000;
+  }
+  // returns Kick's answer when a new address was asked for, null when the current one is still good
+  async function kickFreshSrc(it, force) {
+    if (!it || it.pf !== 'kk' || it.vod || (!force && !kickSrcStale(it))) return null;
+    delete kickCache[it.login];
+    const d = await kickInfo(it.login);
+    if (d && d.hls) { it.srcNew = d.hls !== it.hls; it.hls = d.hls; it.hlsAt = Date.now(); }
+    return d;
+  }
+  setInterval(async () => {
+    const it = current;
+    if (!it || !it.viaRelay || it.pf !== 'kk' || it.vod || !it.relayBase || view !== 'player' || !kickSrcStale(it)) return;
+    try {
+      const d = await kickFreshSrc(it);
+      if (current === it && d && it.srcNew) await fetchT(it.relayBase + '/live/kk/' + encodeURIComponent(it.login) + '/master.m3u8?k=' + relayCode() + relaySrc(it), {}, 8000);
+    } catch (e) { /* next minute */ }
+  }, 60000);
   const kickVodCache = {};
   async function kickVodsPage(slug, name, cursor) {
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
@@ -2795,6 +2828,20 @@
     diag = { t0: Date.now(), attempt, vod: !!it.vod, steps: [] }; const mark = (k) => diag.steps.push([k, Date.now() - diag.t0]);
     load.relayTry = tryRelay && !!relayCode();
     loadStage(attempt > 1 ? 'Retrying (' + attempt + '/3)…' : relayCode() ? 'Checking your Mac relay…' : 'Getting the stream…');
+    const kf = tryRelay && it.pf === 'kk' && !it.vod ? kickFreshSrc(it).catch(() => null) : null;
+    // quicker relay starts (12-18 start steps: the relay health look ~1 s, then the stream's list ~1 s more, one after
+    // the other): the known relay is asked for the list at the same time; used only if the look confirms that relay
+    let pre = null;
+    if (relayFirst && relay.ok && relay.url && !relay.resting && !it.vod && !audioOnly()) {
+      const base = relay.url;
+      pre = (async () => {
+        if (kf) await kf;
+        const r = await fetchT(base + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/master.m3u8?k=' + relayCode() + relaySrc(it), {}, 8000);
+        if (!r.ok) throw new Error('list ' + r.status);
+        return { base, text: await r.text() };
+      })();
+      pre.catch(() => {});
+    }
     let rel = tryRelay ? await findRelay() : null; mark(rel ? 'found' : 'lookup');
     if (tryRelay && !rel && relayCode() && !relay.off) {
       loadStage('Waking your Mac relay…'); lastWake = 0; await relayWake(); rel = relay.ok ? relay.url : await findRelay(true); mark(rel ? 'woke' : 'wake-failed');
@@ -2814,7 +2861,8 @@
         if (r.ok) { const j = await r.json(); const u = (j.playback_url && j.playback_url.vod) || (j.data && j.data.playback_url && j.data.playback_url.vod) || ''; if (u) it.src = u; }
       } catch (e) { /* not allowed from this page: the proxy is tried */ }
     }
-    it.viaRelay = !!rel;
+    it.viaRelay = !!rel; it.relayBase = rel || '';
+    if (kf) await kf;
     // Twitch videos: resume where you left off on any device, the official Twitch apps included (Twitch's own
     // viewing history, read by your Mac with its saved Twitch login; the newer of that and this app's position wins)
     if (it.vod && it.pf === 'tw' && attempt === 1 && !reloading) await twitchResume(it, rel || (relay.ok ? relay.url : ''));
@@ -2823,6 +2871,16 @@
       // audio-only mode: the relay sends sound only (Opus ~0.04 Mb/s), the lightest possible stream
       url = rel + '/' + (it.vod ? 'vod' : 'live') + '/' + it.pf + '/' + encodeURIComponent(it.vod ? it.vid : it.login) + (audioOnly() ? '/au/index.m3u8?k=' : '/master.m3u8?k=') + code + relaySrc(it) +
         (it.vod && !audioOnly() && getPos(it.vid) > 5 ? '&at=' + Math.floor(getPos(it.vid) / 4) : ''); // the Mac starts encoding at the resume spot
+      if (pre && !it.vod && !audioOnly()) {
+        try {
+          const m = await pre;
+          if (m.base === rel && /#EXT-X-STREAM-INF/.test(m.text)) {
+            const dir = rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/';
+            url = URL.createObjectURL(new Blob([m.text.replace(/^(?!#)(\S+)$/gm, (l) => (/^https?:/.test(l) ? l : dir + l))], { type: 'application/vnd.apple.mpegurl' }));
+            mark('early-list');
+          }
+        } catch (e) { /* the normal request below */ }
+      }
     } else if (proxy) {
       // Through your own proxy (like your friend's server): it fetches the stream address for the app.
       const segQ = CFG.proxySegments || attempt >= 2;
@@ -3189,7 +3247,7 @@
       setLoading(true);
       $('q-now').textContent = 'Starting…';
       oldPlayer = embedFallback;
-      lastReason = ''; it.refused = false;
+      lastReason = ''; it.refused = false; it.srcRetried = false;
       for (let attempt = 1; attempt <= 3; attempt++) {
         try { await fastPlay(it, attempt); if (it.viaRelay) relayFailWait = 0; return; } catch (e) {
           if (current !== it) return;
@@ -3197,6 +3255,14 @@
           if (ivs) { try { ivs.delete(); } catch (x) { /* ignore */ } ivs = null; }
           twp = null;
           if (diag && !diag.fail) { diag.fail = lastReason || 'error'; sendDiag(); }
+          // a Kick live address refused: its token may have run out; ask Kick for a new one and try once more
+          if (it.refused && it.pf === 'kk' && !it.vod && !it.srcRetried) {
+            it.srcRetried = true;
+            const d = await kickFreshSrc(it, true).catch(() => null);
+            if (current !== it) return;
+            if (d && d.known && !d.live) lastReason = 'the channel is offline on Kick right now';
+            else if (d && it.srcNew) { it.refused = false; lastReason = ''; toast('Kick address renewed: starting again', 2500); continue; }
+          }
           if (it.refused) break; // Kick/Twitch refused this source: say so now (Play direct stays your choice)
           if (it.viaRelay && attempt < 3) {
             toast('Mac relay slow (' + (lastReason || 'error') + '): trying the relay again (' + (attempt + 1) + '/3)', 3500);
