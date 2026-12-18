@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-17 a';
+const VERSION = '2026-12-18 a';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -475,16 +475,43 @@ async function liveSession(pf, id, tierName) {
 // at ~0.3-0.5x real time on the busy Mac (pieces came 3-19 s late). Now, when the viewer waits for a piece and the
 // encoder runs below 1.1x, it restarts at that piece one preset faster (fast, then veryfast: same size and bit rate,
 // a little less detail per bit), remembered for 30 min so the next video starts there. Reported once ('vod-slow').
+// 12-18: that alone did not help. After the step to 'veryfast' (14:38 UTC) the same video kept coming at ~0.3x real
+// time for 30 min (pieces 8-16 s late, 3-7 pauses every 2 min), exactly as at 'medium' before: the encoder was waiting
+// for the source download, not for the CPU (veryfast on 360p runs ~10x on 2 cores). And the check read ffmpeg's
+// average speed since its start, so 12 s after a restart the start-up time alone read as '0.379x' and forced a
+// second restart. Now the speed is measured over the last 8+ s, together with the CPU time ffmpeg used in that
+// window (ps, local): a busy encoder (>= 0.9 core) is CPU-bound -> faster preset as before; an idle one is waiting
+// for its download -> no restart and no detail lost, reported once as vod-slow cause 'source' for the daily review.
 const VOD_PRESETS = ['medium', 'fast', 'veryfast'];
 const vodSlow = { at: 0, preset: VOD_PRESETS[0] };
+function cpuSecOf(pid) { // CPU seconds used so far by one process (ps prints [[dd-]hh:]mm:ss[.cc])
+  try {
+    const t = execFileSync('ps', ['-o', 'time=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 }).trim();
+    const [d, rest] = t.includes('-') ? t.split('-') : ['0', t];
+    return rest.split(':').reduce((a, x) => a * 60 + parseFloat(x), 0) + 86400 * +d;
+  } catch (e) { return NaN; }
+}
 function vodSpeedCheck(s, k) {
-  if (!s.ff || ENCODER !== 'libx265' || s.tier.audio || Date.now() - s.spawnedAt < 12000) return false;
-  const pr = progressOf(s), i = VOD_PRESETS.indexOf(s.preset);
-  if (!(pr.speed > 0) || pr.speed >= 1.1 || i < 0 || i >= VOD_PRESETS.length - 1) return false;
-  const from = s.preset; s.preset = VOD_PRESETS[i + 1]; vodSlow.at = Date.now(); vodSlow.preset = s.preset;
-  const load = os.loadavg()[0];
-  log('video encoder too slow (' + pr.speed + 'x, load ' + load.toFixed(1) + ' on ' + os.cpus().length + ' cores): ' + from + ' -> ' + s.preset);
-  if (!s.slowReported) { s.slowReported = true; report('vod-slow', { key: s.key, speed: pr.speed, from, to: s.preset, load1: +load.toFixed(2), cores: os.cpus().length }); }
+  if (!s.ff || ENCODER !== 'libx265' || s.tier.audio || Date.now() - s.spawnedAt < 15000) return false;
+  const now = Date.now(), pr = progressOf(s), cpu = cpuSecOf(s.ff.pid), m = s.mark;
+  if (!m || m.ff !== s.ff) { s.mark = { ff: s.ff, at: now, enc: pr.enc, cpu }; return false; }
+  const wall = (now - m.at) / 1000;
+  if (wall < 8) return false;
+  const speed = +((pr.enc - m.enc) / wall).toFixed(2), cores = +((cpu - m.cpu) / wall).toFixed(2);
+  s.mark = { ff: s.ff, at: now, enc: pr.enc, cpu };
+  if (!(pr.enc > 0) || speed >= 1.1) return false;
+  const load = os.loadavg()[0], ncpu = os.cpus().length;
+  const cause = cores >= 0.9 || load >= ncpu * 0.8 || isNaN(cores) ? 'cpu' : 'source';
+  const i = VOD_PRESETS.indexOf(s.preset);
+  const step = cause === 'cpu' && i >= 0 && i < VOD_PRESETS.length - 1;
+  const from = s.preset;
+  if (step) { s.preset = VOD_PRESETS[i + 1]; vodSlow.at = now; vodSlow.preset = s.preset; }
+  if (step || s.slowCause !== cause) {
+    log('video encoder slow (' + speed + 'x over ' + Math.round(wall) + ' s, ffmpeg ' + cores + ' cores, load ' + load.toFixed(1) + ' on ' + ncpu + '): ' +
+      (step ? from + ' -> ' + s.preset : cause === 'source' ? 'waiting for the source download, preset kept' : 'already at ' + from));
+  }
+  if (s.slowCause !== cause) { s.slowCause = cause; report('vod-slow', { key: s.key, cause, speed, ffCores: cores, from, to: s.preset, load1: +load.toFixed(2), cores: ncpu, src: String(s.src || '').split('/')[2] || '' }); }
+  if (!step) return false;
   vodEncodeFrom(s, k);
   return true;
 }
