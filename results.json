@@ -93,6 +93,15 @@
  "wins": [
   {
    "date": "2026-12-19",
+   "text": "Survives calls",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "App",
+   "v": "12-19 d",
+   "measured": false
+  },
+  {
+   "date": "2026-12-19",
    "text": "Sharp on reopen",
    "result": "measuring",
    "state": "Live",
@@ -134,15 +143,6 @@
    "part": "App",
    "v": "12-18",
    "measured": true
-  },
-  {
-   "date": "2026-12-18",
-   "text": "Replay restarts",
-   "result": "measuring",
-   "state": "Live",
-   "part": "Relay",
-   "v": "12-18 a",
-   "measured": false
   }
  ],
  "next": {

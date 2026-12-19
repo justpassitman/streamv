@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-19 c';
+  const APP_VERSION = '2026-12-19 d';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -3001,7 +3001,7 @@
             fbPiece(d.frag.level, st.loaded || st.total || 0, (ld.first || 0) - (ld.start || 0), (ld.end || 0) - (ld.start || 0), d.frag.duration || 0);
           } catch (e) { /* ignore */ }
         });
-        let netFails = [], refusalAsked = false;
+        let refusalAsked = false; netFails = [];
         hls.on(Hls.Events.ERROR, (_, d) => {
           const code = (d.response && d.response.code) || 0;
           let host = '', eu = ''; try { eu = (d.frag && d.frag.url) || (d.context && d.context.url) || d.url || ''; host = new URL(eu).host; } catch (e) { /* ignore */ }
@@ -3010,6 +3010,9 @@
           // connection never triggered the wake + reconnect, and the /health probe never ran
           const viaHub = /^https:\/\/streamlens\.sy91es\.workers\.dev\/hub\//.test(eu), relayReq = it.viaRelay && (viaHub || /trycloudflare\.com$/.test(host));
           fbError([d.details || d.type, code, host.replace(/^[^.]+\./, '*.'), d.fatal ? 1 : 0, Math.round(v.currentTime)]);
+          if (link.down) return; // the phone has no connection: the guard holds the player and resumes it
+          // status 0 on a running stream: first make sure the phone itself is online (a call can cut mobile data)
+          if (started && code === 0 && /Error$/.test(d.details || '') && navigator.onLine === false) { linkLost('offline'); return; }
           // the Mac relay restarted (new tunnel address: 530) or is resting (503): wake it and reconnect to it
           // pieces that don't extend the video (the relay's timeline jumped, e.g. around a Twitch ad break): after
           // 3 in 20 s, restart cleanly instead of looping (12-11: 23 in a row, the player stuck)
@@ -3020,9 +3023,12 @@
           // status 0 from the relay = no answer we can read (Cloudflare's own error page, or the Mac never answered):
           // one quick look at the relay's /health tells the self-review which (recorded as 'relayHealth')
           const relayFix = () => {
-            if (Date.now() - relayFixAt <= 15000 || Date.now() - lastReload <= 20000) return;
+            if (Date.now() - relayFixAt <= 15000 || Date.now() - lastReload <= 20000 || link.down) return;
             relayFixAt = Date.now();
-            (async () => { lastWake = 0; await relayWake(); if (relay.ok && current === it) reloadStream('reconnecting to your Mac'); })();
+            (async () => {
+              if (!(await linkUp())) { linkLost('relay'); return; } // the phone is offline, not the Mac
+              lastWake = 0; await relayWake(); if (relay.ok && current === it && !link.down) reloadStream('reconnecting to your Mac');
+            })();
           };
           // hub path: a 5xx can be the Mac's encoder being late ('piece not ready', hls.js retries it) or the Mac's
           // connection being gone ('Mac not connected'); one /health look through the hub tells which, and only a
@@ -3030,9 +3036,14 @@
           if (relayReq && (code === 0 || (viaHub && code >= 500)) && /Error$/.test(d.details || '') && Date.now() - relayProbeAt > 30000) {
             relayProbeAt = Date.now(); const t0 = Date.now(), pu = viaHub ? eu.match(/^https:\/\/[^/]+\/hub\/[A-Z2-9]+/)[0] : relay.url;
             fetchT(pu + '/health?k=' + relayCode(), {}, 6000).then((h) => { fbError(['relayHealth', h.status, host.replace(/^[^.]+\./, '*.'), 0, Date.now() - t0]); if (viaHub && !h.ok) relayFix(); })
-              .catch(() => { if (!viaHub) relay.deadUrl = relay.url; fbError(['relayHealth', 0, host.replace(/^[^.]+\./, '*.'), 0, Date.now() - t0]); if (viaHub) relayFix(); });
+              .catch(() => {
+                fbError(['relayHealth', 0, host.replace(/^[^.]+\./, '*.'), 0, Date.now() - t0]);
+                // no answer at all: mark the relay dead only if the phone itself is online
+                linkThen('health', () => { if (!viaHub) relay.deadUrl = relay.url; if (viaHub) relayFix(); });
+              });
           }
-          if (relayReq && !viaHub && [0, 502, 503, 530].includes(code)) relayFix();
+          if (relayReq && !viaHub && [502, 503, 530].includes(code)) relayFix();
+          else if (relayReq && !viaHub && code === 0) linkThen('tunnel', relayFix);
           // the relay answered 502 before the first picture: read its reason once. A source Kick/Twitch refused
           // (12-16: a Kick video, 403 from the proxy and from the Mac) won't start on retries either, so stop now
           // with the real reason instead of 45 s x 3 attempts of 'Mac relay too slow'
@@ -3048,11 +3059,16 @@
           if (!d.fatal) return;
           if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); } catch (e) { /* ignore */ } }
           else if (started && d.type === Hls.ErrorTypes.NETWORK_ERROR) {
-            const now = Date.now(); netFails = netFails.filter((t) => now - t < 30000).concat(now);
-            // an expired or refused address (Kick videos get a fresh one per view): get a new one and continue
-            // from the same spot; otherwise just retry the download
-            if ([401, 403, 404, 410].includes(code) || (it.pf === 'kk' && it.vod) || netFails.length >= 2) reloadStream('refreshing the video');
-            else { try { hls.startLoad(); } catch (e) { /* ignore */ } }
+            const act = () => {
+              if (current !== it || link.down) return;
+              const now = Date.now(); netFails = netFails.filter((t) => now - t < 30000).concat(now);
+              // an expired or refused address (Kick videos get a fresh one per view): get a new one and continue
+              // from the same spot; otherwise just retry the download
+              if ([401, 403, 404, 410].includes(code) || (it.pf === 'kk' && it.vod) || netFails.length >= 2) reloadStream('refreshing the video');
+              else { try { hls.startLoad(); } catch (e) { /* ignore */ } }
+            };
+            // no answer at all (status 0): first check the phone's connection; offline = hold, never a restart
+            if (code === 0) linkThen('fatal', act); else act();
           }
           else if (!started) v.dispatchEvent(new Event('error'));
         });
@@ -3073,6 +3089,7 @@
       twEvent = 'buffering'; if (started && !stallSince) stallSince = Date.now();
       setLoading(true);
       if (Date.now() - seekAt < 20000) return; // waiting right after a jump is normal
+      if (link.down || Date.now() - linkBackAt < 15000) return; // no connection (or just back): not a slow link, don't lower the picture
       if (started) netStall();
       if (started && hls) smoothStall(v);
     });
@@ -3111,8 +3128,75 @@
     } catch (e) { /* ignore */ }
     return 0;
   }
+  // ===== Connection guard (12-19, owner: a phone call with Wi-Fi off cut the phone's mobile data) =====
+  // Every request then fails at once with status 0 (reports 555-559: frag/level errors in 0.3 s), which looked
+  // like a broken Mac relay: the app restarted the stream twice in 25 s (8-10 s each), fell to 'slow' and came
+  // back late behind live. Now a status-0 failure first checks the phone's own connection (tiny /ping). If the
+  // phone is offline: keep the player and what it holds, stop loading, change nothing (no restart, no relay
+  // 'failure', no lower level), check again with backoff (2 s -> 15 s max), and when the link is back continue
+  // in place and, on live, jump to the live point. A call that only pauses the video (data still up) is held
+  // the same way instead of being 'restarted'.
+  const PING_URL = 'https://streamlens.sy91es.workers.dev/ping';
+  const link = { down: false, since: 0, wait: 2000, timer: 0, why: '', held: 0 };
+  let linkBackAt = 0;
+  async function linkUp() {
+    if (navigator.onLine === false) return false;
+    try { const r = await fetchT(PING_URL + '?t=' + Date.now(), { cache: 'no-store' }, 4000); return r.ok; } catch (e) { return false; }
+  }
+  function linkLost(why) {
+    if (link.down || !playingIt || view !== 'player') return;
+    link.down = true; link.since = Date.now(); link.wait = 2000; link.why = why;
+    fbError(['linkDown', 0, why, 0, 0]);
+    try { if (hls) hls.stopLoad(); } catch (e) { /* ignore */ }
+    setPlayerMsg('No connection on the phone (call?) · the stream resumes by itself'); setLoading(true); showUI();
+    clearTimeout(link.timer); link.timer = setTimeout(linkCheck, link.wait);
+  }
+  async function linkCheck() {
+    if (!link.down) return;
+    clearTimeout(link.timer);
+    if (await linkUp()) { linkBack(); return; }
+    link.wait = Math.min(15000, link.wait * 2); link.timer = setTimeout(linkCheck, link.wait);
+  }
+  // back after a gap: nothing counts as a failure, and a live stream jumps to the live point in place
+  function afterGap(secs) {
+    const now = Date.now(); lastProgress = now; stallSince = 0; autoResumes = []; relayProbeAt = now; relayFixAt = now; netFails = [];
+    const it = playingIt, v = $('pl-box').querySelector('video');
+    if (!it || !v) return;
+    if (!it.vod && secs > 6) goLive(v);
+    try { twp.play(); } catch (e) { /* ignore */ }
+  }
+  function linkBack() {
+    const secs = Math.round((Date.now() - link.since) / 1000);
+    link.down = false; clearTimeout(link.timer); linkBackAt = Date.now();
+    fbError(['linkBack', 0, link.why, 0, secs]);
+    setPlayerMsg(''); setLoading(false);
+    try { if (hls) hls.startLoad(); } catch (e) { /* ignore */ }
+    afterGap(secs);
+    if (secs > 6) toast('Connection back · ' + (playingIt && !playingIt.vod ? 'jumped to live' : 'resuming'), 2500);
+  }
+  // live: once a fresh playlist is in, jump to the live point (no restart: the player and the Mac stay as they are)
+  function goLive(v) {
+    if (!hls) return;
+    let done = false;
+    const jump = () => {
+      if (done || !hls) return; done = true;
+      try { const p = hls.liveSyncPosition; if (isFinite(p) && p > v.currentTime + 4) { seekAt = Date.now(); v.currentTime = p; } } catch (e) { /* ignore */ }
+    };
+    try { hls.once(Hls.Events.LEVEL_UPDATED, jump); } catch (e) { /* ignore */ }
+    setTimeout(jump, 6000);
+  }
+  // a status-0 failure: is it the phone's connection (hold) or really the relay/source (the usual handling)?
+  function linkThen(why, otherwise) {
+    if (link.down) return;
+    linkUp().then((ok) => { if (link.down) return; if (!ok) linkLost(why); else if (otherwise) otherwise(); });
+  }
+  let netFails = [];
+  window.addEventListener('offline', () => linkLost('offline'));
+  window.addEventListener('online', () => { if (link.down) linkCheck(); });
+
   async function reloadStream(why) {
     const it = playingIt;
+    if (link.down) return; // no connection: a restart can't load anything and would throw away what the player holds
     if (!it || reloading || current !== it || view !== 'player') return;
     reloading = true; lastReload = Date.now(); stallSince = 0; relay.t = 0;
     const gen = ++reloadGen;
@@ -3168,14 +3252,22 @@
     if (!it || !twp || reloading || view !== 'player' || current !== it) return;
     const v = $('pl-box').querySelector('video'); if (!v || v.ended) return;
     const now = Date.now();
+    if (link.down) return; // no connection on the phone: the connection guard holds and resumes
     // 1) unwanted pause
     if (smooth.holding) return;
     if (v.paused && !userPaused) {
       autoResumes = autoResumes.filter((t) => now - t < 60000);
       if (autoResumes.length < 6) { autoResumes.push(now); try { twp.play(); } catch (e) { /* ignore */ } }
-      else if (now - lastReload > 30000) reloadStream('restarting');
+      else if (aheadOf(v) > 2) {
+        // the phone keeps pausing it with video still loaded (a call takes the sound): a restart can't help.
+        // Keep trying to play; when it plays again, a live stream jumps to the live point
+        if (!link.held) { link.held = now; setPlayerMsg('Paused by the phone (call?) · resumes by itself'); fbError(['heldPause', 0, '', 0, 0]); }
+        try { twp.play(); } catch (e) { /* ignore */ }
+      }
+      else if (now - lastReload > 30000) linkThen('pause', () => reloadStream('restarting'));
       return;
     }
+    if (link.held) { const secs = Math.round((now - link.held) / 1000); link.held = 0; setPlayerMsg(''); fbError(['heldBack', 0, '', 0, secs]); afterGap(secs); return; }
     if (v.paused) { lastProgress = now; return; } // a pause isn't a frozen picture: don't 'reconnect' right after resuming
     // 3) stuck buffering, or the picture froze without a buffering event
     if (now - seekAt < 20000) return; // just jumped: give the new spot time to load
@@ -3184,7 +3276,7 @@
       if (!it.forceDirect) findRelay(true).then((r) => { if (r && current === it && !it.viaRelay && !reloading) { toast('Mac relay is back: switching to 600×338', 2500); reloadStream('switching to your Mac relay'); } });
     }
     const stuck = (stallSince && now - stallSince > 25000) || (now - lastProgress > 30000);
-    if (stuck && now - lastReload > 20000) { reloadStream('reconnecting'); return; }
+    if (stuck && now - lastReload > 20000) { linkThen('stuck', () => reloadStream('reconnecting')); lastReload = now; return; }
     // 2) drifting behind live
     if (!it.vod) {
       const lat = liveLatency();
