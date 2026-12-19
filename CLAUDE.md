@@ -74,3 +74,22 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
    it, the scheduled tasks use this id): `reports` (StreamLens sessions, relay reports, also SpeedLens tests), `relays` (code, tunnel url, enabled), `meta`. StreamLens sessions with
    `engine` starting with `relay-` went through the Mac relay (4 s pieces, 600x338 HEVC, levels lo/hi/max);
    others are direct Twitch/Kick (2 s pieces for Twitch, 10 s for Kick videos).
+7. The owner and how he works (written 2026-12-19 by the main chat before he moved to Claude Code; every session follows it):
+   - France (Europe/Paris), writes English or French: answer in his language. He vibe codes: implement without waiting
+     for approval, be thorough and proactive, never lazy; don't ask for confirmation of things he already asked for.
+   - Everything free: no paid API, service or plan (no paid Gemini). No fake, estimated or invented features or numbers.
+   - No subagents / multi-agents (they burned his credits). Efficient, no useless steps.
+   - Never 160p (minHeight 360). The Mac relay must never disturb the Mac's network (see 4).
+   - Don't describe his emotions. Words on screens: first say what a thing is (the label), then the thing itself.
+   - Hardware: Meta Ray-Ban Display glasses + Neural Band, iPhone Duo, always-on MacBook Pro M1 behind Hotspot Shield
+     VPN (relay folder ~/.streamlens-relay). Black is transparent on the glasses.
+   - His other apps, same theme "Night City 2" (Cyberpunk 2077 with neon blue instead of red, the owner's Gemini art,
+     seasonal themes by date): TubeLens (repo yt-webapp), RideLens (ride-webapp), SpeedLens (speedlens). The theme and
+     the Gemini art are his: never redesign them on your own.
+   - Art comes from Gemini (free) by hand: folder ~/Documents/Claude on his Mac: "1 - Prompts to paste in Gemini"
+     (one folder per job: prompt.txt + a "reference - ..." image), "2 - Drop Gemini images here", "3 - Archive"
+     (move a job there after he says done). Ask for many pieces in one picture and cut them, to save his free quota.
+   - iPhone widget "StreamLens Results" = claude.ai artifact fb5062c3-69be-4f64-b46d-9f5aa584a892; it reads
+     results.json (see 4), so the widget follows the repo without being republished.
+   - The scheduled task "StreamLens daily review" is a cloud scheduled task (id trig_016uBky1qbgjb1ss4n1Udt3d,
+     09:16 Paris). It is paused since 2026-12-18 by the owner's wish: he runs it by hand. Don't turn it back on unless he asks.
