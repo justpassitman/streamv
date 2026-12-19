@@ -1,161 +1,161 @@
 {
- "updated": "2026-12-19T10:24:00Z",
- "metrics": [
-  {
-   "key": "pauses",
-   "label": "Pauses /10 min",
-   "now": 4.9,
-   "before": 11.8,
-   "unit": "",
-   "better": "down"
+  "updated": "2026-12-19T10:24:00Z",
+  "metrics": [
+    {
+      "key": "pauses",
+      "label": "Pauses /10 min",
+      "now": 4.9,
+      "before": 11.8,
+      "unit": "",
+      "better": "down"
+    },
+    {
+      "key": "start",
+      "label": "Start time",
+      "now": 12.1,
+      "before": null,
+      "unit": "s",
+      "better": "down"
+    },
+    {
+      "key": "top",
+      "label": "Top quality",
+      "now": 27,
+      "before": 10,
+      "unit": "%",
+      "better": "up"
+    },
+    {
+      "key": "failed",
+      "label": "Failed starts",
+      "now": 54,
+      "before": null,
+      "unit": "%",
+      "better": "down"
+    }
+  ],
+  "watched": {
+    "now": 500,
+    "before": 163
   },
-  {
-   "key": "start",
-   "label": "Start time",
-   "now": 12.1,
-   "before": null,
-   "unit": "s",
-   "better": "down"
-  },
-  {
-   "key": "top",
-   "label": "Top quality",
-   "now": 27,
-   "before": 10,
-   "unit": "%",
-   "better": "up"
-  },
-  {
-   "key": "failed",
-   "label": "Failed starts",
-   "now": 54,
-   "before": null,
-   "unit": "%",
-   "better": "down"
+  "days": [
+    {
+      "d": "2026-12-10",
+      "min": 73,
+      "pauses": 17.7
+    },
+    {
+      "d": "2026-12-11",
+      "min": 90,
+      "pauses": 7.1
+    },
+    {
+      "d": "2026-12-12",
+      "min": 21,
+      "pauses": 0.5
+    },
+    {
+      "d": "2026-12-14",
+      "min": 152,
+      "pauses": 0.3
+    },
+    {
+      "d": "2026-12-15",
+      "min": 145,
+      "pauses": 8.8
+    },
+    {
+      "d": "2026-12-16",
+      "min": 55,
+      "pauses": 1.5
+    },
+    {
+      "d": "2026-12-17",
+      "min": 62,
+      "pauses": 15.6
+    },
+    {
+      "d": "2026-12-18",
+      "min": 58,
+      "pauses": 0.9
+    },
+    {
+      "d": "2026-12-19",
+      "min": 8,
+      "pauses": 2.4
+    }
+  ],
+  "live": [
+    {
+      "text": "Relay 12-19 c",
+      "state": "live on the Mac"
+    },
+    {
+      "text": "App 12-19 f",
+      "state": "live"
+    },
+    {
+      "text": "Server 12-19",
+      "state": "live"
+    }
+  ],
+  "wins": [
+    {
+      "date": "2026-12-19",
+      "text": "Quicker starts",
+      "result": "measuring",
+      "state": "Live",
+      "part": "Server",
+      "v": "12-19",
+      "measured": false
+    },
+    {
+      "date": "2026-12-19",
+      "text": "Faster pieces",
+      "result": "measuring",
+      "state": "Live",
+      "part": "Relay",
+      "v": "12-19 c",
+      "measured": false
+    },
+    {
+      "date": "2026-12-19",
+      "text": "Survives calls",
+      "result": "measuring",
+      "state": "Live",
+      "part": "App",
+      "v": "12-19 d",
+      "measured": false
+    },
+    {
+      "date": "2026-12-19",
+      "text": "Sharp on reopen",
+      "result": "Top 73% was 26",
+      "part": "App",
+      "v": "12-19 c",
+      "measured": true
+    },
+    {
+      "date": "2026-12-19",
+      "text": "Replays no gaps",
+      "result": "measuring",
+      "state": "Live",
+      "part": "Relay",
+      "v": "12-19 b",
+      "measured": false
+    },
+    {
+      "date": "2026-12-19",
+      "text": "Mac: 1 stream",
+      "result": "measuring",
+      "state": "Live",
+      "part": "Relay",
+      "v": "12-19 a",
+      "measured": false
+    }
+  ],
+  "next": {
+    "text": "Fewer fallbacks",
+    "why": "26 relay starts fell back to direct as 'too slow' in 7 d (none since 12-19 a)"
   }
- ],
- "watched": {
-  "now": 500,
-  "before": 163
- },
- "days": [
-  {
-   "d": "2026-12-10",
-   "min": 73,
-   "pauses": 17.7
-  },
-  {
-   "d": "2026-12-11",
-   "min": 90,
-   "pauses": 7.1
-  },
-  {
-   "d": "2026-12-12",
-   "min": 21,
-   "pauses": 0.5
-  },
-  {
-   "d": "2026-12-14",
-   "min": 152,
-   "pauses": 0.3
-  },
-  {
-   "d": "2026-12-15",
-   "min": 145,
-   "pauses": 8.8
-  },
-  {
-   "d": "2026-12-16",
-   "min": 55,
-   "pauses": 1.5
-  },
-  {
-   "d": "2026-12-17",
-   "min": 62,
-   "pauses": 15.6
-  },
-  {
-   "d": "2026-12-18",
-   "min": 58,
-   "pauses": 0.9
-  },
-  {
-   "d": "2026-12-19",
-   "min": 8,
-   "pauses": 2.4
-  }
- ],
- "live": [
-  {
-   "text": "Relay 12-19 c",
-   "state": "live on the Mac"
-  },
-  {
-   "text": "App 12-19 f",
-   "state": "live"
-  },
-  {
-   "text": "Server 12-19",
-   "state": "live"
-  }
- ],
- "wins": [
-  {
-   "date": "2026-12-19",
-   "text": "Faster pieces",
-   "result": "measuring",
-   "state": "Live",
-   "part": "Relay",
-   "v": "12-19 c",
-   "measured": false
-  },
-  {
-   "date": "2026-12-19",
-   "text": "Survives calls",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-19 d",
-   "measured": false
-  },
-  {
-   "date": "2026-12-19",
-   "text": "Sharp on reopen",
-   "result": "Top 73% was 26",
-   "part": "App",
-   "v": "12-19 c",
-   "measured": true
-  },
-  {
-   "date": "2026-12-19",
-   "text": "Replays no gaps",
-   "result": "measuring",
-   "state": "Live",
-   "part": "Relay",
-   "v": "12-19 b",
-   "measured": false
-  },
-  {
-   "date": "2026-12-19",
-   "text": "Mac: 1 stream",
-   "result": "measuring",
-   "state": "Live",
-   "part": "Relay",
-   "v": "12-19 a",
-   "measured": false
-  },
-  {
-   "date": "2026-12-18",
-   "text": "Kick no cutoffs",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-18 b",
-   "measured": false
-  }
- ],
- "next": {
-  "text": "Fewer fallbacks",
-  "why": "26 relay starts fell back to direct as 'too slow' in 7 d (none since 12-19 a)"
- }
 }

@@ -90,17 +90,50 @@ export class RelayHub {
     // kept dying or never answering; this connection is the one that never failed. Request: text 'req <id> <path>';
     // answer: binary [u32 id][u16 status][u16 type length][type][body].
     if (url.pathname === '/proxy') {
-      const socks = this.state.getWebSockets();
-      if (!socks.length) return new Response('Mac not connected', { status: 503 });
-      const id = this.nextId++ % 4000000000, p = url.searchParams.get('p') || '/';
-      const ans = new Promise((res) => { const t = setTimeout(() => { this.pending.delete(id); res(null); }, 45000); this.pending.set(id, (a) => { clearTimeout(t); res(a); }); });
-      try { socks[0].send('req ' + id + ' ' + p); } catch (e) { this.pending.delete(id); return new Response('Mac not connected', { status: 503 }); }
-      const a = await ans;
+      const p = url.searchParams.get('p') || '/';
+      // a header asked for ahead (see below): already here, or on its way
+      const pre = this.early && this.early.get(p);
+      let a = null;
+      if (pre) { this.early.delete(p); if (Date.now() - pre.t < 20000) { a = await pre.ans; if (a && (a.stream || a.status !== 200)) a = null; } }
+      if (!a) {
+        const r = this.ask(p);
+        if (r === 'offline') return new Response('Mac not connected', { status: 503 });
+        a = await r;
+      }
       if (!a) return new Response('Mac did not answer in time', { status: 504 });
+      // Live start (12-19 f): after the quality's list, the player asks for the stream header (init.mp4) and only
+      // then for the first piece: two trips to the Mac one after the other (behind its VPN, ~0.5-2 s each; start
+      // reports 550-558: 2.4-6.1 s from 'level' to 'piece'). The header is ~1 KB and always asked next, so the
+      // server asks the Mac for it now, while the list goes to the glasses; it is used once, within 20 s.
+      const lm = a.status === 200 && !a.stream && p.match(/^(\/live\/[a-z]+\/[^/?]+\/[a-z]+\/)index\.m3u8/);
+      if (lm) {
+        const im = new TextDecoder().decode(a.body).match(/URI="(init\.mp4[^"]*)"/);
+        if (im) {
+          // only on a start or a switch (no list for this quality in 30 s): the player reloads a live list every
+          // ~4 s and must not cause a header request each time. A header from an older list that was never used is
+          // dropped, so one from a restarted encoder is never served.
+          const ip = lm[1] + im[1], now = Date.now();
+          this.early = this.early || new Map(); this.lists = this.lists || new Map();
+          for (const [k, v] of this.early) if (now - v.t > 20000) this.early.delete(k);
+          for (const [k, v] of this.lists) if (now - v > 60000) this.lists.delete(k);
+          const prev = this.lists.get(lm[1]); this.lists.set(lm[1], now);
+          this.early.delete(ip);
+          if (!prev || now - prev > 30000) { const r = this.ask(ip); if (r !== 'offline') this.early.set(ip, { t: now, ans: r }); }
+        }
+      }
       if (a.stream) return new Response(a.stream, { status: a.status, headers: { 'Content-Type': a.type || 'application/octet-stream', 'Cache-Control': 'no-store' } });
       return new Response(a.body, { status: a.status, headers: { 'Content-Type': a.type || 'application/octet-stream', 'Content-Length': String(a.body.byteLength), 'Cache-Control': 'no-store' } });
     }
     return new Response('not found', { status: 404 });
+  }
+  // one request to the Mac over its hub WebSocket: a promise of its answer (null after 45 s), or 'offline'
+  ask(p) {
+    const socks = this.state.getWebSockets();
+    if (!socks.length) return 'offline';
+    const id = this.nextId++ % 4000000000;
+    const ans = new Promise((res) => { const t = setTimeout(() => { this.pending.delete(id); res(null); }, 45000); this.pending.set(id, (a) => { clearTimeout(t); res(a); }); });
+    try { socks[0].send('req ' + id + ' ' + p); } catch (e) { this.pending.delete(id); return 'offline'; }
+    return ans;
   }
   async webSocketMessage(ws, m) {
     if (typeof m !== 'string') {
