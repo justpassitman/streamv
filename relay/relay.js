@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 a';
+const VERSION = '2026-12-19 b';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -537,7 +537,7 @@ async function vodSession(pf, id, tierName) {
 }
 function vodEncodeFrom(s, k) {
   if (s.ff) { try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ } }
-  s.from = k; s.exited = undefined; s.spawnedAt = Date.now(); s.firstDone = false;
+  s.from = k; s.exited = undefined; s.spawnedAt = Date.now(); s.firstDone = false; s.parked = false;
   try { fs.unlinkSync(path.join(s.dir, 'progress.txt')); } catch (e) { /* none */ }
   const t0 = k * SEG;
   // read the source a bit faster than real time so a reserve builds up, without racing hours ahead
@@ -755,7 +755,12 @@ async function handle(req, res) {
   if (!s.firstDone && k === s.from) { s.firstDone = true; measured('first', (Date.now() - s.spawnedAt) / 1000); }
   vodTrim(s, k);
   // racing too far ahead of the viewer: pause the encoder until it is needed again
-  if (s.ff && produced(s) > k + 60) { try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ } s.ff = null; }
+  const pr = produced(s);
+  if (s.ff && pr > k + 60) { try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ } s.ff = null; s.parked = true; }
+  // ...and resume it while 20 pieces (80 s) are still ready, right after the last one. Before (12-19 review), it only
+  // restarted when the player asked for a missing piece, i.e. with just the player's 40 s reserve left, every ~4 min
+  // of a long video: a cold start (source + first piece, ~15 s, more on a busy Mac) right where a pause costs most.
+  else if (!s.ff && s.parked && pr >= k && pr < k + 20 && pr < s.count - 1) vodEncodeFrom(s, pr + 1);
   return send(res, 200, fs.readFileSync(f), 'video/mp4');
 }
 // a stream request that fails is reported (at most one every 2 min, with the log's end) so the self-review can see

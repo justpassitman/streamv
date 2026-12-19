@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-19 a';
+  const APP_VERSION = '2026-12-19 b';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2419,6 +2419,7 @@
   function loadTick() {
     const m = $('load-msg');
     if ($('spinner').hidden || view !== 'player') { m.hidden = true; return; }
+    if (document.hidden) return; // display off: nothing to show, skip the 4-a-second work (battery)
     const v = $('pl-box').querySelector('video');
     const now = performance.now();
     const pr = dl.prog;
@@ -3589,10 +3590,10 @@
     try {
       if (current.vod) {
         const t = twp.getCurrentTime(), d = twp.getDuration() || current.seconds;
-        updateProgress(t, d);
+        if (!document.hidden) updateProgress(t, d); // display off (double tap): keep saving the spot, skip drawing
         if (++tick % 10 === 0 && isPlaying()) savePos(current.vid, t, d);
       }
-      showActualQuality();
+      if (!document.hidden) showActualQuality();
     } catch (e) { /* ignore */ }
   }, 500);
 

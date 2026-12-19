@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-19T05:00:00Z",
+ "updated": "2026-12-19T05:05:00Z",
  "metrics": [
   {
    "key": "pauses",
@@ -93,6 +93,15 @@
  "wins": [
   {
    "date": "2026-12-19",
+   "text": "Replays no gaps",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "Relay",
+   "v": "12-19 b",
+   "measured": false
+  },
+  {
+   "date": "2026-12-19",
    "text": "Mac: 1 stream",
    "result": "measuring",
    "state": "Live",
@@ -128,7 +137,7 @@
   },
   {
    "date": "2026-12-14",
-   "text": "Pauses \u221298%",
+   "text": "Pauses −98%",
    "result": "was 17.1 /10m",
    "measured": true
   }
