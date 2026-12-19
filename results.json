@@ -87,11 +87,11 @@
   ],
   "live": [
     {
-      "text": "Relay 12-19 h",
+      "text": "Relay 12-19 k",
       "state": "live on the Mac"
     },
     {
-      "text": "App 12-19 k",
+      "text": "App 12-19 l",
       "state": "live"
     },
     {
@@ -102,11 +102,20 @@
   "wins": [
     {
       "date": "2026-12-19",
-      "text": "Ultra + 1080p",
+      "text": "Auto recovery",
+      "result": "measuring",
+      "state": "Live",
+      "part": "App",
+      "v": "12-19 l",
+      "measured": false
+    },
+    {
+      "date": "2026-12-19",
+      "text": "Ultra + 720p",
       "result": "measuring",
       "state": "Live",
       "part": "Relay",
-      "v": "12-19 g",
+      "v": "12-19 k",
       "measured": false
     },
     {
@@ -143,15 +152,6 @@
       "state": "Live",
       "part": "Relay",
       "v": "12-19 c",
-      "measured": false
-    },
-    {
-      "date": "2026-12-19",
-      "text": "Survives calls",
-      "result": "measuring",
-      "state": "Live",
-      "part": "App",
-      "v": "12-19 d",
       "measured": false
     }
   ],
