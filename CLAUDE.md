@@ -57,7 +57,7 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
    - The relay must never disturb the owner's Mac network (he runs Chrome streams on it, behind a VPN): while resting
      it has no tunnel and downloads nothing; never add background downloads, tests or retries without backoff.
      The quality lab is disabled (owner opt-in only, CONF.lab) after it coincided with a network outage.
-     While streaming, the network guard (relay.js) must stay: one source at a time, sources <= 2.5 Mb/s (exception, owner's order 2026-12-19: top/ultra take the best source under 4.5 Mb/s, i.e. 720p60, with an automatic fall back to 480p for 30 min if its encoder stops or runs below real time; CONF.bigSource=false turns it off), <= 6 encoder
+     While streaming, the network guard (relay.js) must stay: one source at a time, sources <= 2.5 Mb/s (exception, owner's order 2026-12-19: top/ultra take the BEST source, up to 1080p; never a blanket roll back: per stream, a measured step (CPU-bound -> faster preset; download-starved or repeated stops -> one source rung lower), reported as 'big-source-step'; CONF.bigSource=false turns it off), <= 6 encoder
      starts a minute, circuit breaker on failures. Never weaken it.
    - `worker.js` (stream proxy, Workers Builds deploys it from this repo on push).
    - `server/worker.js`: the StreamLens server (worker `streamlens`, https://streamlens.sy91es.workers.dev): reports,
@@ -82,6 +82,8 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
      for approval, be thorough and proactive, never lazy; don't ask for confirmation of things he already asked for.
    - Owner's order 2026-12-19: always push tested improvements live (to `main`, which Pages/Workers deploy) without
      waiting for his approval; then verify they are served (version.json, /ping, relay 'start' report).
+   - Owner's order 2026-12-19: never blindly roll back a change or a quality step (no blanket timers that lock features
+     out); fix the cause, adapt per case from measurements, and report what was adapted.
    - Many improvements land every day: judge a problem only on sessions played on the current version of that part;
      older reports are background, not proof that the problem still exists.
    - Everything free: no paid API, service or plan (no paid Gemini). No fake, estimated or invented features or numbers.

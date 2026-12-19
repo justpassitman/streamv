@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 k';
+const VERSION = '2026-12-19 l';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -366,8 +366,13 @@ function pickVariant(m, mu, tier) {
   // half the download and decode of 1080p60; the lab gain was measured with 720p), and a live check (bigCheck):
   // an encoder on a big source that stops or runs below real time goes back to the 480p source by itself and the
   // big source rests 30 min ('big-source-off' report with the reason). CONF.bigSource=false turns it off.
-  if (tier.big && CONF.bigSource !== false && Date.now() > bigOffUntil) {
-    const big = v.filter((x) => x.h && x.h > 480 && x.h <= 1080 && (!x.bw || x.bw <= (+CONF.bigMaxBw || 4500000)));
+  // 12-19 l (owner: "never blindly roll back; if I don't use the best quality as a base I cannot get to the best"):
+  // the base is the BEST source again (up to 1080p). No blanket rest: per stream, measured. tier.capH is this
+  // stream's current ceiling (streamPref, see bigCheck): it only steps down one rung (1080 -> 720 -> 480) when this
+  // stream's encoder is measured starved by its download, with a report saying so; a CPU-bound encoder gets a faster
+  // preset instead and keeps the source. A new stream starts at the best again.
+  if (tier.big && CONF.bigSource !== false && (tier.capH || 1080) > 480) {
+    const big = v.filter((x) => x.h && x.h > 480 && x.h <= (tier.capH || 1080) && (!x.bw || x.bw <= (+CONF.bigMaxBw || 9000000)));
     if (big.length) { const b = big[big.length - 1]; lastSrc = { h: b.h, bw: b.bw }; return b.u; }
   }
   const need = tier.fps >= 30 ? 450 : tier.h;
@@ -375,7 +380,9 @@ function pickVariant(m, mu, tier) {
   const x = pool.find((x) => x.h >= need) || pool.find((x) => x.h >= tier.h) || pool[pool.length - 1];
   lastSrc = { h: x.h, bw: x.bw }; return x.u;
 }
-let lastSrc = null, bigOffUntil = 0; // the source the last pickVariant chose (height, Twitch's bandwidth), for the quality samples
+let lastSrc = null;
+const streamPref = new Map(); // live stream -> { capH, preset, at, stops: [] } (measured adjustments, kept 20 min)
+function prefOf(key) { const k = key.split('/').slice(0, 3).join('/').toLowerCase(); for (const [x, v] of streamPref) if (Date.now() - v.at > 1200000) streamPref.delete(x); let v = streamPref.get(k); if (!v) { v = { capH: 1080, preset: '', at: Date.now(), stops: [] }; streamPref.set(k, v); } v.at = Date.now(); return v; } // the source the last pickVariant chose (height, Twitch's bandwidth), for the quality samples
 async function mediaDuration(u) {
   const m = await text(u); let d = 0;
   m.split('\n').forEach((l) => { if (l.startsWith('#EXTINF:')) d += parseFloat(l.slice(8)) || 0; });
@@ -421,8 +428,8 @@ function stopSession(s) {
 // Local only (files already on this Mac, nice 15), ~60 KB uploaded per sample. CONF.samples=false turns it off.
 let sampleBroken = false, lastStopReport = 0;
 const SAMPLE_EVERY = 1200, SAMPLE_AT = 60; // frames: every 40 s at 30 fps; the middle of a 4 s piece
-function sampleMapArgs(t) {
-  const a = videoArgs(t, SEG, true), i = a.indexOf('-vf'), chain = a[i + 1];
+function sampleMapArgs(t, preset) {
+  const a = videoArgs(t, SEG, true, preset || undefined), i = a.indexOf('-vf'), chain = a[i + 1];
   const per = Math.round(SAMPLE_EVERY * t.fps / 30), at = Math.round(SAMPLE_AT * t.fps / 30);
   a.splice(i, 2);
   return ['-filter_complex', `[0:v:0]${chain},split[v][r];[r]select='eq(mod(n\\,${per})\\,${at})'[rs]`, '-map', '[v]', '-map', '0:a:0?', ...a];
@@ -486,24 +493,32 @@ setInterval(() => {
     else bigCheck(s);
   }
 }, 3000);
-// A live encoder on a big source must keep real time: measured over 10+ s windows from 20 s after its start
-// (the first seconds read the 3 pieces behind live faster than real time). Below 0.92x in two windows in a row:
-// back to the 480p source now (the glasses' next request starts it; hls.js retries meanwhile).
-function bigOff(s, why) {
-  if (Date.now() < bigOffUntil) return;
-  bigOffUntil = Date.now() + 30 * 60000;
-  log('big source off for 30 min (' + why + '), back to the 480p source');
-  report('big-source-off', { key: s.key, why: String(why).slice(0, 200), src: s.srcInfo, upSec: Math.round((Date.now() - s.started) / 1000), load1: +os.loadavg()[0].toFixed(2) });
+// A live encoder on a big source must keep real time: measured over 10+ s windows from 20 s after its start (the
+// first seconds read the 3 pieces behind live faster than real time). Below 0.92x in two windows in a row, the cause
+// is measured (CPU seconds ffmpeg used in the window, Mac load): CPU-bound -> a faster x265 preset, same source;
+// otherwise the download is starving it -> this stream's source one rung lower. Restart right away (the glasses'
+// next request starts it; hls.js retries meanwhile). Each step is reported ('big-source-step').
+function stepDown(s, why, cause, extra) {
+  const p = prefOf(s.key), from = { h: s.srcInfo && s.srcInfo.h, preset: p.preset || 'fast' };
+  if (cause === 'cpu' && p.preset !== 'veryfast') p.preset = 'veryfast';
+  else p.capH = (s.srcInfo && s.srcInfo.h > 720) ? 720 : 480;
+  log('big source: ' + why + ' (' + cause + '): ' + (cause === 'cpu' && p.capH === from.h ? 'preset ' + from.preset + ' -> ' + p.preset : 'source ' + from.h + 'p -> ' + p.capH + 'p max') + ' for this stream');
+  report('big-source-step', { key: s.key, why: String(why).slice(0, 200), cause, from, to: { capH: p.capH, preset: p.preset || 'fast' }, src: s.srcInfo, upSec: Math.round((Date.now() - s.started) / 1000), ...extra });
 }
 function bigCheck(s) {
   if (s.kind !== 'live' || !s.ff || !s.srcInfo || !(s.srcInfo.h > 480) || Date.now() - (s.spawnedAt || s.started) < 20000) return;
-  const now = Date.now(), enc = progressOf(s).enc, m = s.bigMark;
-  if (!m) { s.bigMark = { at: now, enc, slow: 0 }; return; }
+  const now = Date.now(), enc = progressOf(s).enc, cpu = cpuSecOf(s.ff.pid), m = s.bigMark;
+  if (!m) { s.bigMark = { at: now, enc, cpu, slow: 0 }; return; }
   if (now - m.at < 10000) return;
-  const speed = (enc - m.enc) / ((now - m.at) / 1000);
-  s.bigMark = { at: now, enc, slow: speed < 0.92 ? m.slow + 1 : 0 };
-  if (s.bigMark.slow >= 2) { bigOff(s, 'encoder at ' + speed.toFixed(2) + 'x real time'); stopSession(s); }
+  const wall = (now - m.at) / 1000, speed = (enc - m.enc) / wall, cores = (cpu - m.cpu) / wall;
+  s.bigMark = { at: now, enc, cpu, slow: speed < 0.92 ? m.slow + 1 : 0 };
+  if (s.bigMark.slow < 2) return;
+  const load = os.loadavg()[0], ncpu = os.cpus().length;
+  const cause = cores >= 2.5 || load >= ncpu * 0.85 ? 'cpu' : 'download';
+  stepDown(s, 'encoder at ' + speed.toFixed(2) + 'x real time', cause, { speed: +speed.toFixed(2), ffCores: +cores.toFixed(2), load1: +load.toFixed(2), cores: ncpu });
+  stopSession(s);
 }
+
 
 function ffmpeg(args, s) {
   const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -591,7 +606,12 @@ async function liveSession(pf, id, tierName) {
       // sample output: samples off until the relay restarts, in case that output is what stopped it.
       const err = String(s.err || '').trim();
       if (s.smp) sampleBroken = true;
-      if (s.srcInfo && s.srcInfo.h > 480) bigOff(s, 'encoder stopped: ' + (err || s.exited));
+      // a big source whose encoder stopped: its download failing, or a second stop within 3 min -> one rung lower
+      if (s.srcInfo && s.srcInfo.h > 480) {
+        const p = prefOf(key); p.stops = p.stops.filter((t) => Date.now() - t < 180000).concat(Date.now());
+        const net = /http|tcp|tls|ssl|connection|timed? ?out|input\/output|i\/o error|server returned|resolve|network|end of file/i.test(err);
+        if (net || p.stops.length >= 2) stepDown(s, 'encoder stopped: ' + (err || s.exited), net ? 'download' : 'stops');
+      }
       if (Date.now() - lastStopReport > 60000) { lastStopReport = Date.now(); report('encoder-stop', { key, code: s.exited, err: err.slice(-300), upSec: Math.round((Date.now() - s.started) / 1000), samples: !!s.smp, log: logTail(30) }); }
       log('live encoder stopped (' + s.exited + '): ' + (err || 'no message') + (s.smp ? ' (quality samples now off)' : ''));
       // only a source download failing is network trouble; an encoder that stopped for another reason just restarts
@@ -613,14 +633,15 @@ async function liveSession(pf, id, tierName) {
   sessions.set(key, s); keepAwake();
   s.phase = 'source'; const t0 = Date.now();
   let src;
-  try { src = await sourceVariant('live', pf, id, tier); } catch (e) { sessions.delete(key); refusedNote('live', pf, id, e); await guardFail(e.message); throw e; }
+  const pref = prefOf(key);
+  try { src = await sourceVariant('live', pf, id, { ...tier, capH: pref.capH }); } catch (e) { sessions.delete(key); refusedNote('live', pf, id, e); await guardFail(e.message); throw e; }
   measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding'; s.spawnedAt = Date.now();
   // a stuck connection ends after 10 s instead of hanging (and holding the source) forever
   // one keyframe per 4 s piece (was every 2 s: a second, costly full picture in each piece for no benefit; videos
   // already used 4 s). Same data, the saved bits go to detail: SSIM/PSNR up in every local trial at the lo/hi rates.
   s.src = src; s.srcInfo = lastSrc; s.tier = tier; s.tierName = tierName;
   const smp = !tier.audio && CONF.samples !== false && ENCODER === 'libx265' && !sampleBroken; s.smp = smp;
-  s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-live_start_index', '-3', '-i', src, ...(smp ? sampleMapArgs(tier) : mapArgs(tier, SEG, true)), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
+  s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-live_start_index', '-3', '-i', src, ...(smp ? sampleMapArgs(tier, pref.preset) : mapArgs(tier, SEG, true, pref.preset || undefined)), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
     ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist']),
     ...(smp ? ['-map', '[rs]', '-fps_mode', 'passthrough', '-c:v', 'png', '-f', 'image2', '-start_number', '0', path.join(s.dir, 'ref_%d.png')] : [])], s);
   // safety: if this Mac's ffmpeg ends at once with the sample output, samples stay off until the relay restarts

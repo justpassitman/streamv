@@ -203,6 +203,32 @@ export default {
     }
     if (url.pathname === '/ping') return new Response('ok', { headers: cors(req, { 'Content-Type': 'text/plain' }) });
 
+    // Quality samples of the real stream (relay 12-19 h on): the frame the Mac's encoder was given and the same frame
+    // decoded from the piece sent to the glasses, side by side. /samples?k=<relay code> (page), /sample?k=&id=&w=jpg|ref
+    if (url.pathname === '/samples' || url.pathname === '/sample') {
+      const code = url.searchParams.get('k') || '', H = { 'Cache-Control': 'no-store' };
+      const ok = /^[A-Z2-9]{6,12}$/.test(code) && await env.DB.prepare('SELECT code FROM relays WHERE code = ?').bind(code).first();
+      if (!ok) return new Response('unknown relay code', { status: 403, headers: H });
+      if (url.pathname === '/sample') {
+        const row = await env.DB.prepare("SELECT data FROM reports WHERE id = ? AND app = 'relay' AND label = 'sample'").bind(+url.searchParams.get('id') || 0).first();
+        let d = {}; try { d = JSON.parse(row ? row.data : '{}'); } catch (e) { /* bad row */ }
+        const b64 = d.code === code ? d[url.searchParams.get('w') === 'ref' ? 'ref' : 'jpg'] : '';
+        if (!b64) return new Response('no picture', { status: 404, headers: H });
+        return new Response(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), { headers: { ...H, 'Content-Type': 'image/jpeg' } });
+      }
+      const rows = (await env.DB.prepare("SELECT id, ts, data FROM reports WHERE app = 'relay' AND label = 'sample' ORDER BY id DESC LIMIT 30").all()).results || [];
+      const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      let html = '<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>StreamLens quality samples</title><style>body{background:#05070d;color:#cfe8ff;font:14px system-ui;margin:12px}h1{font-size:18px;color:#1ea7ff}.s{margin:0 0 22px}.p{display:flex;gap:6px;flex-wrap:wrap}.p div{flex:1;min-width:280px}img{width:100%;display:block;border:1px solid #1ea7ff44}small{color:#8aa}</style><h1>StreamLens quality samples</h1><p><small>Left: the picture the Mac\'s encoder was given. Right: the same picture as sent to the glasses. SSIM 1.0 = identical.</small></p>';
+      for (const r of rows) {
+        let d = {}; try { d = JSON.parse(r.data); } catch (e) { continue; }
+        if (d.code !== code) continue;
+        const q = (w) => '/sample?k=' + code + '&id=' + r.id + '&w=' + w;
+        html += '<div class="s"><b>' + esc(r.ts) + ' UTC</b> · level ' + esc(d.tier) + ' · source ' + esc(d.src && d.src.h ? d.src.h + 'p' : '?') + ' · ' + esc(d.kbps) + ' kb/s · SSIM ' + esc(d.ssim) + ' · PSNR ' + esc(d.psnr) + ' dB · relay ' + esc(d.v) +
+          '<div class="p"><div><small>Encoder input</small>' + (d.ref ? '<img loading="lazy" src="' + q('ref') + '">' : '<p><small>(not kept: too big)</small></p>') + '</div><div><small>Sent to the glasses</small><img loading="lazy" src="' + q('jpg') + '"></div></div></div>';
+      }
+      return new Response(html, { headers: { ...H, 'Content-Type': 'text/html; charset=utf-8' } });
+    }
+
     if (url.pathname === '/report' && req.method === 'POST') {
       const o = req.headers.get('Origin');
       if (!o || !ALLOWED.includes(o)) return new Response('forbidden', { status: 403, headers: cors(req) });

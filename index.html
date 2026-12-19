@@ -795,8 +795,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-19 l';
-  const APP_TIME = '14:42'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-19 m';
+  const APP_TIME = '14:57'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -3284,7 +3284,7 @@
   // video never presents), it is turned off for this stream and 7 days. The player's 'S' (blue, beside R/D) is lit
   // exactly while it is on. Once it has run 60 s well, relay streams come without the Mac's sharpening ('n' levels).
   const GS = { v: null, on: false, off: '', t: 0, base: null, a: 0.22, frames: 0, timer: 0 };
-  function gsWanted() { return store.get('gsharp', 1) !== 0 && (!onComputer() || store.get('gsharpForce', 0) === 1) && Date.now() - (+store.get('gs2Off', 0) || 0) > 7 * 864e5; }
+  function gsWanted() { return store.get('gsharp', 1) !== 0 && (!onComputer() || store.get('gsharpForce', 0) === 1) ; } // 12-19 m: no 7-day lockout (owner: never blindly roll back); each stream measures again
   function gsProven() { return gsWanted() && +store.get('gs2Ok', 0) > 0; }
   (() => { // the filter, once (kernel: sharpen by a)
     const a = GS.a, k = [0, -a, 0, -a, 1 + 4 * a, -a, 0, -a, 0].map((x) => +x.toFixed(3)).join(' ');
@@ -3294,7 +3294,7 @@
   })();
   const gsDrop = (v) => { try { const q = v.getVideoPlaybackQuality(); return [q.droppedVideoFrames, q.totalVideoFrames]; } catch (e) { return [0, 0]; } };
   function gsStop(why) {
-    if (why && !GS.off) { GS.off = why; store.set('gs2Off', Date.now()); store.del('gs2Ok'); fbError(['gsharpOff', 0, why, 0, 0]); }
+    if (why && !GS.off) { GS.off = why; store.del('gs2Ok'); fbError(['gsharpOff', 0, why, 0, 0]); }
     if (GS.v) GS.v.style.filter = ''; GS.on = false; clearInterval(GS.timer);
   }
   function gsAttach(v) {
