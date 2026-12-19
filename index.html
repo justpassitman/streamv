@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-19 e';
+  const APP_VERSION = '2026-12-19 f';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2174,7 +2174,10 @@
     else if (hls) L = hls.levels.map((l, i) => ({ h: l.height || 0, f: l.frameRate || 0, b: l.bitrate || 0, i })).filter((l) => l.h);
     L = L.filter((l) => l.h <= TOP_H).sort((a, b) => (a.h - b.h) || (a.f - b.f));
     const byH = []; L.forEach((l) => { if (!byH.length || byH[byH.length - 1].h !== l.h) byH.push(l); }); // one per height, lowest fps
-    return byH;
+    // the owner never wants 160p: the IVS player (direct Twitch) starts and steps down no lower than minHeight
+    // when the stream offers it (before 12-19 f it started at 160p, as the hls path did before 12-11)
+    const tall = byH.filter((l) => l.h >= TUNE.minHeight);
+    return tall.length ? tall : byH;
   }
   function rampSet(i) {
     const l = ramp.levels[i]; if (!l) return;
@@ -2185,7 +2188,7 @@
     ramp.levels = rampLevels(); ramp.good = 0;
     if (!ramp.levels.length) { ramp.on = false; return; }
     ramp.on = true;
-    // first level: the lowest real picture (160p) for an instant start
+    // first level: the lowest allowed picture (360p when offered) for a quick start
     rampSet(0);
   }
   function rampStall() { if (!ramp.on || Date.now() - (ramp.at || 0) < 4000) return; // a short wait right after a switch isn't a real stall
