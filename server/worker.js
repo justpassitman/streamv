@@ -113,14 +113,14 @@ export class RelayHub {
         const im = [0, 'init.mp4?k=' + lm[2]];
         {
           // only on a start or a switch (no list for this quality in 30 s): the player reloads a live list every
-          // ~4 s and must not cause a header request each time. A header from an older list that was never used is
-          // dropped, so one from a restarted encoder is never served.
+          // ~4 s and must not cause a header request each time. A header from an older list (over 10 s) that was never
+          // used is dropped, so one from a restarted encoder is never served.
           const ip = lm[1] + im[1], now = Date.now();
           this.early = this.early || new Map(); this.lists = this.lists || new Map();
           for (const [k, v] of this.early) if (now - v.t > 20000) this.early.delete(k);
           for (const [k, v] of this.lists) if (now - v > 60000) this.lists.delete(k);
           const prev = this.lists.get(lm[1]); this.lists.set(lm[1], now);
-          this.early.delete(ip);
+          const old = this.early.get(ip); if (old && now - old.t > 10000) this.early.delete(ip); // the same start (app 12-19 g asks the list twice) keeps it
           if (!prev || now - prev > 30000) { const r = this.ask(ip); if (r !== 'offline') this.early.set(ip, { t: now, ans: r }); }
         }
       }

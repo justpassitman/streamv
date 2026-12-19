@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-19 f';
+  const APP_VERSION = '2026-12-19 g';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2485,7 +2485,7 @@
     if ($('spinner').hidden || !current || !current.viaRelay || !relay.ok || rp.busy || view !== 'player') return;
     if (dl.prog && dl.prog.first) return; // bytes are arriving: measured directly
     let lvl = -1; try { lvl = hls ? (hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel) : -1; } catch (e) { /* ignore */ }
-    const tier = audioOnly() ? 'au' : RELAY_TIERS[lvl >= 0 ? lvl : relayTierIndex()] || 'hi';
+    const tier = audioOnly() ? 'au' : RELAY_TIERS[lvl >= 0 ? lvl : current.preTier >= 0 ? current.preTier : relayTierIndex()] || 'hi';
     const key = (current.vod ? 'vod' : 'live') + '/' + current.pf + '/' + (current.vod ? current.vid : current.login) + '/' + tier;
     rp.busy = true;
     try {
@@ -2851,11 +2851,17 @@
     const kf = tryRelay && it.pf === 'kk' && !it.vod ? kickFreshSrc(it).catch(() => null) : null;
     // quicker relay starts (12-18 start steps: the relay health look ~1 s, then the stream's list ~1 s more, one after
     // the other): the known relay is asked for the list at the same time; used only if the look confirms that relay
-    let pre = null;
+    let pre = null; it.preTier = -1;
     if (relayFirst && relay.ok && relay.url && !relay.resting && !it.vod && !audioOnly()) {
       const base = relay.url;
       pre = (async () => {
         if (kf) await kf;
+        // the Mac's encoder starts when the quality's own list is asked for, which the player only does after reading
+        // the main list (one more trip to the Mac). Ask for it now, with the main list: the Mac starts encoding one
+        // trip sooner (12-19 f). The player then uses exactly this quality (it.preTier), so the Mac never runs a
+        // second source download for another one; the Mac's answer to the player's own ask reuses this encoder.
+        const ti = relayTierIndex(); it.preTier = ti;
+        fetch(base + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + RELAY_TIERS[ti] + '/index.m3u8?k=' + relayCode() + relaySrc(it), { credentials: 'omit' }).catch(() => {});
         const r = await fetchT(base + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/master.m3u8?k=' + relayCode() + relaySrc(it), {}, 8000);
         if (!r.ok) throw new Error('list ' + r.status);
         return { base, text: await r.text() };
@@ -2989,7 +2995,7 @@
           // direct: 160p first (always keeps up). Mac relay: straight to the level your measured link carries.
           // the level chosen at the start is kept through any restart (12-11: a restart re-picked from the link speed
           // and jumped to the 30 fps level after 88 s); only the picker changes it
-          if (it.viaRelay) { smooth.pos = Math.min(smooth.order.length - 1, it.vod ? Math.min(1, relayTierIndex()) : relayTierIndex()); relaySwitchAt = it.vod ? Date.now() : relaySwitchAt; if (relayTierPref < 0 && !it.vod) relayTierPref = smooth.pos; if (!it.vod) relayTierRemember(it, smooth.pos); if (diag && !diag.sent) diag.tier = RELAY_TIERS[smooth.pos] || ''; if (!relaySwitchAt) relaySwitchAt = Date.now(); } // no level change in the first 20 s, no step up in the first 3 min
+          if (it.viaRelay) { smooth.pos = Math.min(smooth.order.length - 1, it.vod ? Math.min(1, relayTierIndex()) : it.preTier >= 0 ? it.preTier : relayTierIndex()); relaySwitchAt = it.vod ? Date.now() : relaySwitchAt; if (relayTierPref < 0 && !it.vod) relayTierPref = smooth.pos; if (!it.vod) relayTierRemember(it, smooth.pos); if (diag && !diag.sent) diag.tier = RELAY_TIERS[smooth.pos] || ''; if (!relaySwitchAt) relaySwitchAt = Date.now(); } // no level change in the first 20 s, no step up in the first 3 min
           hls.startLevel = smooth.order[smooth.pos];
           try { hls.currentLevel = smooth.order[smooth.pos]; } catch (e) { /* ignore */ } // manual: the picker below decides
         });
