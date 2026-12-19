@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 c';
+const VERSION = '2026-12-19 d';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -39,6 +39,13 @@ const NO_TUNNEL = process.argv.includes('--no-tunnel');
 const TIERS = {
   // Frame rates divide 60 evenly (30/20/15), so every frame stays on screen the same time on a 60 Hz
   // display: smoother motion than 24/18/13, where frames alternate between 2 and 3 screen refreshes.
+  // top (12-19 d, owner: sharper picture now that streams are stable): the lens is 600 px wide, so more pixels would
+  // be shrunk back on the glasses; sharpness at this size comes from bits per pixel. Same 600x338 30 fps as max with
+  // 1.6x its video data and a lighter denoise (dn) that keeps fine detail. ~180 KB per 4 s piece: the owner's 12-19
+  // home session on mobile data (reports 563-566) moved max's ~125 KB pieces at ~0.7-0.8 Mb/s, so ~2.6 s per piece.
+  // Live only; the app asks for it only when its measured link through this Mac is >= relayTopMbps (0.7).
+  // Same 480p source as max (no extra download on the Mac).
+  top: { w: 600, h: 338, fps: 30, vb: 320, max: 345, ab: 40, dn: '1:1:3:3' },
   max: { w: 600, h: 338, fps: 30, vb: 200, max: 215, ab: 40 },
   hi: { w: 600, h: 338, fps: 20, vb: 132, max: 142, ab: 32 },
   lo: { w: 600, h: 338, fps: 15, vb: 84, max: 90, ab: 24 },
@@ -83,7 +90,7 @@ function videoArgs(t, gopSec, live, preset) {
   // exact lens size, light sharpening (small screens look soft otherwise)
   // frame rate first (less work), exact lens size, light denoise (grain costs bits and looks like noise on the
   // lens), light sharpening. Measured on a test clip at the same data rate: SSIM 0.972 -> 0.975 (medium) / 0.977 (slow).
-  const common = ['-vf', `fps=${t.fps},scale=${t.w}:${t.h}:flags=lanczos,hqdn3d=1.5:1.5:5:5,unsharp=5:5:0.35:3:3:0`, '-pix_fmt', 'yuv420p'];
+  const common = ['-vf', `fps=${t.fps},scale=${t.w}:${t.h}:flags=lanczos,hqdn3d=${t.dn || '1.5:1.5:5:5'},unsharp=5:5:0.35:3:3:0`, '-pix_fmt', 'yuv420p'];
   const gop = String((gopSec || SEG) * t.fps);
   if (ENCODER === 'libx265') {
     // live must keep up with real time even while the Mac does other things: lighter preset than for videos
@@ -634,7 +641,7 @@ function send(res, code, body, type) {
   res.end(buf);
 }
 function master(kind, pf, id) {
-  const tiers = ['lo', 'hi', 'max']; // lowest first
+  const tiers = kind === 'live' ? ['lo', 'hi', 'max', 'top'] : ['lo', 'hi', 'max']; // lowest first; videos: no top (their encoder is the bottleneck)
   return '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n' + tiers.map((n) => {
     const t = TIERS[n], w = t.w;
     return `#EXT-X-STREAM-INF:BANDWIDTH=${Math.round((t.max + t.ab) * 1080)},AVERAGE-BANDWIDTH=${Math.round((t.vb + t.ab) * 1050)},RESOLUTION=${w}x${t.h},FRAME-RATE=${t.fps},CODECS="${CODECS}"\n${n}/index.m3u8?k=${CODE}`;
@@ -683,7 +690,7 @@ async function handle(req, res) {
     return send(res, 200, JSON.stringify(etaFor(sessions.get(key), parseInt(u.searchParams.get('seg'), 10))), 'application/json');
   }
   if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, enc: ENCODER, speed: liveSpeed(), sessions: [...sessions.keys()] }), 'application/json');
-  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(max|hi|lo|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
+  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(top|max|hi|lo|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
   noteSrc(pf, id, u.searchParams.get('src'), u.searchParams.get('ch'), kind);

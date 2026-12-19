@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-19 g';
+  const APP_VERSION = '2026-12-19 h';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2153,10 +2153,10 @@
   // Every value is clamped to a safe range here, so a bad file can't break playback.
   const TUNE_DEFAULTS = { version: 'built-in', pieceWeight: 1.2, upRatio: 0.8, downRatio: 0.95, upHoldSec: 10, refillSec: 6, liveSyncPieces: 5,
     slowLinkMbps: 0.45, slowRefillSec: 10, slowStartSec: 8, slowLiveSyncPieces: 7, maxHeight: 480, minHeight: 360, prefetch: 1,
-    relayLiveSyncPieces: 5, relayUpHoldSec: 180, relayDownHoldSec: 20, relayHiMbps: 0.3, relayMaxMbps: 0.45, relayLateRatio: 0.7 };
+    relayLiveSyncPieces: 5, relayUpHoldSec: 180, relayDownHoldSec: 20, relayHiMbps: 0.3, relayMaxMbps: 0.45, relayTopMbps: 0.7, relayLateRatio: 0.7 };
   const TUNE_RANGE = { pieceWeight: [1, 1.6], upRatio: [0.5, 0.9], downRatio: [0.8, 1.1], upHoldSec: [4, 60], refillSec: [3, 15], liveSyncPieces: [3, 10],
     slowLinkMbps: [0.2, 1.5], slowRefillSec: [4, 20], slowStartSec: [0, 15], slowLiveSyncPieces: [3, 12], maxHeight: [160, 480], minHeight: [160, 480], prefetch: [0, 1],
-    relayLiveSyncPieces: [3, 10], relayUpHoldSec: [60, 600], relayDownHoldSec: [10, 60], relayHiMbps: [0.2, 0.6], relayMaxMbps: [0.3, 0.9], relayLateRatio: [0.5, 0.9] };
+    relayLiveSyncPieces: [3, 10], relayUpHoldSec: [60, 600], relayDownHoldSec: [10, 60], relayHiMbps: [0.2, 0.6], relayMaxMbps: [0.3, 0.9], relayTopMbps: [0.5, 1.5], relayLateRatio: [0.5, 0.9] };
   const TUNE = { ...TUNE_DEFAULTS };
   fetch('tuning.json?r=' + Date.now(), { cache: 'no-store' }).then((r) => r.json()).then((j) => {
     Object.keys(TUNE_RANGE).forEach((k) => { const v = +j[k]; if (isFinite(v)) TUNE[k] = Math.min(TUNE_RANGE[k][1], Math.max(TUNE_RANGE[k][0], v)); });
@@ -2396,7 +2396,7 @@
     if (viaR) {
       // relay: green = the best level for the glasses (600x338 30 fps) with a full reserve and downloads well ahead
       // (room to spare on an outside link); orange = a lighter level or a reserve not full yet; red = cuts likely
-      let tier = -1; try { const lv = hls && hls.levels[hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel]; const m = lv && String(lv.uri || (Array.isArray(lv.url) ? lv.url[0] : lv.url) || '').match(/\/(lo|hi|max)\//); if (m) tier = RELAY_TIERS.indexOf(m[1]); } catch (e) { /* ignore */ }
+      let tier = -1; try { const lv = hls && hls.levels[hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel]; const m = lv && String(lv.uri || (Array.isArray(lv.url) ? lv.url[0] : lv.url) || '').match(/\/(lo|hi|max|top)\//); if (m) tier = RELAY_TIERS.indexOf(m[1]); } catch (e) { /* ignore */ }
       if (tier < 0) tier = relayTierIndex();
       if (c === 'r' || (tier === 0 && ahead < full / 2)) c = 'r';
       else if (c === 'g' && (tier < 2 || net.ratio > 0.75)) c = 'o';
@@ -2637,7 +2637,7 @@
     try {
       const hb = 'https://streamlens.sy91es.workers.dev/hub/' + code;
       const h = await fetchT(hb + '/health?k=' + code, {}, 4000);
-      if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; if (!hj.paused) { relay.url = hb; relay.via = 'hub'; relay.enc = hj.enc || ''; relay.ok = true; return hb; } }
+      if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.v = hj.v || ''; if (!hj.paused) { relay.url = hb; relay.via = 'hub'; relay.enc = hj.enc || ''; relay.ok = true; return hb; } }
     } catch (e) { /* older relay or Mac not connected: the tunnel below */ }
     try {
       const r = await fetchT('https://streamlens.sy91es.workers.dev/relay?code=' + code, {}, 5000);
@@ -2646,7 +2646,7 @@
       if (j && j.url && !relay.off) {
         lookupUrl = j.url;
         const h = await fetchT(j.url + '/health?k=' + code, {}, 5000);
-        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; relay.via = 'tunnel'; ok = true; relay.enc = hj.enc || ''; } }
+        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; relay.via = 'tunnel'; ok = true; relay.enc = hj.enc || ''; } }
       }
     } catch (e) { if (lookupUrl) { relay.failN = relay.failUrl === lookupUrl ? (relay.failN || 0) + 1 : 1; relay.failUrl = lookupUrl; if (relay.failN >= 2) relay.deadUrl = lookupUrl; } /* two misses in a row (one slow answer through the tunnel is not a dead address):  registered address unreachable from here: the next wake asks the Mac for a new one (it only does so if it is awake with that address) */ }
     relay.ok = ok;
@@ -2792,13 +2792,17 @@
     return m && it && !it.vod && m.k === it.pf + '/' + String(it.login || '').toLowerCase() && Date.now() - m.t < 600000 && m.pos >= 0 && m.pos <= 2 ? m.pos : -1;
   }
   function relayTierRemember(it, pos) { if (it && !it.vod && it.login) store.set('relayTierMemo', { k: it.pf + '/' + String(it.login).toLowerCase(), pos, t: Date.now() }); }
+  // 'top' (12-19 h, relay 2026-12-19 d on): max's 600x338 30 fps with 1.6x the data, live only, asked for only when the
+  // link through the Mac measures >= relayTopMbps; an older relay has no top, so it is never asked for one
+  const relayTop = () => String(relay.v || '') >= '2026-12-19 d';
   function relayTierIndex() {
-    if (relayTierPref >= 0) return relayTierPref;
-    const memo = relayTierMemo(current); if (memo >= 0) return memo;
+    const hiest = relayTop() ? 3 : 2;
+    if (relayTierPref >= 0) return Math.min(hiest, relayTierPref);
+    const memo = relayTierMemo(current); if (memo >= 0) return Math.min(hiest, memo);
     const mb = (net.cap || net.capRelay || +store.get('linkTypical', 0) || 0) / 1e6;
-    return mb >= TUNE.relayMaxMbps ? 2 : mb >= TUNE.relayHiMbps ? 1 : 0;
+    return relayTop() && mb >= TUNE.relayTopMbps ? 3 : mb >= TUNE.relayMaxMbps ? 2 : mb >= TUNE.relayHiMbps ? 1 : 0;
   }
-  const RELAY_TIERS = ['lo', 'hi', 'max'];
+  const RELAY_TIERS = ['lo', 'hi', 'max', 'top'];
   let lastWarm = '';
   // a card you stay on for 1.5 s is prepared on the Mac before you press it (one at a time; the Mac drops it
   // after 45 s if you don't open it). It existed but was never called.
@@ -3243,9 +3247,21 @@
   // each start, timed step by step (relay found / woke, playlist, first piece, first picture), sent to D1 as
   // app 'streamlens' label 'start' so slow starts can be explained; the relay screen shows the last one
   let diag = null;
+  // Can these glasses decode AV1 (12-19 h)? AV1 carries the same picture in ~20% less data than the relay's HEVC
+  // (measured on two clips at 600x338 30 fps: AV1 at 200 kb/s = HEVC at ~245). Checked once, reported with each
+  // start ('av1': smooth / powerEfficient = in hardware), so the relay can use it only where the glasses decode it well.
+  const av1Caps = { done: false, v: null };
+  function av1Check() {
+    if (av1Caps.done) return; av1Caps.done = true;
+    const cfg = { type: 'media-source', video: { contentType: 'video/mp4; codecs="av01.0.04M.08"', width: 600, height: 338, bitrate: 400000, framerate: 30 } };
+    let mse = false; try { mse = !!(window.MediaSource && MediaSource.isTypeSupported(cfg.video.contentType)); } catch (e) { /* ignore */ }
+    av1Caps.v = { mse };
+    try { if (navigator.mediaCapabilities) navigator.mediaCapabilities.decodingInfo(cfg).then((r) => { av1Caps.v = { mse, ok: !!r.supported, smooth: !!r.smooth, hw: !!r.powerEfficient }; store.set('av1Caps', av1Caps.v); }).catch(() => {}); } catch (e) { /* ignore */ }
+  }
+  av1Check();
   function sendDiag() {
     if (!diag || diag.sent) return; diag.sent = true;
-    const d = { app: 'streamlens', label: 'start', v: APP_VERSION, relay: !!(current && current.viaRelay), vod: diag.vod, attempt: diag.attempt, steps: diag.steps, fail: diag.fail || '', cap: Math.round(net.cap || 0), tier: diag.tier || '', capRelay: Math.round(net.capRelay || 0) };
+    const d = { app: 'streamlens', label: 'start', v: APP_VERSION, av1: av1Caps.v, relay: !!(current && current.viaRelay), vod: diag.vod, attempt: diag.attempt, steps: diag.steps, fail: diag.fail || '', cap: Math.round(net.cap || 0), tier: diag.tier || '', capRelay: Math.round(net.capRelay || 0) };
     store.set('lastStart', d);
     try { fetch('https://streamlens.sy91es.workers.dev/report', { method: 'POST', body: JSON.stringify(d), keepalive: true }).catch(() => {}); } catch (e) { /* ignore */ }
   }
