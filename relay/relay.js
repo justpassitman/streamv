@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 g';
+const VERSION = '2026-12-19 h';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -362,12 +362,14 @@ function pickVariant(m, mu, tier) {
   // (SSIM 0.9810 -> 0.9818 at 450k). Still one source at a time and the circuit breaker; CONF.bigSource=false turns it off.
   if (tier.big && CONF.bigSource !== false) {
     const big = v.filter((x) => x.h && x.h <= 1080 && (!x.bw || x.bw <= 9000000));
-    if (big.length) return big[big.length - 1].u;
+    if (big.length) { const b = big[big.length - 1]; lastSrc = { h: b.h, bw: b.bw }; return b.u; }
   }
   const need = tier.fps >= 30 ? 450 : tier.h;
   const ok = v.filter((x) => !x.bw || x.bw <= 2500000); const pool = ok.length ? ok : v.slice(0, 1);
-  return (pool.find((x) => x.h >= need) || pool.find((x) => x.h >= tier.h) || pool[pool.length - 1]).u;
+  const x = pool.find((x) => x.h >= need) || pool.find((x) => x.h >= tier.h) || pool[pool.length - 1];
+  lastSrc = { h: x.h, bw: x.bw }; return x.u;
 }
+let lastSrc = null; // the source the last pickVariant chose (height, Twitch's bandwidth), for the quality samples
 async function mediaDuration(u) {
   const m = await text(u); let d = 0;
   m.split('\n').forEach((l) => { if (l.startsWith('#EXTINF:')) d += parseFloat(l.slice(8)) || 0; });
@@ -404,6 +406,68 @@ function stopSession(s) {
   fs.rm(s.dir, { recursive: true, force: true }, () => {});
   log('stop', s.key); keepAwake();
 }
+// ---------- Quality samples of the real stream (12-19 h, owner: "do you capture some part of the actual pushed stream
+// to see if your actions improved the quality?") ----------
+// The live encoder also writes its exact input frame (after scale, denoise, sharpening) for frame 60 of every 10th
+// piece (the middle of pieces 0, 10, 20...: one PNG every 40 s, a filter branch, no extra decode). Once the piece holding
+// it is done, the relay decodes that same frame from the piece it really sent, measures SSIM/PSNR between the two
+// (what the compression lost) and reports both pictures (JPEG) to D1 as 'sample': first ~45 s in, then every 5 min.
+// Local only (files already on this Mac, nice 15), ~60 KB uploaded per sample. CONF.samples=false turns it off.
+let sampleBroken = false;
+const SAMPLE_EVERY = 1200, SAMPLE_AT = 60; // frames: every 40 s at 30 fps; the middle of a 4 s piece
+function sampleMapArgs(t) {
+  const a = videoArgs(t, SEG, true), i = a.indexOf('-vf'), chain = a[i + 1];
+  const per = Math.round(SAMPLE_EVERY * t.fps / 30), at = Math.round(SAMPLE_AT * t.fps / 30);
+  a.splice(i, 2);
+  return ['-filter_complex', `[0:v:0]${chain},split[v][r];[r]select='eq(mod(n\\,${per})\\,${at})'[rs]`, '-map', '[v]', '-map', '0:a:0?', ...a];
+}
+function run(args, timeout) {
+  return new Promise((res) => {
+    const p = spawn('nice', ['-n', '15', 'ffmpeg', '-hide_banner', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let err = ''; p.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
+    const k = setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) { /* gone */ } }, timeout || 20000);
+    p.on('exit', (c) => { clearTimeout(k); res({ c, err }); });
+  });
+}
+async function sampleTick(s) {
+  if (s.sampling || s.kind !== 'live' || !s.tier || s.tier.audio) return;
+  let refs; try { refs = fs.readdirSync(s.dir).filter((f) => /^ref_\d+\.png$/.test(f)).map((f) => +f.slice(4, -4)).sort((a, b) => a - b); } catch (e) { return; }
+  if (!refs.length) return;
+  const due = !s.sampleAt ? refs[refs.length - 1] >= 1 : Date.now() - s.sampleAt >= 300000;
+  const i = refs[refs.length - 1], k = i * 10;
+  for (const r of refs) if (r < i) fs.rm(path.join(s.dir, 'ref_' + r + '.png'), () => {});
+  if (!due || s.sampled === i) return;
+  const piece = path.join(s.dir, 's' + k + '.m4s');
+  if (!fs.existsSync(piece) || !fs.existsSync(path.join(s.dir, 's' + (k + 1) + '.m4s'))) return; // not finished yet
+  s.sampling = true; s.sampled = i;
+  try {
+    const dir = path.join(WORK, 'sample'); fs.mkdirSync(dir, { recursive: true });
+    const both = path.join(dir, 'piece.mp4'), enc = path.join(dir, 'enc.png'), ref = path.join(dir, 'ref.png');
+    fs.writeFileSync(both, Buffer.concat([fs.readFileSync(path.join(s.dir, 'init.mp4')), fs.readFileSync(piece)]));
+    fs.copyFileSync(path.join(s.dir, 'ref_' + i + '.png'), ref);
+    const bytes = fs.statSync(piece).size, at = Math.round(SAMPLE_AT * s.tier.fps / 30);
+    // the piece starts with an open-GOP keyframe whose leading frames are dropped when it is decoded alone, so the
+    // frame index can shift by a few: compare the reference with frames at-8..at+8 and keep the best match
+    const lo = Math.max(0, at - 8), slog = path.join(dir, 'ssim.log'); fs.rmSync(slog, { force: true });
+    let r = await run(['-loglevel', 'error', '-i', both, '-loop', '1', '-i', ref, '-lavfi', `[0:v:0]select='between(n\\,${lo}\\,${at + 8})',setpts=N/TB/30[e];[1:v]setpts=N/TB/30[r];[e][r]ssim=stats_file=${slog.replace(/[\\:']/g, '\\$&')}:shortest=1`, '-f', 'null', '-']);
+    const rows = (() => { try { return fs.readFileSync(slog, 'utf8').trim().split('\n'); } catch (e) { return []; } })()
+      .map((l) => ({ n: +((l.match(/n:(\d+)/) || [])[1] || 0), all: +((l.match(/All:([\d.]+)/) || [])[1] || 0) }));
+    if (!rows.length) throw new Error('compare: ' + r.err.slice(-200));
+    const best = rows.reduce((a, b) => (b.all > a.all ? b : a));
+    r = await run(['-loglevel', 'error', '-y', '-i', both, '-map', '0:v:0', '-vf', `select='eq(n\\,${lo + best.n - 1})'`, '-frames:v', '1', enc]);
+    if (r.c !== 0 || !fs.existsSync(enc)) throw new Error('decode: ' + r.err.slice(-200));
+    r = await run(['-loglevel', 'info', '-i', enc, '-i', ref, '-lavfi', '[0:v][1:v]psnr', '-f', 'null', '-']);
+    const ssim = best.all, psnr = +((r.err.match(/average:([\d.]+|inf)/) || [])[1] || 0);
+    const jpg = async (f) => { const o = f.replace('.png', '.jpg'); await run(['-loglevel', 'error', '-y', '-i', f, '-q:v', '4', o]); const b = fs.readFileSync(o); return b.length < 45000 ? b.toString('base64') : ''; };
+    const encJ = await jpg(enc), refJ = await jpg(ref);
+    s.sampleAt = Date.now();
+    report('sample', { key: s.key, tier: s.tierName, piece: k, at: Math.round((Date.now() - s.started) / 1000), ssim, psnr,
+      kbps: Math.round(bytes * 8 / SEG / 1000), bytes, src: s.srcInfo, w: s.tier.w, h: s.tier.h, fps: s.tier.fps, vb: s.tier.vb, jpg: encJ, ref: refJ });
+    log('quality sample', s.tierName, 'piece', k, 'SSIM', ssim, 'PSNR', psnr);
+  } catch (e) { log('quality sample failed:', e.message); }
+  s.sampling = false;
+}
+setInterval(() => { for (const s of sessions.values()) sampleTick(s); }, 5000);
 // unused pieces of work stop after 45 s; a live level the player has left (another level of the same channel is
 // in use) stops after 12 s, so the Mac never downloads two sources of one stream for long
 setInterval(() => {
@@ -506,8 +570,14 @@ async function liveSession(pf, id, tierName) {
   // a stuck connection ends after 10 s instead of hanging (and holding the source) forever
   // one keyframe per 4 s piece (was every 2 s: a second, costly full picture in each piece for no benefit; videos
   // already used 4 s). Same data, the saved bits go to detail: SSIM/PSNR up in every local trial at the lo/hi rates.
-  s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-live_start_index', '-3', '-i', src, ...mapArgs(tier, SEG, true), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
-    ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist'])], s);
+  s.src = src; s.srcInfo = lastSrc; s.tier = tier; s.tierName = tierName;
+  const smp = !tier.audio && CONF.samples !== false && ENCODER === 'libx265' && !sampleBroken;
+  s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-live_start_index', '-3', '-i', src, ...(smp ? sampleMapArgs(tier) : mapArgs(tier, SEG, true)), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
+    ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist']),
+    ...(smp ? ['-map', '[rs]', '-fps_mode', 'passthrough', '-c:v', 'png', '-f', 'image2', '-start_number', '0', path.join(s.dir, 'ref_%d.png')] : [])], s);
+  // safety: if this Mac's ffmpeg ends at once with the sample output, samples stay off until the relay restarts
+  // (the player's next request starts the encoder again without them)
+  if (smp) setTimeout(() => { if (!s.ff && s.exited && !fs.existsSync(path.join(s.dir, 'init.mp4')) && /fps_mode|image2|png|Unrecognized|filter|split|select/i.test(s.err || '')) { sampleBroken = true; log('quality samples off: ' + (s.err || 'encoder stopped')); report('error', { error: 'samples off: ' + String(s.err || '').slice(0, 200) }); } }, 15000);
   log('live', key, ENCODER);
   return s;
 }
