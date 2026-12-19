@@ -87,11 +87,11 @@
   ],
   "live": [
     {
-      "text": "Relay 12-19 e",
+      "text": "Relay 12-19 f",
       "state": "live on the Mac"
     },
     {
-      "text": "App 12-19 i",
+      "text": "App 12-19 j",
       "state": "live"
     },
     {
@@ -102,11 +102,11 @@
   "wins": [
     {
       "date": "2026-12-19",
-      "text": "AV1 picture",
+      "text": "Glass sharpen",
       "result": "measuring",
       "state": "Testing",
-      "part": "Relay",
-      "v": "12-19 e",
+      "part": "App",
+      "v": "12-19 j",
       "measured": false
     },
     {
@@ -155,7 +155,7 @@
     }
   ],
   "next": {
-    "text": "Glass sharpen",
-    "why": "sharpen on the glasses instead of in the encoder: zero extra data (encoder sharpening spends bits on amplified detail)"
+    "text": "Lens res check",
+    "why": "start reports now carry the glasses' real screen size and pixel density: raise the resolution only if the lens has more than 600 px"
   }
 }
