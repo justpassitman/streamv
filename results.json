@@ -121,7 +121,7 @@
     {
       "date": "2026-12-19",
       "text": "Sharper motion",
-      "result": "calm 0.99 SSIM",
+      "result": "motion ~same",
       "state": "Live",
       "part": "Relay",
       "v": "12-19 n",
