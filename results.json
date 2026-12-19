@@ -87,11 +87,11 @@
   ],
   "live": [
     {
-      "text": "Relay 12-19 l",
+      "text": "Relay 12-19 m",
       "state": "live on the Mac"
     },
     {
-      "text": "App 12-19 m",
+      "text": "App 12-19 n",
       "state": "live"
     },
     {
@@ -100,6 +100,15 @@
     }
   ],
   "wins": [
+    {
+      "date": "2026-12-19",
+      "text": "AV1 on glasses",
+      "result": "measuring",
+      "state": "Testing",
+      "part": "App",
+      "v": "12-19 n",
+      "measured": false
+    },
     {
       "date": "2026-12-19",
       "text": "1080p + adapt",
@@ -144,19 +153,10 @@
       "part": "Server",
       "v": "12-19",
       "measured": false
-    },
-    {
-      "date": "2026-12-19",
-      "text": "Faster pieces",
-      "result": "measuring",
-      "state": "Live",
-      "part": "Relay",
-      "v": "12-19 c",
-      "measured": false
     }
   ],
   "next": {
-    "text": "Motion detail",
-    "why": "real samples: sent frames lose detail mostly in fast motion (blocks at 320-450 kb/s); tune the encoder for motion"
+    "text": "Check AV1 frames",
+    "why": "next sessions: AV1 decoded in software on the glasses must keep dropped frames < 8%; samples show the gain in detail"
   }
 }
