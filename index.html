@@ -795,8 +795,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-19 o';
-  const APP_TIME = '15:55'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-19 p';
+  const APP_TIME = '16:12'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -3340,17 +3340,22 @@
       if (GS.v !== v || !v.isConnected) { clearInterval(GS.timer); return; }
       if (v.paused || v.readyState < 3) return; // only playing time counts
       const [dr, tot] = gsDrop(v);
-      if (!mark) { mark = [dr, tot, Date.now()]; return; }
+      if (!mark) { mark = [dr, tot, Date.now(), v.currentTime]; return; }
       const dd = dr - mark[0], dt = tot - mark[1], secs = (Date.now() - mark[2]) / 1000;
       if (secs < 6) return;
+      // 12-19 p: only windows where the video really played count. Report 656 (a relay video): a 17 s wait for a piece
+      // (bufferStalledError) left few frames in the window and the sharpening was stopped as 'too slow' with 2% dropped
+      // (1% without), which is the network, not the glasses' decoder. A window that played < 80% of its time is skipped.
+      const played = v.currentTime - mark[3];
+      if (!(played >= secs * 0.8)) { mark = [dr, tot, Date.now(), v.currentTime]; return; }
       const rate = dt > 0 ? dd / dt : 0;
       if (!GS.base) { // 6 s without the filter: the glasses' own drop rate, then the filter goes on
-        GS.base = { rate, fps: dt / secs }; v.style.filter = 'url(#gs-f)'; GS.on = true; GS.t = Date.now(); mark = [dr, tot, Date.now()]; return;
+        GS.base = { rate, fps: dt / played }; v.style.filter = 'url(#gs-f)'; GS.on = true; GS.t = Date.now(); mark = [dr, tot, Date.now(), v.currentTime]; return;
       }
       GS.frames += dt;
-      if (dt < GS.base.fps * secs * 0.5 || rate > GS.base.rate + 0.05) { gsStop('too slow (' + Math.round(rate * 100) + '% dropped, ' + Math.round(GS.base.rate * 100) + '% without)'); return; }
+      if (dt < GS.base.fps * played * 0.5 || rate > GS.base.rate + 0.05) { gsStop('too slow (' + Math.round(rate * 100) + '% dropped, ' + Math.round(GS.base.rate * 100) + '% without)'); return; }
       if (++seen >= 10 && !store.get('gs2Ok', 0)) store.set('gs2Ok', Date.now()); // 60 s on without trouble
-      mark = [dr, tot, Date.now()];
+      mark = [dr, tot, Date.now(), v.currentTime];
     }, 2000);
   }
   function gsInfo() { return { on: GS.on, off: GS.off, base: GS.base, frames: GS.frames }; }

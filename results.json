@@ -102,6 +102,15 @@
   "wins": [
     {
       "date": "2026-12-19",
+      "text": "Sharpen kept",
+      "result": "measuring",
+      "state": "Testing",
+      "part": "App",
+      "v": "12-19 p",
+      "measured": false
+    },
+    {
+      "date": "2026-12-19",
       "text": "Sharper motion",
       "result": "measuring",
       "state": "Testing",
@@ -112,11 +121,11 @@
     {
       "date": "2026-12-19",
       "text": "Top from start",
-      "result": "measuring",
-      "state": "Testing",
+      "result": "0 pauses 5 min",
+      "state": "Live",
       "part": "App",
       "v": "12-19 o",
-      "measured": false
+      "measured": true
     },
     {
       "date": "2026-12-19",
@@ -144,19 +153,10 @@
       "part": "App",
       "v": "12-19 l",
       "measured": false
-    },
-    {
-      "date": "2026-12-19",
-      "text": "Sharpen v2 + S",
-      "result": "measuring",
-      "state": "Testing",
-      "part": "App",
-      "v": "12-19 k",
-      "measured": false
     }
   ],
   "next": {
     "text": "Check motion",
-    "why": "next fast game session: sample SSIM in motion (was 0.895 at atopn) and whether top/ultra start and stay without pauses"
+    "why": "samples now come ~24 s into each play and every 2 min: the next fast game session shows the motion quality at top/ultra (was SSIM 0.895 at top before relay n)"
   }
 }

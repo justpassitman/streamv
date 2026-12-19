@@ -51,8 +51,8 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
    - Relay problems: a watchdog (launchd, every 60 s) restarts it and rolls back a broken update. The relay and the
      watchdog report to D1 `reports` with app='relay' (label start / watchdog / error / tunnel-dead / log, with the
      end of relay.log and the previous exit reason). Read those first when the relay misbehaves.
-   - Picture quality of the REAL stream: relay reports label 'sample' (from relay 2026-12-19 h): during live plays, ~45 s in
-     then every 5 min, the exact encoder input frame (`ref`, JPEG base64) and the same frame decoded from the piece sent
+   - Picture quality of the REAL stream: relay reports label 'sample' (from relay 2026-12-19 h): during live plays, from ~24 s
+     in then every 2 min (relay 2026-12-19 o on), the exact encoder input frame (`ref`, JPEG base64) and the same frame decoded from the piece sent
      to the glasses (`jpg`), with ssim/psnr between them, tier, kbps, src {h, bw}. Judge quality changes on these, not on lab clips.
    - The relay must never disturb the owner's Mac network (he runs Chrome streams on it, behind a VPN): while resting
      it has no tunnel and downloads nothing; never add background downloads, tests or retries without backoff.

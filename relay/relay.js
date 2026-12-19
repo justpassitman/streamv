@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 n';
-const VERSION_TIME = '15:55'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-19 o';
+const VERSION_TIME = '16:12'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -437,7 +437,7 @@ function stopSession(s) {
 // (what the compression lost) and reports both pictures (JPEG) to D1 as 'sample': first ~45 s in, then every 5 min.
 // Local only (files already on this Mac, nice 15), ~60 KB uploaded per sample. CONF.samples=false turns it off.
 let sampleBroken = false, lastStopReport = 0;
-const SAMPLE_EVERY = 1200, SAMPLE_AT = 60; // frames: every 40 s at 30 fps; the middle of a 4 s piece
+const SAMPLE_EVERY = 600, SAMPLE_AT = 60; // frames: every 20 s at 30 fps (12-19 o: was 40 s; ffmpeg writes each one only when the next is picked, so the first came ~44 s in, now ~24 s); the middle of a 4 s piece
 function sampleMapArgs(t, preset) {
   const a = videoArgs(t, SEG, true, preset || undefined), i = a.indexOf('-vf'), chain = a[i + 1];
   const per = Math.round(SAMPLE_EVERY * t.fps / 30), at = Math.round(SAMPLE_AT * t.fps / 30);
@@ -456,8 +456,10 @@ async function sampleTick(s) {
   if (s.sampling || s.kind !== 'live' || !s.tier || s.tier.audio) return;
   let refs; try { refs = fs.readdirSync(s.dir).filter((f) => /^ref_\d+\.png$/.test(f)).map((f) => +f.slice(4, -4)).sort((a, b) => a - b); } catch (e) { return; }
   if (!refs.length) return;
-  const due = !s.sampleAt ? refs[refs.length - 1] >= 1 : Date.now() - s.sampleAt >= 300000;
-  const i = refs[refs.length - 1], k = i * 10;
+  // 12-19 o: first sample as soon as a picture is ready (~24 s in, was ~48 s), then every 2 min (was 5): the owner zaps
+  // between streams (12-19 15:52-15:57: 4 live plays of 12-105 s gave a single sample), so most plays had none
+  const due = !s.sampleAt ? true : Date.now() - s.sampleAt >= 120000;
+  const i = refs[refs.length - 1], k = i * Math.round(SAMPLE_EVERY / 30 / SEG);
   for (const r of refs) if (r < i) fs.rm(path.join(s.dir, 'ref_' + r + '.png'), () => {});
   if (!due || s.sampled === i) return;
   const piece = path.join(s.dir, 's' + k + '.m4s');
