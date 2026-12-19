@@ -9,6 +9,8 @@ async () => {
     let d; try { d = JSON.parse(x.data); } catch (e) { continue; }
     const a = A[now - Date.parse(x.ts.replace(' ', 'T') + 'Z') < 7 * 864e5 ? 'now' : 'before'];
     if (x.label === 'watching') {
+      // engine '?' = no player existed (a failed start or reconnect): that time was not watching (12-19 c)
+      if (/\?$/.test(String(d.engine || ''))) continue;
       a.secs += +d.secs || 0; a.stalls += +d.stalls || 0;
       const k = x.ts.slice(0, 10); day[k] = day[k] || { s: 0, p: 0 }; day[k].s += +d.secs || 0; day[k].p += +d.stalls || 0;
       if (String(d.engine || '').startsWith('relay-')) for (const p of d.pieces || []) if (p[4] >= 3.5) { a.relay++; if (p[1] > 100 * 1024) a.top++; }

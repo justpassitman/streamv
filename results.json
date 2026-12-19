@@ -1,11 +1,11 @@
 {
- "updated": "2026-12-19T05:05:00Z",
+ "updated": "2026-12-19T08:35:00Z",
  "metrics": [
   {
    "key": "pauses",
    "label": "Pauses /10 min",
-   "now": 4.5,
-   "before": 11.6,
+   "now": 4.9,
+   "before": 11.8,
    "unit": "",
    "better": "down"
   },
@@ -35,19 +35,19 @@
   }
  ],
  "watched": {
-  "now": 540,
-  "before": 167
+  "now": 492,
+  "before": 163
  },
  "days": [
   {
    "d": "2026-12-10",
-   "min": 76,
-   "pauses": 17.1
+   "min": 73,
+   "pauses": 17.7
   },
   {
    "d": "2026-12-11",
-   "min": 91,
-   "pauses": 7
+   "min": 90,
+   "pauses": 7.1
   },
   {
    "d": "2026-12-12",
@@ -61,23 +61,23 @@
   },
   {
    "d": "2026-12-15",
-   "min": 170,
-   "pauses": 7.5
+   "min": 145,
+   "pauses": 8.8
   },
   {
    "d": "2026-12-16",
-   "min": 67,
-   "pauses": 1.2
+   "min": 55,
+   "pauses": 1.5
   },
   {
    "d": "2026-12-17",
-   "min": 71,
-   "pauses": 13.7
+   "min": 62,
+   "pauses": 15.6
   },
   {
    "d": "2026-12-18",
-   "min": 60,
-   "pauses": 0.8
+   "min": 58,
+   "pauses": 0.9
   }
  ],
  "live": [
@@ -91,6 +91,15 @@
   }
  ],
  "wins": [
+  {
+   "date": "2026-12-19",
+   "text": "Sharp on reopen",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "App",
+   "v": "12-19 c",
+   "measured": false
+  },
   {
    "date": "2026-12-19",
    "text": "Replays no gaps",
@@ -134,12 +143,6 @@
    "part": "Relay",
    "v": "12-18 a",
    "measured": false
-  },
-  {
-   "date": "2026-12-14",
-   "text": "Pauses −98%",
-   "result": "was 17.1 /10m",
-   "measured": true
   }
  ],
  "next": {

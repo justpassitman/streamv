@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-19 b';
+  const APP_VERSION = '2026-12-19 c';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2264,7 +2264,7 @@
       const now = Date.now(), up = pos > smooth.pos;
       if (now - relaySwitchAt < (up ? TUNE.relayUpHoldSec : TUNE.relayDownHoldSec) * 1000 || reloading) return;
       relaySwitchAt = now; relayTierPref = pos; smooth.pos = pos; smooth.goodSince = 0;
-      const rel = relay.url, it = current;
+      const rel = relay.url, it = current; relayTierRemember(it, pos);
       if (rel) fetch(rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + RELAY_TIERS[pos] + '/index.m3u8?k=' + relayCode() + relaySrc(it)).catch(() => {});
       setTimeout(() => { if (current === it) reloadStream(up ? 'better quality' : 'lighter quality'); }, up ? 3000 : 500);
       return;
@@ -2297,10 +2297,15 @@
   //   green  = a full reserve (30 s on videos; as much as the live delay allows on live) and still keeping up
   //   orange = playing fine, reserve still filling or downloads only just keeping up
   //   red    = reserve almost empty and shrinking, or it just paused: a pause is likely
-  const net = { bw: 0, cap: 0, ttfb: 0, ratio: 0, stalls: [], samples: 0, best: +store.get('linkBest', 0) || 0, typical: +store.get('linkTypical', 0) || 0, lastSave: 0 };
+  const net = { bw: 0, cap: 0, ttfb: 0, ratio: 0, stalls: [], samples: 0, best: +store.get('linkBest', 0) || 0, typical: +store.get('linkTypical', 0) || 0, capRelay: +store.get('linkCapRelay', 0) || 0, lastSave: 0 };
   function netSample(bytes, ms, durS, ttfbMs) {
     if (!bytes || !ms || ms < 20) return;
-    if (ttfbMs >= 0 && ms - ttfbMs > 20) { const c = bytes * 8 / ((ms - ttfbMs) / 1000); net.cap = net.cap ? net.cap * 0.75 + c * 0.25 : c; net.ttfb = net.ttfb ? net.ttfb * 0.75 + ttfbMs * 0.25 : ttfbMs; }
+    if (ttfbMs >= 0 && ms - ttfbMs > 20) {
+      const c = bytes * 8 / ((ms - ttfbMs) / 1000); net.cap = net.cap ? net.cap * 0.75 + c * 0.25 : c; net.ttfb = net.ttfb ? net.ttfb * 0.75 + ttfbMs * 0.25 : ttfbMs;
+      // the link's speed through the Mac relay, remembered between streams (wait before the first byte left out, like
+      // the relayHiMbps/relayMaxMbps limits it is compared with)
+      if (current && current.viaRelay && c > 0 && c < 2e7) net.capRelay = net.capRelay ? net.capRelay * 0.95 + c * 0.05 : c;
+    }
     const thr = bytes * 8 / (ms / 1000);
     net.samples++;
     net.bw = net.bw ? net.bw * 0.7 + thr * 0.3 : thr;
@@ -2309,7 +2314,7 @@
       // best ever: slowly forgets so one lucky moment doesn't make green impossible forever
       net.best = Math.max(net.best * 0.995, net.bw);
       net.typical = net.typical ? net.typical * 0.98 + net.bw * 0.02 : net.bw;
-      if (Date.now() - net.lastSave > 10000) { net.lastSave = Date.now(); store.set('linkBest', Math.round(net.best)); store.set('linkTypical', Math.round(net.typical)); store.set('netBw', Math.round(net.bw)); }
+      if (Date.now() - net.lastSave > 10000) { net.lastSave = Date.now(); store.set('linkBest', Math.round(net.best)); store.set('linkTypical', Math.round(net.typical)); store.set('netBw', Math.round(net.bw)); if (net.capRelay) store.set('linkCapRelay', Math.round(net.capRelay)); }
     }
   }
   function netLevels() {
@@ -2373,7 +2378,9 @@
     net.aheadHist = (net.aheadHist || []).concat([[now, ahead]]).filter((x) => now - x[0] < 10000);
     const slope = net.aheadHist.length > 3 ? (ahead - net.aheadHist[0][1]) / ((now - net.aheadHist[0][0]) / 1000) : 0; // reserve gained per second
     // live: the reserve can't be bigger than how far behind live the player sits
-    const liveRoom = (slowLink() ? TUNE.slowLiveSyncPieces : TUNE.liveSyncPieces) * 2;
+    // (12-19 c: through the Mac relay that is relayLiveSyncPieces x 4 s, 20 s; before it used the direct 2 s pieces, so
+    // the dot turned green with only 7 s in reserve on relay live and green no longer meant 'safe')
+    const liveRoom = current.viaRelay ? TUNE.relayLiveSyncPieces * 4 : (slowLink() ? TUNE.slowLiveSyncPieces : TUNE.liveSyncPieces) * 2;
     const full = current.vod ? 30 : Math.max(6, liveRoom - 3);
     const keepsUp = net.ratio > 0 && net.ratio < 0.95;
     let c;
@@ -2769,9 +2776,20 @@
   // Which relay level fits the connection: 0 = 15 fps, 1 = 20 fps, 2 = 30 fps
   // 4 s pieces must load in about 3 s including ~0.65 s before the first byte: max (~0.25 Mb/s) needs ~0.45 Mb/s,
   // hi (~0.17) ~0.3 Mb/s. Once the picker has chosen a level for this stream, it wins.
+  // 12-19 c: a new start (stream reopened, or after a failed start) had no measured link yet and used 'linkTypical',
+  // the average download rate INCLUDING the ~1 s wait before each first byte, which on small relay pieces reads far
+  // below the link (12-18: starts at lo/hi with the link at 0.63-0.67 Mb/s, reports 514-527), so every reopen climbed
+  // lo -> hi -> max again: 2 min of a poorer picture and 2 extra restarts. Now: the level this live stream last played
+  // at (10 min memory), else the remembered relay link speed measured like the limits it is compared with.
+  function relayTierMemo(it) {
+    const m = store.get('relayTierMemo', null);
+    return m && it && !it.vod && m.k === it.pf + '/' + String(it.login || '').toLowerCase() && Date.now() - m.t < 600000 && m.pos >= 0 && m.pos <= 2 ? m.pos : -1;
+  }
+  function relayTierRemember(it, pos) { if (it && !it.vod && it.login) store.set('relayTierMemo', { k: it.pf + '/' + String(it.login).toLowerCase(), pos, t: Date.now() }); }
   function relayTierIndex() {
     if (relayTierPref >= 0) return relayTierPref;
-    const mb = (net.cap || +store.get('linkTypical', 0) || 0) / 1e6;
+    const memo = relayTierMemo(current); if (memo >= 0) return memo;
+    const mb = (net.cap || net.capRelay || +store.get('linkTypical', 0) || 0) / 1e6;
     return mb >= TUNE.relayMaxMbps ? 2 : mb >= TUNE.relayHiMbps ? 1 : 0;
   }
   const RELAY_TIERS = ['lo', 'hi', 'max'];
@@ -2965,7 +2983,7 @@
           // direct: 160p first (always keeps up). Mac relay: straight to the level your measured link carries.
           // the level chosen at the start is kept through any restart (12-11: a restart re-picked from the link speed
           // and jumped to the 30 fps level after 88 s); only the picker changes it
-          if (it.viaRelay) { smooth.pos = Math.min(smooth.order.length - 1, it.vod ? Math.min(1, relayTierIndex()) : relayTierIndex()); relaySwitchAt = it.vod ? Date.now() : relaySwitchAt; if (relayTierPref < 0 && !it.vod) relayTierPref = smooth.pos; if (!relaySwitchAt) relaySwitchAt = Date.now(); } // no level change in the first 20 s, no step up in the first 3 min
+          if (it.viaRelay) { smooth.pos = Math.min(smooth.order.length - 1, it.vod ? Math.min(1, relayTierIndex()) : relayTierIndex()); relaySwitchAt = it.vod ? Date.now() : relaySwitchAt; if (relayTierPref < 0 && !it.vod) relayTierPref = smooth.pos; if (!it.vod) relayTierRemember(it, smooth.pos); if (diag && !diag.sent) diag.tier = RELAY_TIERS[smooth.pos] || ''; if (!relaySwitchAt) relaySwitchAt = Date.now(); } // no level change in the first 20 s, no step up in the first 3 min
           hls.startLevel = smooth.order[smooth.pos];
           try { hls.currentLevel = smooth.order[smooth.pos]; } catch (e) { /* ignore */ } // manual: the picker below decides
         });
@@ -3131,7 +3149,7 @@
   let diag = null;
   function sendDiag() {
     if (!diag || diag.sent) return; diag.sent = true;
-    const d = { app: 'streamlens', label: 'start', v: APP_VERSION, relay: !!(current && current.viaRelay), vod: diag.vod, attempt: diag.attempt, steps: diag.steps, fail: diag.fail || '', cap: Math.round(net.cap || 0) };
+    const d = { app: 'streamlens', label: 'start', v: APP_VERSION, relay: !!(current && current.viaRelay), vod: diag.vod, attempt: diag.attempt, steps: diag.steps, fail: diag.fail || '', cap: Math.round(net.cap || 0), tier: diag.tier || '', capRelay: Math.round(net.capRelay || 0) };
     store.set('lastStart', d);
     try { fetch('https://streamlens.sy91es.workers.dev/report', { method: 'POST', body: JSON.stringify(d), keepalive: true }).catch(() => {}); } catch (e) { /* ignore */ }
   }

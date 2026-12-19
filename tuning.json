@@ -1,7 +1,7 @@
 {
-  "version": "2026-12-19 a",
+  "version": "2026-12-19 b",
   "note": "StreamLens playback tuning. Values outside the safe ranges in index.html (TUNE_RANGE) are clamped. Updated from SpeedLens + StreamLens feedback. relay* values apply only to streams through the Mac relay (live delay in 4 s pieces, seconds between level changes, link speeds that pick hi/max at start, load ratio under which a pause is blamed on the Mac).",
-  "lastReportId": 544,
+  "lastReportId": 548,
   "pieceWeight": 1.2,
   "upRatio": 0.8,
   "downRatio": 0.95,
@@ -14,8 +14,8 @@
   "slowLiveSyncPieces": 10,
   "maxHeight": 480,
   "changes": [
-    "No value changes (2026-12-19, reports 484-544): the owner's 1 h Kick live through the relay played at load ratio 0.61 (17 of 825 pieces late), 6 pauses in ~55 min (1.1 /10 min) at the current values; its breaks were Kick refusing an expired address (fixed in app 12-18 kick renew) and a Mac busy with an unasked video prewarm (relay 2026-12-19 a), not playback values.",
-    "No value changes (2026-12-18, reports 440-482): Twitch live through the relay (474-482) played at load ratios 0.3-0.5 with 0-2 pauses at the current values; the bad Twitch video watch (443-472, ratio 2-3, pieces 8-16 s late) was the Mac waiting on its source, which no playback value can fix (relay 2026-12-18 a now tells source from CPU)."
+    "No value changes (2026-12-19 b, reports 545-548): no new sessions, only relay start reports. App 12-19 c now starts relay live at the level the stream last played at, or from the remembered relay link speed, so relayHiMbps/relayMaxMbps finally compare like with like (before: an average that included the wait before the first byte).",
+    "No value changes (2026-12-19, reports 484-544): the owner's 1 h Kick live through the relay played at load ratio 0.61 (17 of 825 pieces late), 6 pauses in ~55 min (1.1 /10 min) at the current values; its breaks were Kick refusing an expired address (fixed in app 12-18 kick renew) and a Mac busy with an unasked video prewarm (relay 2026-12-19 a), not playback values."
   ],
   "minHeight": 360,
   "relayLiveSyncPieces": 5,
