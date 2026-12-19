@@ -795,8 +795,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-19 k';
-  const APP_TIME = '14:20'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-19 l';
+  const APP_TIME = '14:42'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2641,7 +2641,7 @@
     try {
       const hb = 'https://streamlens.sy91es.workers.dev/hub/' + code;
       const h = await fetchT(hb + '/health?k=' + code, {}, 4000);
-      if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.av1 = !!hj.av1; if (!hj.paused) { relay.url = hb; relay.via = 'hub'; relay.enc = hj.enc || ''; relay.ok = true; return hb; } }
+      if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.av1 = !!hj.av1; relay.guard = +hj.guard || 0; if (!hj.paused) { relay.url = hb; relay.via = 'hub'; relay.enc = hj.enc || ''; relay.ok = true; return hb; } }
     } catch (e) { /* older relay or Mac not connected: the tunnel below */ }
     try {
       const r = await fetchT('https://streamlens.sy91es.workers.dev/relay?code=' + code, {}, 5000);
@@ -2650,7 +2650,7 @@
       if (j && j.url && !relay.off) {
         lookupUrl = j.url;
         const h = await fetchT(j.url + '/health?k=' + code, {}, 5000);
-        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.av1 = !!hj.av1; relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; relay.via = 'tunnel'; ok = true; relay.enc = hj.enc || ''; } }
+        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.av1 = !!hj.av1; relay.guard = +hj.guard || 0; relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; relay.via = 'tunnel'; ok = true; relay.enc = hj.enc || ''; } }
       }
     } catch (e) { if (lookupUrl) { relay.failN = relay.failUrl === lookupUrl ? (relay.failN || 0) + 1 : 1; relay.failUrl = lookupUrl; if (relay.failN >= 2) relay.deadUrl = lookupUrl; } /* two misses in a row (one slow answer through the tunnel is not a dead address):  registered address unreachable from here: the next wake asks the Mac for a new one (it only does so if it is awake with that address) */ }
     relay.ok = ok;
@@ -3264,10 +3264,15 @@
     reloading = false;
     if (!twp && current === it && view === 'player') showStartFail(it); // all attempts failed: say so, Play retries
   }
-  // A relay attempt that failed: don't switch back to the relay for a while (5, 10, 20… up to 30 min),
-  // otherwise a relay that answers /health but can't serve looped spinner -> direct -> relay every ~minute.
-  let relayFailUntil = 0, relayFailWait = 0;
-  function relayFailed() { relayFailWait = Math.min(1800000, relayFailWait ? relayFailWait * 2 : 300000); relayFailUntil = Date.now() + relayFailWait; }
+  // A relay attempt that failed. Was: no relay for 5, 10, 20... up to 30 min, a blind timer (12-19 14:37: one encoder
+  // stop on the Mac locked the owner out of the relay for 5+ min). Now (12-19 l, owner: "auto recovery, not a blind
+  // timer"): a short wait (30 s, 60, 120, at most 5 min if it keeps failing), and while playing direct the app looks at
+  // the relay's /health every 20 s: as soon as it is up, not resting and its network guard is not pausing it, it
+  // switches back. After 3 failures in a row only the timer is used, so a relay that answers /health but can't serve
+  // never loops spinner -> direct -> relay.
+  let relayFailUntil = 0, relayFailWait = 0, relayFailAt = 0;
+  function relayFailed() { relayFailWait = Math.min(300000, relayFailWait ? relayFailWait * 2 : 30000); relayFailUntil = Date.now() + relayFailWait; relayFailAt = Date.now(); }
+  const relayRecoverOk = (now) => now > relayFailUntil || (relayFailWait <= 60000 && now - relayFailAt > 20000);
   // each start, timed step by step (relay found / woke, playlist, first piece, first picture), sent to D1 as
   // app 'streamlens' label 'start' so slow starts can be explained; the relay screen shows the last one
   let diag = null;
@@ -3366,9 +3371,9 @@
     if (v.paused) { lastProgress = now; return; } // a pause isn't a frozen picture: don't 'reconnect' right after resuming
     // 3) stuck buffering, or the picture froze without a buffering event
     if (now - seekAt < 20000) return; // just jumped: give the new spot time to load
-    if (!it.viaRelay && relayCode() && !relay.off && now > relayFailUntil && now - lastRelayRetry > 30000 && now - lastReload > 30000) {
+    if (!it.viaRelay && relayCode() && !relay.off && relayRecoverOk(now) && now - lastRelayRetry > (now > relayFailUntil ? 30000 : 20000) && now - lastReload > 20000) {
       lastRelayRetry = now;
-      if (!it.forceDirect) findRelay(true).then((r) => { if (r && current === it && !it.viaRelay && !reloading) { toast('Mac relay is back: switching to 600×338', 2500); reloadStream('switching to your Mac relay'); } });
+      if (!it.forceDirect) findRelay(true).then((r) => { if (r && !relay.guard && current === it && !it.viaRelay && !reloading) { relayFailUntil = 0; toast('Mac relay is back: switching to 600×338', 2500); reloadStream('switching to your Mac relay'); } });
     }
     const stuck = (stallSince && now - stallSince > 25000) || (now - lastProgress > 30000);
     if (stuck && now - lastReload > 20000) { linkThen('stuck', () => reloadStream('reconnecting')); lastReload = now; return; }

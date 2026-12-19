@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 h';
+const VERSION = '2026-12-19 i';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -413,7 +413,7 @@ function stopSession(s) {
 // it is done, the relay decodes that same frame from the piece it really sent, measures SSIM/PSNR between the two
 // (what the compression lost) and reports both pictures (JPEG) to D1 as 'sample': first ~45 s in, then every 5 min.
 // Local only (files already on this Mac, nice 15), ~60 KB uploaded per sample. CONF.samples=false turns it off.
-let sampleBroken = false;
+let sampleBroken = false, lastStopReport = 0;
 const SAMPLE_EVERY = 1200, SAMPLE_AT = 60; // frames: every 40 s at 30 fps; the middle of a 4 s piece
 function sampleMapArgs(t) {
   const a = videoArgs(t, SEG, true), i = a.indexOf('-vf'), chain = a[i + 1];
@@ -503,6 +503,15 @@ function hlsOut(s, extra) {
 // up to 10 minutes before trying again, only once this Mac is online. Before, a broken network made the
 // glasses' requests restart the encoder every few seconds, piling more traffic onto a struggling VPN.
 const guard = { fails: 0, until: 0, wait: 30000, starts: [] };
+// 12-19 i (owner: "auto recovery, not a blind timer"): a pause ends early when the glasses ask again, 10 s or more
+// after it began, and this Mac reaches the StreamLens server (one tiny /ping, at most every 10 s): the next start
+// tries the source once; if it fails again the pause comes back, doubled (at most 2 min, was 10).
+async function guardRecover() {
+  const now = Date.now();
+  if (now >= guard.until || now - guard.from < 10000 || now - (guard.probe || 0) < 10000) return;
+  guard.probe = now;
+  if (await online()) { log('network guard: the Mac is online again, pause lifted after ' + Math.round((Date.now() - guard.from) / 1000) + ' s'); guard.until = 0; guard.fails = 1; }
+}
 function guardCheck() {
   const now = Date.now();
   if (now < guard.until) throw new Error('network trouble on the Mac: relay paused for ' + Math.ceil((guard.until - now) / 1000) + ' s');
@@ -516,10 +525,10 @@ async function guardFail(why) {
   guard.fails++;
   if (guard.fails < 2 && (await online())) return;
   for (const s of [...sessions.values()]) stopSession(s);
-  guard.until = Date.now() + guard.wait;
+  guard.until = Date.now() + guard.wait; guard.from = Date.now();
   log('network guard: sources failing (' + String(why).slice(0, 80) + '): all downloads stopped for ' + Math.round(guard.wait / 1000) + ' s');
   report('guard', { why: String(why).slice(0, 200), pauseSec: Math.round(guard.wait / 1000) });
-  guard.wait = Math.min(600000, guard.wait * 2); guard.fails = 0;
+  guard.wait = Math.min(120000, guard.wait * 2); guard.fails = 0;
 }
 // A source the platform REFUSED (Kick/Twitch 4xx: bot wall, subscribers only, offline) is remembered for a while
 // (live 1 min, videos 5 min): the glasses' retries get the same answer at once instead of asking Kick or Twitch
@@ -550,8 +559,21 @@ async function liveSession(pf, id, tierName) {
   const key = `live/${pf}/${id}/${tierName}`;
   let s = sessions.get(key);
   if (s && (s.ff || Date.now() - s.started < 5000)) { s.used = Date.now(); return s; }
-  if (s) { stopSession(s); if (s.exited) await guardFail('encoder stopped: ' + (s.err || s.exited)); }
+  if (s) {
+    stopSession(s);
+    if (s.exited !== undefined) {
+      // 12-19 i: say why (14:37: a live encoder stopped ~1 min in, no reason recorded). Encoders with the quality
+      // sample output: samples off until the relay restarts, in case that output is what stopped it.
+      const err = String(s.err || '').trim();
+      if (s.smp) sampleBroken = true;
+      if (Date.now() - lastStopReport > 60000) { lastStopReport = Date.now(); report('encoder-stop', { key, code: s.exited, err: err.slice(-300), upSec: Math.round((Date.now() - s.started) / 1000), samples: !!s.smp, log: logTail(30) }); }
+      log('live encoder stopped (' + s.exited + '): ' + (err || 'no message') + (s.smp ? ' (quality samples now off)' : ''));
+      // only a source download failing is network trouble; an encoder that stopped for another reason just restarts
+      if (/http|tcp|tls|ssl|connection|timed? ?out|input\/output|i\/o error|server returned|resolve|network|end of file/i.test(err)) await guardFail('encoder stopped: ' + err);
+    }
+  }
   refusedCheck('live', pf, id);
+  await guardRecover();
   guardCheck();
   // switching streams: stop every other stream right away, videos too (12-18 13:04-13:05: a prewarmed Twitch video
   // kept encoding while a Kick live started, two sources + two encoders, the live took 19 s and fell back to direct);
@@ -571,7 +593,7 @@ async function liveSession(pf, id, tierName) {
   // one keyframe per 4 s piece (was every 2 s: a second, costly full picture in each piece for no benefit; videos
   // already used 4 s). Same data, the saved bits go to detail: SSIM/PSNR up in every local trial at the lo/hi rates.
   s.src = src; s.srcInfo = lastSrc; s.tier = tier; s.tierName = tierName;
-  const smp = !tier.audio && CONF.samples !== false && ENCODER === 'libx265' && !sampleBroken;
+  const smp = !tier.audio && CONF.samples !== false && ENCODER === 'libx265' && !sampleBroken; s.smp = smp;
   s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-live_start_index', '-3', '-i', src, ...(smp ? sampleMapArgs(tier) : mapArgs(tier, SEG, true)), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
     ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist']),
     ...(smp ? ['-map', '[rs]', '-fps_mode', 'passthrough', '-c:v', 'png', '-f', 'image2', '-start_number', '0', path.join(s.dir, 'ref_%d.png')] : [])], s);
@@ -634,6 +656,7 @@ async function vodSession(pf, id, tierName) {
   let s = sessions.get(key);
   if (s) { s.used = Date.now(); return s; }
   refusedCheck('vod', pf, id);
+  await guardRecover();
   guardCheck();
   for (const o of [...sessions.values()]) if (!o.key.startsWith(`vod/${pf}/${id}/`)) stopSession(o);
   const tier = TIERS[tierName];
@@ -795,7 +818,7 @@ async function handle(req, res) {
     const key = String(u.searchParams.get('p') || '');
     return send(res, 200, JSON.stringify(etaFor(sessions.get(key), parseInt(u.searchParams.get('seg'), 10))), 'application/json');
   }
-  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, enc: ENCODER, av1: av1Ok, speed: liveSpeed(), sessions: [...sessions.keys()] }), 'application/json');
+  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, enc: ENCODER, av1: av1Ok, speed: liveSpeed(), guard: Math.max(0, Math.ceil((guard.until - Date.now()) / 1000)), samples: !sampleBroken && CONF.samples !== false, sessions: [...sessions.keys()] }), 'application/json');
   const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(a?(?:ultra|top|max|hi|lo)n?|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
