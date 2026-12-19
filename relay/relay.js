@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 i';
+const VERSION = '2026-12-19 j';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -360,7 +360,10 @@ function pickVariant(m, mu, tier) {
   // quality better"): the two sharpest levels (top, ultra; live, good links only) take the best source up to 1080p
   // (~6-8 Mb/s on the Mac, never on the glasses). Measured: a 720p source beats 480p at the same output rate
   // (SSIM 0.9810 -> 0.9818 at 450k). Still one source at a time and the circuit breaker; CONF.bigSource=false turns it off.
-  if (tier.big && CONF.bigSource !== false) {
+  // 12-19 j: OFF by default again (opt-in CONF.bigSource=true). On the owner's Mac the 1080p source broke 'top':
+  // relay g pieces took 4.5-5.6 s for 4 s of video, relay h's top encoder died 12 s after starting (relay.log
+  // 13:36:30-42) and again by 13:38:30 -> 503s and a fall back to direct. The gain was small (SSIM +0.0008).
+  if (tier.big && CONF.bigSource === true) {
     const big = v.filter((x) => x.h && x.h <= 1080 && (!x.bw || x.bw <= 9000000));
     if (big.length) { const b = big[big.length - 1]; lastSrc = { h: b.h, bw: b.bw }; return b.u; }
   }
