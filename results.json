@@ -1,18 +1,18 @@
 {
- "updated": "2026-12-18T13:35:00Z",
+ "updated": "2026-12-19T04:30:00Z",
  "metrics": [
   {
    "key": "pauses",
    "label": "Pauses /10 min",
-   "now": 4.8,
-   "before": 15.6,
+   "now": 4.5,
+   "before": 11.6,
    "unit": "",
    "better": "down"
   },
   {
    "key": "start",
    "label": "Start time",
-   "now": 12.8,
+   "now": 12.4,
    "before": null,
    "unit": "s",
    "better": "down"
@@ -20,23 +20,23 @@
   {
    "key": "top",
    "label": "Top quality",
-   "now": 14,
-   "before": 26,
+   "now": 26,
+   "before": 10,
    "unit": "%",
    "better": "up"
   },
   {
    "key": "failed",
    "label": "Failed starts",
-   "now": 64,
+   "now": 57,
    "before": null,
    "unit": "%",
    "better": "down"
   }
  ],
  "watched": {
-  "now": 536,
-  "before": 111
+  "now": 540,
+  "before": 167
  },
  "days": [
   {
@@ -73,6 +73,11 @@
    "d": "2026-12-17",
    "min": 71,
    "pauses": 13.7
+  },
+  {
+   "d": "2026-12-18",
+   "min": 60,
+   "pauses": 0.8
   }
  ],
  "live": [
@@ -87,6 +92,15 @@
  ],
  "wins": [
   {
+   "date": "2026-12-19",
+   "text": "Mac: 1 stream",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "Relay",
+   "v": "12-19 a",
+   "measured": false
+  },
+  {
    "date": "2026-12-18",
    "text": "Kick no cutoffs",
    "result": "measuring",
@@ -98,11 +112,10 @@
   {
    "date": "2026-12-18",
    "text": "Start breakdown",
-   "result": "measuring",
-   "state": "Live",
+   "result": "16 starts timed",
    "part": "App",
    "v": "12-18",
-   "measured": false
+   "measured": true
   },
   {
    "date": "2026-12-18",
@@ -121,7 +134,7 @@
   }
  ],
  "next": {
-  "text": "Quicker starts",
-  "why": "Mac encoder start 1-15 s"
+  "text": "Fewer failures",
+  "why": "57% of starts failed (7 d)"
  }
 }

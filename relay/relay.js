@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-18 a';
+const VERSION = '2026-12-19 a';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -447,8 +447,10 @@ async function liveSession(pf, id, tierName) {
   if (s) { stopSession(s); if (s.exited) await guardFail('encoder stopped: ' + (s.err || s.exited)); }
   refusedCheck('live', pf, id);
   guardCheck();
-  // switching streams: stop the other live streams right away; never more than 2 encoders (level switch)
-  for (const o of [...sessions.values()]) if (o.kind === 'live' && !o.key.startsWith(`live/${pf}/${id}/`)) stopSession(o);
+  // switching streams: stop every other stream right away, videos too (12-18 13:04-13:05: a prewarmed Twitch video
+  // kept encoding while a Kick live started, two sources + two encoders, the live took 19 s and fell back to direct);
+  // never more than 2 encoders (level switch)
+  for (const o of [...sessions.values()]) if (!o.key.startsWith(`live/${pf}/${id}/`)) stopSession(o);
   const live = [...sessions.values()].filter((o) => o.kind === 'live').sort((a, b) => a.used - b.used);
   while (live.length >= 2) stopSession(live.shift());
   const tier = TIERS[tierName];
@@ -693,7 +695,11 @@ async function handle(req, res) {
     return send(res, 200, master(kind, pf, id), 'application/vnd.apple.mpegurl');
   }
   if (!tierName) return send(res, 404, 'tier missing');
-  if (u.searchParams.get('warm') === '1' && !sessions.has(`${kind}/${pf}/${id}/${tierName}`) && !warmAllowed()) return send(res, 429, 'prewarm skipped (keeping the start budget for play)');
+  if (u.searchParams.get('warm') === '1' && !sessions.has(`${kind}/${pf}/${id}/${tierName}`)) {
+    // a prewarm never replaces a stream that is being watched (another stream's pieces asked in the last 15 s)
+    if ([...sessions.values()].some((o) => !o.key.startsWith(`${kind}/${pf}/${id}/`) && Date.now() - o.used < 15000)) return send(res, 429, 'prewarm skipped (another stream is playing)');
+    if (!warmAllowed()) return send(res, 429, 'prewarm skipped (keeping the start budget for play)');
+  }
 
   if (kind === 'live') {
     const s = await liveSession(pf, id, tierName);

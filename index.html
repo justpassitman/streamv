@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-18 kick renew';
+  const APP_VERSION = '2026-12-19 a';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2752,14 +2752,9 @@
   }
 
   setInterval(relayChip, 2000);
-  // the video you're most likely to open (top of 'Continue watching') is prepared on the Mac once per app opening,
-  // as soon as the relay answers (12-15: a cold video start took 15-21 s to its first piece)
-  let warmedResume = false;
-  setInterval(() => {
-    if (warmedResume || !relay.ok || view !== 'home') return;
-    const r = store.get('recentVods', []).find((x) => getPos(x.vid) >= 30);
-    if (r) { warmedResume = true; relayPrewarm(r); }
-  }, 3000);
+  // (removed 12-19) the top 'Continue watching' video was prepared on the Mac at every app opening, unasked: on 12-18
+  // the Mac encoded a 5 h Twitch video twice while the owner watched Kick, and one Kick start took 19 s and fell back
+  // to direct. The Mac now encodes only what you open or stay on (card focus 1.5 s).
   relayWake().then(relayChip); relayChip();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') relayWake(); });
   window.addEventListener('pagehide', () => {
