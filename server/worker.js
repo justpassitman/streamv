@@ -105,10 +105,13 @@ export class RelayHub {
       // then for the first piece: two trips to the Mac one after the other (behind its VPN, ~0.5-2 s each; start
       // reports 550-558: 2.4-6.1 s from 'level' to 'piece'). The header is ~1 KB and always asked next, so the
       // server asks the Mac for it now, while the list goes to the glasses; it is used once, within 20 s.
-      const lm = a.status === 200 && !a.stream && p.match(/^(\/live\/[a-z]+\/[^/?]+\/[a-z]+\/)index\.m3u8/);
-      if (lm) {
-        const im = new TextDecoder().decode(a.body).match(/URI="(init\.mp4[^"]*)"/);
-        if (im) {
+      // Videos too (12-19 f): there the Mac's encoder only starts when the header is asked for (a cold start), so
+      // asking for it with the list starts the encoder one trip earlier. The header's address is the list's own
+      // folder + init.mp4?k=<code> (a video's list can come in parts, so it is not read from the list).
+      const lm = a.status === 200 && p.match(/^(\/(?:live|vod)\/[a-z]+\/[^/?]+\/[a-z]+\/)index\.m3u8\?(?:.*&)?k=([A-Z2-9]{6,12})(?:&|$)/);
+      if (lm && !/[?&]warm=1/.test(p)) { // a prewarm never starts a video's encoder through this
+        const im = [0, 'init.mp4?k=' + lm[2]];
+        {
           // only on a start or a switch (no list for this quality in 30 s): the player reloads a live list every
           // ~4 s and must not cause a header request each time. A header from an older list that was never used is
           // dropped, so one from a restarted encoder is never served.
