@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 j';
+const VERSION = '2026-12-19 k';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -360,11 +360,14 @@ function pickVariant(m, mu, tier) {
   // quality better"): the two sharpest levels (top, ultra; live, good links only) take the best source up to 1080p
   // (~6-8 Mb/s on the Mac, never on the glasses). Measured: a 720p source beats 480p at the same output rate
   // (SSIM 0.9810 -> 0.9818 at 450k). Still one source at a time and the circuit breaker; CONF.bigSource=false turns it off.
-  // 12-19 j: OFF by default again (opt-in CONF.bigSource=true). On the owner's Mac the 1080p source broke 'top':
-  // relay g pieces took 4.5-5.6 s for 4 s of video, relay h's top encoder died 12 s after starting (relay.log
-  // 13:36:30-42) and again by 13:38:30 -> 503s and a fall back to direct. The gain was small (SSIM +0.0008).
-  if (tier.big && CONF.bigSource === true) {
-    const big = v.filter((x) => x.h && x.h <= 1080 && (!x.bw || x.bw <= 9000000));
+  // 12-19 j/k: the first try (relay g/h, the full 1080p60 at ~6-8 Mb/s) broke 'top' on the owner's Mac: pieces
+  // 4.5-5.6 s for 4 s, then the encoder died 12 s after starting (relay.log 13:36:30-42). Tuned (k, owner: "maybe
+  // your tuning was not good enough"): the best source under CONF.bigMaxBw (default 4.5 Mb/s: Twitch's 720p60,
+  // half the download and decode of 1080p60; the lab gain was measured with 720p), and a live check (bigCheck):
+  // an encoder on a big source that stops or runs below real time goes back to the 480p source by itself and the
+  // big source rests 30 min ('big-source-off' report with the reason). CONF.bigSource=false turns it off.
+  if (tier.big && CONF.bigSource !== false && Date.now() > bigOffUntil) {
+    const big = v.filter((x) => x.h && x.h > 480 && x.h <= 1080 && (!x.bw || x.bw <= (+CONF.bigMaxBw || 4500000)));
     if (big.length) { const b = big[big.length - 1]; lastSrc = { h: b.h, bw: b.bw }; return b.u; }
   }
   const need = tier.fps >= 30 ? 450 : tier.h;
@@ -372,7 +375,7 @@ function pickVariant(m, mu, tier) {
   const x = pool.find((x) => x.h >= need) || pool.find((x) => x.h >= tier.h) || pool[pool.length - 1];
   lastSrc = { h: x.h, bw: x.bw }; return x.u;
 }
-let lastSrc = null; // the source the last pickVariant chose (height, Twitch's bandwidth), for the quality samples
+let lastSrc = null, bigOffUntil = 0; // the source the last pickVariant chose (height, Twitch's bandwidth), for the quality samples
 async function mediaDuration(u) {
   const m = await text(u); let d = 0;
   m.split('\n').forEach((l) => { if (l.startsWith('#EXTINF:')) d += parseFloat(l.slice(8)) || 0; });
@@ -480,8 +483,27 @@ setInterval(() => {
     // videos too (12-15): a level the player left kept encoding ahead for 45 s, two sources on the Mac's network
     const replaced = [...sessions.values()].some((o) => o !== s && o.kind === s.kind && o.key.slice(0, o.key.lastIndexOf('/')) === s.key.slice(0, s.key.lastIndexOf('/')) && o.used > s.used);
     if (idle > 45000 || (replaced && idle > 12000)) stopSession(s);
+    else bigCheck(s);
   }
 }, 3000);
+// A live encoder on a big source must keep real time: measured over 10+ s windows from 20 s after its start
+// (the first seconds read the 3 pieces behind live faster than real time). Below 0.92x in two windows in a row:
+// back to the 480p source now (the glasses' next request starts it; hls.js retries meanwhile).
+function bigOff(s, why) {
+  if (Date.now() < bigOffUntil) return;
+  bigOffUntil = Date.now() + 30 * 60000;
+  log('big source off for 30 min (' + why + '), back to the 480p source');
+  report('big-source-off', { key: s.key, why: String(why).slice(0, 200), src: s.srcInfo, upSec: Math.round((Date.now() - s.started) / 1000), load1: +os.loadavg()[0].toFixed(2) });
+}
+function bigCheck(s) {
+  if (s.kind !== 'live' || !s.ff || !s.srcInfo || !(s.srcInfo.h > 480) || Date.now() - (s.spawnedAt || s.started) < 20000) return;
+  const now = Date.now(), enc = progressOf(s).enc, m = s.bigMark;
+  if (!m) { s.bigMark = { at: now, enc, slow: 0 }; return; }
+  if (now - m.at < 10000) return;
+  const speed = (enc - m.enc) / ((now - m.at) / 1000);
+  s.bigMark = { at: now, enc, slow: speed < 0.92 ? m.slow + 1 : 0 };
+  if (s.bigMark.slow >= 2) { bigOff(s, 'encoder at ' + speed.toFixed(2) + 'x real time'); stopSession(s); }
+}
 
 function ffmpeg(args, s) {
   const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -569,6 +591,7 @@ async function liveSession(pf, id, tierName) {
       // sample output: samples off until the relay restarts, in case that output is what stopped it.
       const err = String(s.err || '').trim();
       if (s.smp) sampleBroken = true;
+      if (s.srcInfo && s.srcInfo.h > 480) bigOff(s, 'encoder stopped: ' + (err || s.exited));
       if (Date.now() - lastStopReport > 60000) { lastStopReport = Date.now(); report('encoder-stop', { key, code: s.exited, err: err.slice(-300), upSec: Math.round((Date.now() - s.started) / 1000), samples: !!s.smp, log: logTail(30) }); }
       log('live encoder stopped (' + s.exited + '): ' + (err || 'no message') + (s.smp ? ' (quality samples now off)' : ''));
       // only a source download failing is network trouble; an encoder that stopped for another reason just restarts

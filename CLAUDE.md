@@ -57,7 +57,7 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
    - The relay must never disturb the owner's Mac network (he runs Chrome streams on it, behind a VPN): while resting
      it has no tunnel and downloads nothing; never add background downloads, tests or retries without backoff.
      The quality lab is disabled (owner opt-in only, CONF.lab) after it coincided with a network outage.
-     While streaming, the network guard (relay.js) must stay: one source at a time, sources <= 2.5 Mb/s (the 1080p source for top/ultra, owner's order 2026-12-19, is opt-in only since relay 12-19 j: CONF.bigSource=true; it broke top on the Mac), <= 6 encoder
+     While streaming, the network guard (relay.js) must stay: one source at a time, sources <= 2.5 Mb/s (exception, owner's order 2026-12-19: top/ultra take the best source under 4.5 Mb/s, i.e. 720p60, with an automatic fall back to 480p for 30 min if its encoder stops or runs below real time; CONF.bigSource=false turns it off), <= 6 encoder
      starts a minute, circuit breaker on failures. Never weaken it.
    - `worker.js` (stream proxy, Workers Builds deploys it from this repo on push).
    - `server/worker.js`: the StreamLens server (worker `streamlens`, https://streamlens.sy91es.workers.dev): reports,
