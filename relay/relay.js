@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 e';
+const VERSION = '2026-12-19 f';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -59,6 +59,10 @@ const ENCODER = CONF.encoder || pickEncoder();
 // encode with these exact settings (no network; once, at start; /health 'av1') and (2) the glasses decode AV1 in
 // hardware (the app checks); the app asks with ?c=av1. Videos keep HEVC.
 for (const n of ['lo', 'hi', 'max', 'top']) TIERS['a' + n] = { ...TIERS[n], av1: true };
+// 'n' levels (12-19 f): the same without this Mac's sharpening, for glasses that sharpen the picture themselves (app
+// 12-19 j, a GPU filter on the glasses: no data). Sharpening before encoding spends bits on the detail it amplifies;
+// without it those bits go to real detail. The app asks for them (?ns=1) only once its own sharpening has run well.
+for (const n of Object.keys(TIERS)) if (!TIERS[n].audio) TIERS[n + 'n'] = { ...TIERS[n], ns: true };
 let av1Ok = false;
 (() => {
   if (CONF.av1 === false) return;
@@ -105,7 +109,7 @@ function videoArgs(t, gopSec, live, preset) {
   // exact lens size, light sharpening (small screens look soft otherwise)
   // frame rate first (less work), exact lens size, light denoise (grain costs bits and looks like noise on the
   // lens), light sharpening. Measured on a test clip at the same data rate: SSIM 0.972 -> 0.975 (medium) / 0.977 (slow).
-  const common = ['-vf', `fps=${t.fps},scale=${t.w}:${t.h}:flags=lanczos,hqdn3d=${t.dn || '1.5:1.5:5:5'},unsharp=5:5:0.35:3:3:0`, '-pix_fmt', 'yuv420p'];
+  const common = ['-vf', `fps=${t.fps},scale=${t.w}:${t.h}:flags=lanczos,hqdn3d=${t.dn || '1.5:1.5:5:5'}${t.ns ? '' : ',unsharp=5:5:0.35:3:3:0'}`, '-pix_fmt', 'yuv420p'];
   const gop = String((gopSec || SEG) * t.fps);
   if (t.av1) {
     // SVT-AV1 preset 10: keeps ~3.5x real time on 2 cores at this size; 1 s lookahead on live (start not delayed by more)
@@ -659,9 +663,9 @@ function send(res, code, body, type) {
   res.writeHead(code, { 'Content-Type': type || 'text/plain', 'Content-Length': buf.length, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', 'Access-Control-Expose-Headers': '*' });
   res.end(buf);
 }
-function master(kind, pf, id, av1) {
-  const a = av1 && av1Ok && kind === 'live' ? 'a' : '';
-  const tiers = (kind === 'live' ? ['lo', 'hi', 'max', 'top'] : ['lo', 'hi', 'max']).map((n) => a + n); // lowest first; videos: no top (their encoder is the bottleneck)
+function master(kind, pf, id, av1, ns) {
+  const a = av1 && av1Ok && kind === 'live' ? 'a' : '', z = ns ? 'n' : '';
+  const tiers = (kind === 'live' ? ['lo', 'hi', 'max', 'top'] : ['lo', 'hi', 'max']).map((n) => a + n + z); // lowest first; videos: no top (their encoder is the bottleneck)
   return '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n' + tiers.map((n) => {
     const t = TIERS[n], w = t.w;
     return `#EXT-X-STREAM-INF:BANDWIDTH=${Math.round((t.max + t.ab) * 1080)},AVERAGE-BANDWIDTH=${Math.round((t.vb + t.ab) * 1050)},RESOLUTION=${w}x${t.h},FRAME-RATE=${t.fps},CODECS="${t.av1 ? 'av01.0.04M.08,opus' : CODECS}"\n${n}/index.m3u8?k=${CODE}`;
@@ -710,7 +714,7 @@ async function handle(req, res) {
     return send(res, 200, JSON.stringify(etaFor(sessions.get(key), parseInt(u.searchParams.get('seg'), 10))), 'application/json');
   }
   if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, enc: ENCODER, av1: av1Ok, speed: liveSpeed(), sessions: [...sessions.keys()] }), 'application/json');
-  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(a?(?:top|max|hi|lo)|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
+  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(a?(?:top|max|hi|lo)n?|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
   noteSrc(pf, id, u.searchParams.get('src'), u.searchParams.get('ch'), kind);
@@ -719,7 +723,7 @@ async function handle(req, res) {
   if (file === 'master.m3u8') {
     const at = parseInt(u.searchParams.get('at'), 10);
     if (kind === 'vod') vodStartAt.set(`${pf}/${id}`.toLowerCase(), at > 0 && at < 100000 ? at : 0);
-    return send(res, 200, master(kind, pf, id, u.searchParams.get('c') === 'av1'), 'application/vnd.apple.mpegurl');
+    return send(res, 200, master(kind, pf, id, u.searchParams.get('c') === 'av1', u.searchParams.get('ns') === '1'), 'application/vnd.apple.mpegurl');
   }
   if (!tierName) return send(res, 404, 'tier missing');
   if (TIERS[tierName].av1 && (kind !== 'live' || !av1Ok)) return send(res, 404, 'AV1: live only, and only when this Mac passed its AV1 test');
