@@ -91,15 +91,24 @@
       "state": "live on the Mac"
     },
     {
-      "text": "App 12-19 p",
+      "text": "App 12-19 q",
       "state": "live"
     },
     {
-      "text": "Server 12-19",
+      "text": "Server 12-19 q",
       "state": "live"
     }
   ],
   "wins": [
+    {
+      "date": "2026-12-19",
+      "text": "Fast fallback",
+      "result": "measuring",
+      "state": "Testing",
+      "part": "App",
+      "v": "12-19 q",
+      "measured": false
+    },
     {
       "date": "2026-12-19",
       "text": "Sharpen kept",
@@ -112,11 +121,11 @@
     {
       "date": "2026-12-19",
       "text": "Sharper motion",
-      "result": "measuring",
-      "state": "Testing",
+      "result": "calm 0.99 SSIM",
+      "state": "Live",
       "part": "Relay",
       "v": "12-19 n",
-      "measured": false
+      "measured": true
     },
     {
       "date": "2026-12-19",
@@ -144,19 +153,10 @@
       "part": "Relay",
       "v": "12-19 l",
       "measured": false
-    },
-    {
-      "date": "2026-12-19",
-      "text": "Auto recovery",
-      "result": "measuring",
-      "state": "Live",
-      "part": "App",
-      "v": "12-19 l",
-      "measured": false
     }
   ],
   "next": {
-    "text": "Check motion",
-    "why": "samples now come ~24 s into each play and every 2 min: the next fast game session shows the motion quality at top/ultra (was SSIM 0.895 at top before relay n)"
+    "text": "Motion detail",
+    "why": "fast camera moves still score SSIM 0.84-0.89 at top/ultra (calm 0.99): encoder options gave nothing at equal data; next idea to measure: more data only for fast pieces, within the link's room"
   }
 }

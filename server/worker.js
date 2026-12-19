@@ -238,6 +238,9 @@ export default {
       const app = String(j.app || 'streamlens').slice(0, 20), label = String(j.label || '').slice(0, 40);
       const r = await env.DB.prepare('INSERT INTO reports (app, label, colo, data) VALUES (?, ?, ?, ?)')
         .bind(app, label, (req.cf && req.cf.colo) || '', text).run();
+      // quality samples carry two JPEGs (~130-220 KB a row; 12-19: 14 samples were 79% of the database). Their pictures
+      // are kept 7 days; the numbers (ssim, psnr, tier, kbps, source) stay for good
+      if (label === 'sample' && ctx) ctx.waitUntil(env.DB.prepare("UPDATE reports SET data = json_remove(data, '$.jpg', '$.ref') WHERE label = 'sample' AND ts < datetime('now', '-7 days') AND json_type(data, '$.jpg') IS NOT NULL").run().catch(() => {}));
       return new Response(JSON.stringify({ ok: true, id: r.meta.last_row_id }), { headers: cors(req, { 'Content-Type': 'application/json' }) });
     }
 
