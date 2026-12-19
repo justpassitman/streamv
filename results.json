@@ -87,7 +87,7 @@
   ],
   "live": [
     {
-      "text": "Relay 12-19 g",
+      "text": "Relay 12-19 h",
       "state": "live on the Mac"
     },
     {
@@ -156,7 +156,7 @@
     }
   ],
   "next": {
-    "text": "Check ultra",
-    "why": "next sessions: does ultra (450 kb/s, 1080p source) keep 0 pauses, and does sharpening v2 stay on (blue S)?"
+    "text": "Read samples",
+    "why": "the relay now captures real frames of the stream with SSIM: compare max/top/ultra and 480p vs 1080p sources on real plays"
   }
 }
