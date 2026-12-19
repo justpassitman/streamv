@@ -41,7 +41,7 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
      The widget's headline is wins[0], the latest fix: give it `part` ("Relay" / "App" / "Server"), `v` and `date`
      so it reads "Replay restarts · Relay 12-18 a · Live since 18 Dec" (the owner checks it against the version he uses).
    - Script errors on the glasses arrive in `reports` as app 'streamlens', label 'jserror'.
-   - `index.html`, `config.js`: any session; bump `APP_VERSION` in index.html and `version.json` (same text).
+   - `index.html`, `config.js`: any session; bump `APP_VERSION` in index.html and `version.json` (same text), and set `APP_TIME` to the Paris time (HH:MM, UTC+1 in winter) of the push: the menu shows it (owner, 2026-12-19).
    - `relay/relay.js`: any session; bump `VERSION`. From relay `2026-12-11 r` on, the Mac looks for a newer relay
      by itself each time it goes to rest (StreamLens closed) and when its hub reconnects, so nothing else is needed.
      Any session may open `https://streamlens.sy91es.workers.dev/relay/notify` to push it at once.
@@ -54,7 +54,7 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
    - The relay must never disturb the owner's Mac network (he runs Chrome streams on it, behind a VPN): while resting
      it has no tunnel and downloads nothing; never add background downloads, tests or retries without backoff.
      The quality lab is disabled (owner opt-in only, CONF.lab) after it coincided with a network outage.
-     While streaming, the network guard (relay.js) must stay: one source at a time, sources <= 2.5 Mb/s, <= 6 encoder
+     While streaming, the network guard (relay.js) must stay: one source at a time, sources <= 2.5 Mb/s (exception, owner's order 2026-12-19: the live levels top and ultra take the best source up to 1080p, ~6-8 Mb/s; CONF.bigSource=false turns it off), <= 6 encoder
      starts a minute, circuit breaker on failures. Never weaken it.
    - `worker.js` (stream proxy, Workers Builds deploys it from this repo on push).
    - `server/worker.js`: the StreamLens server (worker `streamlens`, https://streamlens.sy91es.workers.dev): reports,

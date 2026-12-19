@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-19 d",
+  "version": "2026-12-19 e",
   "note": "StreamLens playback tuning. Values outside the safe ranges in index.html (TUNE_RANGE) are clamped. Updated from SpeedLens + StreamLens feedback. relay* values apply only to streams through the Mac relay (live delay in 4 s pieces, seconds between level changes, link speeds that pick hi/max at start, load ratio under which a pause is blamed on the Mac).",
   "lastReportId": 559,
   "pieceWeight": 1.2,
@@ -14,6 +14,7 @@
   "slowLiveSyncPieces": 10,
   "maxHeight": 480,
   "changes": [
+    "relayUltraMbps 1.1 added (2026-12-19 e, main chat, owner asked for max quality while fluid): the new live relay level 'ultra' (600x338 30 fps, 450 kb/s video, ~250 KB per 4 s piece) is chosen when the link through the Mac measures >= 1.1 Mb/s (same margin as top: 0.7 for ~0.36 Mb/s); the app also steps up to it while pieces load in < 80% of their play time.",
     "relayTopMbps 0.7 added (2026-12-19 d, main chat, owner asked for a sharper picture): the new live relay level 'top' (600x338 30 fps, 320 kb/s video, 1.6x max) is chosen when the link through the Mac measures >= 0.7 Mb/s, the same margin max has (0.45 for ~0.26 Mb/s). Owner's 12-19 home session on mobile data (reports 563-566): max played with 0 pauses, link through the Mac 0.79-0.97 Mb/s.",
     "No value changes (2026-12-19 c, reports 549-559): 6 relay live sessions (Twitch, ~8 min) played at load ratio ~0.75 with 2 pauses, one caused by a phone call cutting mobile data (fixed in app 12-19 d). The ratio is dominated by a 1.3-2.2 s wait for each piece's first byte, which relay 12-19 c + the server now cut (pieces streamed through the hub); relay values are re-measured after that rather than tuned on the old timing.",
     "No value changes (2026-12-19 b, reports 545-548): no new sessions, only relay start reports. App 12-19 c now starts relay live at the level the stream last played at, or from the remembered relay link speed, so relayHiMbps/relayMaxMbps finally compare like with like (before: an average that included the wait before the first byte).",
@@ -26,5 +27,6 @@
   "relayHiMbps": 0.3,
   "relayMaxMbps": 0.45,
   "relayLateRatio": 0.7,
-  "relayTopMbps": 0.7
+  "relayTopMbps": 0.7,
+  "relayUltraMbps": 1.1
 }

@@ -212,8 +212,6 @@
   #mute-btn.on{color:#ff4b4b}
   #audio-btn.on:focus{color:#0e0e10}
   #app.audio-mode #pl-box video{visibility:hidden}
-  #pl-box canvas.gs{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;background:#000}
-  #app.audio-mode #pl-box canvas.gs{visibility:hidden}
   #fav-btn.on:focus{color:#0e0e10}
   #player-msg{position:absolute;left:30px;right:30px;top:50%;transform:translateY(-50%);padding:14px 16px;font-size:18px;line-height:1.35;
     text-align:center;background:rgba(24,24,27,.95);border-radius:14px;pointer-events:none}
@@ -476,6 +474,9 @@
   #net-dot.o b,#net-dot.o i:nth-of-type(-n+2){background:#ffa31a}
   #net-dot.r b,#net-dot.r i:nth-of-type(1){background:#ff3b3b}
   #net-dot.r b{animation:blink 1s steps(2) infinite}
+  /* S: sharpening on the glasses is on (12-19 k), neon blue, left of R/D; gone when it is off */
+  #net-dot b.s,#net-dot.g b.s,#net-dot.o b.s,#net-dot.r b.s{order:-1;background:#1ea7ff;animation:none;margin-right:4px;box-shadow:0 0 8px #1ea7ff}
+  #net-dot b.s[hidden]{display:none}
   /* the Mac relay's state on the home header, same look as the player's R chip: green = ready, orange = waking up,
      red = not reachable, grey = switched off */
   #relay-chip{position:absolute;top:11px;right:166px;z-index:40;display:flex;align-items:stretch;gap:2px;height:40px;padding:8px;border:0;background:none;cursor:pointer;font:700 14px/24px var(--mono);color:#000;outline:none;transition:filter .3s}
@@ -794,7 +795,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-19 j';
+  const APP_VERSION = '2026-12-19 k';
+  const APP_TIME = '14:20'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -830,7 +832,7 @@
   (() => {
     const m = APP_VERSION.match(/^(\d{4})-(\d{2})-(\d{2})\s*(.*)$/);
     const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const name = m ? (m[4] || 'update') : APP_VERSION, date = m ? 'Updated ' + (+m[3]) + ' ' + MO[+m[2] - 1] : '';
+    const name = m ? (m[4] || 'update') : APP_VERSION, date = m ? 'Updated ' + (+m[3]) + ' ' + MO[+m[2] - 1] + (APP_TIME ? ' · ' + APP_TIME : '') : '';
     $('logo').innerHTML = '<img src="logo.webp" alt="" width="40" height="40"><span class="nm">StreamLens</span><span class="ver"><b></b><i></i></span>';
     $('logo').querySelector('.ver b').textContent = 'v ' + name;
     $('logo').querySelector('.ver i').textContent = date;
@@ -1943,7 +1945,7 @@
     section(box, 'Player');
     box.appendChild(el('div', 't3', linkSummary()));
     box.appendChild(el('div', 't3', relaySummary()));
-    box.appendChild(el('div', 't3', 'App version: ' + APP_VERSION));
+    box.appendChild(el('div', 't3', 'App version: ' + APP_VERSION + (APP_TIME ? ' (' + APP_TIME + ')' : '')));
     bigButton(box, 'grey', 'Default quality: ' + QUALITY_LABEL[qPref], null, function () {
       qPref = Q_ORDER[(Q_ORDER.indexOf(qPref) + 1) % Q_ORDER.length]; store.set('quality', qPref);
       this.querySelector('span').textContent = 'Default quality: ' + QUALITY_LABEL[qPref];
@@ -2155,10 +2157,10 @@
   // Every value is clamped to a safe range here, so a bad file can't break playback.
   const TUNE_DEFAULTS = { version: 'built-in', pieceWeight: 1.2, upRatio: 0.8, downRatio: 0.95, upHoldSec: 10, refillSec: 6, liveSyncPieces: 5,
     slowLinkMbps: 0.45, slowRefillSec: 10, slowStartSec: 8, slowLiveSyncPieces: 7, maxHeight: 480, minHeight: 360, prefetch: 1,
-    relayLiveSyncPieces: 5, relayUpHoldSec: 180, relayDownHoldSec: 20, relayHiMbps: 0.3, relayMaxMbps: 0.45, relayTopMbps: 0.7, relayLateRatio: 0.7 };
+    relayLiveSyncPieces: 5, relayUpHoldSec: 180, relayDownHoldSec: 20, relayHiMbps: 0.3, relayMaxMbps: 0.45, relayTopMbps: 0.7, relayUltraMbps: 1.1, relayLateRatio: 0.7 };
   const TUNE_RANGE = { pieceWeight: [1, 1.6], upRatio: [0.5, 0.9], downRatio: [0.8, 1.1], upHoldSec: [4, 60], refillSec: [3, 15], liveSyncPieces: [3, 10],
     slowLinkMbps: [0.2, 1.5], slowRefillSec: [4, 20], slowStartSec: [0, 15], slowLiveSyncPieces: [3, 12], maxHeight: [160, 480], minHeight: [160, 480], prefetch: [0, 1],
-    relayLiveSyncPieces: [3, 10], relayUpHoldSec: [60, 600], relayDownHoldSec: [10, 60], relayHiMbps: [0.2, 0.6], relayMaxMbps: [0.3, 0.9], relayTopMbps: [0.5, 1.5], relayLateRatio: [0.5, 0.9] };
+    relayLiveSyncPieces: [3, 10], relayUpHoldSec: [60, 600], relayDownHoldSec: [10, 60], relayHiMbps: [0.2, 0.6], relayMaxMbps: [0.3, 0.9], relayTopMbps: [0.5, 1.5], relayUltraMbps: [0.8, 2.5], relayLateRatio: [0.5, 0.9] };
   const TUNE = { ...TUNE_DEFAULTS };
   fetch('tuning.json?r=' + Date.now(), { cache: 'no-store' }).then((r) => r.json()).then((j) => {
     Object.keys(TUNE_RANGE).forEach((k) => { const v = +j[k]; if (isFinite(v)) TUNE[k] = Math.min(TUNE_RANGE[k][1], Math.max(TUNE_RANGE[k][0], v)); });
@@ -2373,7 +2375,7 @@
     const dot = $('net-dot');
     if (view !== 'player' || !twp || !current) { dot.hidden = true; return; }
     // R: through your Mac relay · D: direct from Twitch/Kick (native players)
-    const viaR = !!current.viaRelay; if (!dot.firstChild) dot.innerHTML = '<b></b><i></i><i></i><i></i>'; if (dot.firstChild.textContent !== (viaR ? 'R' : 'D')) dot.firstChild.textContent = viaR ? 'R' : 'D';
+    const viaR = !!current.viaRelay; if (!dot.firstChild) dot.innerHTML = '<b></b><i></i><i></i><i></i><b class="s" hidden>S</b>'; { const sb = dot.querySelector('b.s'); if (sb && sb.hidden === GS.on) sb.hidden = !GS.on; } if (dot.firstChild.textContent !== (viaR ? 'R' : 'D')) dot.firstChild.textContent = viaR ? 'R' : 'D';
     if (ivs && !hls) { try { const e = ivs.getBandwidthEstimate(); if (e > 0) { net.bw = net.bw ? net.bw * 0.7 + e * 0.3 : e; net.samples++; net.best = Math.max(net.best * 0.995, net.bw); } } catch (e) { /* ignore */ } }
     const L = netLevels();
     dot.hidden = false;
@@ -2398,7 +2400,7 @@
     if (viaR) {
       // relay: green = the best level for the glasses (600x338 30 fps) with a full reserve and downloads well ahead
       // (room to spare on an outside link); orange = a lighter level or a reserve not full yet; red = cuts likely
-      let tier = -1; try { const lv = hls && hls.levels[hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel]; const m = lv && String(lv.uri || (Array.isArray(lv.url) ? lv.url[0] : lv.url) || '').match(/\/a?(lo|hi|max|top)n?\//); if (m) tier = RELAY_TIERS.indexOf(m[1]); } catch (e) { /* ignore */ }
+      let tier = -1; try { const lv = hls && hls.levels[hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel]; const m = lv && String(lv.uri || (Array.isArray(lv.url) ? lv.url[0] : lv.url) || '').match(/\/a?(lo|hi|max|top|ultra)n?\//); if (m) tier = RELAY_TIERS.indexOf(m[1]); } catch (e) { /* ignore */ }
       if (tier < 0) tier = relayTierIndex();
       if (c === 'r' || (tier === 0 && ahead < full / 2)) c = 'r';
       else if (c === 'g' && (tier < 2 || net.ratio > 0.75)) c = 'o';
@@ -2797,14 +2799,15 @@
   // 'top' (12-19 h, relay 2026-12-19 d on): max's 600x338 30 fps with 1.6x the data, live only, asked for only when the
   // link through the Mac measures >= relayTopMbps; an older relay has no top, so it is never asked for one
   const relayTop = () => String(relay.v || '') >= '2026-12-19 d';
+  const relayUltra = () => String(relay.v || '') >= '2026-12-19 g'; // 'ultra' (12-19 k): 450 kb/s video, live only
   function relayTierIndex() {
-    const hiest = relayTop() ? 3 : 2;
+    const hiest = relayUltra() ? 4 : relayTop() ? 3 : 2;
     if (relayTierPref >= 0) return Math.min(hiest, relayTierPref);
     const memo = relayTierMemo(current); if (memo >= 0) return Math.min(hiest, memo);
     const mb = (net.cap || net.capRelay || +store.get('linkTypical', 0) || 0) / 1e6;
-    return relayTop() && mb >= TUNE.relayTopMbps ? 3 : mb >= TUNE.relayMaxMbps ? 2 : mb >= TUNE.relayHiMbps ? 1 : 0;
+    return relayUltra() && mb >= TUNE.relayUltraMbps ? 4 : relayTop() && mb >= TUNE.relayTopMbps ? 3 : mb >= TUNE.relayMaxMbps ? 2 : mb >= TUNE.relayHiMbps ? 1 : 0;
   }
-  const RELAY_TIERS = ['lo', 'hi', 'max', 'top'];
+  const RELAY_TIERS = ['lo', 'hi', 'max', 'top', 'ultra'];
   // AV1 live through the relay (12-19 i): the same levels in ~20% less data for the same picture. Only when the Mac
   // passed its AV1 test (relay /health av1), these glasses decode AV1 in hardware (av1Caps), it is a live stream, and
   // no AV1 decoding error happened in the last 24 h (then HEVC, by itself).
@@ -2952,7 +2955,7 @@
     const v = document.createElement('video');
     v.muted = muteLock; setTimeout(applyMute, 0);
     v.setAttribute('playsinline', ''); v.autoplay = true; v.preload = 'auto'; v.tabIndex = -1;
-    const box = $('pl-box'); box.textContent = ''; box.appendChild(v); gsAttach(v, box);
+    const box = $('pl-box'); box.textContent = ''; box.appendChild(v); gsAttach(v);
     let started = false;
     const failed = new Promise((_, rej) => {
       v.addEventListener('error', () => { if (!started) { lastReason = lastReason || 'the video could not load'; rej(new Error('video error')); } });
@@ -3268,75 +3271,49 @@
   // each start, timed step by step (relay found / woke, playlist, first piece, first picture), sent to D1 as
   // app 'streamlens' label 'start' so slow starts can be explained; the relay screen shows the last one
   let diag = null;
-  // ===== Sharpening on the glasses (12-19 j, owner) =====
-  // Each new video frame is drawn through a small GPU filter (contrast-adaptive sharpening, after AMD's CAS: it sharpens
-  // flat-to-edge detail more than already-crisp edges, so no halos) on a canvas laid exactly over the video. It costs no
-  // data at all. Before, the only sharpening was done on the Mac before encoding, which spends bits on the extra detail it
-  // creates. Once it has run well on these glasses (60 s of a stream without being turned off), relay streams are asked
-  // for without the Mac's sharpening ('n' levels, relay 2026-12-19 f on), so those bits go to real detail instead.
-  // Safety: if a frame costs more than 12 ms on more than 1 in 5 frames (the glasses can't keep up) or WebGL fails, it
-  // turns itself off for this stream and for 7 days (the Mac's sharpening comes back with the next stream).
-  const GS = { v: null, cv: null, gl: null, u: null, cost: [], frames: 0, on: false, off: '', since: 0, strength: 0.5 };
-  function gsWanted() { return store.get('gsharp', 1) !== 0 && (!onComputer() || store.get('gsharpForce', 0) === 1) && Date.now() - (+store.get('gsharpOff', 0) || 0) > 7 * 864e5; }
-  function gsProven() { return gsWanted() && +store.get('gsharpOk', 0) > 0; }
+  // ===== Sharpening on the glasses (12-19 j; 12-19 k: lighter) =====
+  // A sharpening filter on the video itself, applied by the browser while it composes the screen (no data, no script
+  // per frame). 12-19 j drew every frame through WebGL instead: copying each frame cost a median 9.4 ms on the glasses
+  // (report 575) and it turned itself off after 3 s. Now: CSS filter -> SVG convolution (centre 1+4a, cross -a). Guard:
+  // the glasses' dropped frames are counted 6 s without the filter, then with it; if it drops 5% more frames (or the
+  // video never presents), it is turned off for this stream and 7 days. The player's 'S' (blue, beside R/D) is lit
+  // exactly while it is on. Once it has run 60 s well, relay streams come without the Mac's sharpening ('n' levels).
+  const GS = { v: null, on: false, off: '', t: 0, base: null, a: 0.22, frames: 0, timer: 0 };
+  function gsWanted() { return store.get('gsharp', 1) !== 0 && (!onComputer() || store.get('gsharpForce', 0) === 1) && Date.now() - (+store.get('gs2Off', 0) || 0) > 7 * 864e5; }
+  function gsProven() { return gsWanted() && +store.get('gs2Ok', 0) > 0; }
+  (() => { // the filter, once (kernel: sharpen by a)
+    const a = GS.a, k = [0, -a, 0, -a, 1 + 4 * a, -a, 0, -a, 0].map((x) => +x.toFixed(3)).join(' ');
+    const d = document.createElement('div'); d.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+    d.innerHTML = '<svg width="0" height="0" aria-hidden="true"><filter id="gs-f" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feConvolveMatrix order="3" kernelMatrix="' + k + '" edgeMode="duplicate" preserveAlpha="true"/></filter></svg>';
+    document.body.appendChild(d);
+  })();
+  const gsDrop = (v) => { try { const q = v.getVideoPlaybackQuality(); return [q.droppedVideoFrames, q.totalVideoFrames]; } catch (e) { return [0, 0]; } };
   function gsStop(why) {
-    if (why && !GS.off) { GS.off = why; store.set('gsharpOff', Date.now()); store.del('gsharpOk'); fbError(['gsharpOff', 0, why, 0, 0]); }
-    GS.on = false; GS.v = null; if (GS.cv) GS.cv.remove(); GS.cv = null; GS.gl = null;
+    if (why && !GS.off) { GS.off = why; store.set('gs2Off', Date.now()); store.del('gs2Ok'); fbError(['gsharpOff', 0, why, 0, 0]); }
+    if (GS.v) GS.v.style.filter = ''; GS.on = false; clearInterval(GS.timer);
   }
-  function gsAttach(v, box) {
-    GS.v = null; if (GS.cv) GS.cv.remove(); GS.cv = null; GS.gl = null; GS.on = false; GS.off = ''; GS.cost = []; GS.frames = 0;
-    if (!gsWanted() || !('requestVideoFrameCallback' in HTMLVideoElement.prototype)) return;
-    const cv = document.createElement('canvas'); cv.className = 'gs';
-    let gl = null; try { gl = cv.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'low-power' }); } catch (e) { /* none */ }
-    if (!gl) return;
-    const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
-    const pr = gl.createProgram();
-    gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p;varying vec2 uv;void main(){uv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}'));
-    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, [
-      'precision mediump float;uniform sampler2D t;uniform vec2 px;uniform float k;varying vec2 uv;',
-      'void main(){vec3 c=texture2D(t,uv).rgb;',
-      'vec3 n=texture2D(t,uv-vec2(0.,px.y)).rgb,s=texture2D(t,uv+vec2(0.,px.y)).rgb,w=texture2D(t,uv-vec2(px.x,0.)).rgb,e=texture2D(t,uv+vec2(px.x,0.)).rgb;',
-      'vec3 mn=min(c,min(min(n,s),min(w,e))),mx=max(c,max(max(n,s),max(w,e)));',
-      'vec3 a=sqrt(clamp(min(mn,1.-mx)/max(mx,vec3(.0001)),0.,1.));',
-      'vec3 g=-a*mix(.125,.2,k);',
-      'gl_FragColor=vec4(clamp((c+(n+s+w+e)*g)/(1.+4.*g),0.,1.),1.);}'].join('')));
-    gl.linkProgram(pr);
-    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return;
-    gl.useProgram(pr);
-    const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
-    [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, x]) => gl.texParameteri(gl.TEXTURE_2D, k, x));
-    GS.u = { px: gl.getUniformLocation(pr, 'px'), k: gl.getUniformLocation(pr, 'k') };
-    GS.v = v; GS.cv = cv; GS.gl = gl; GS.since = Date.now();
-    cv.hidden = true; box.appendChild(cv); // shown with its first drawn frame (until then the video itself shows)
-    const frame = () => {
-      if (GS.v !== v || !GS.gl) return;
-      const t0 = performance.now();
-      try {
-        const vw = v.videoWidth, vh = v.videoHeight;
-        if (vw && vh) {
-          const dpr = window.devicePixelRatio || 1, W = Math.max(1, Math.round(cv.clientWidth * dpr)), H = Math.max(1, Math.round(cv.clientHeight * dpr));
-          if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-          const sc = Math.min(W / vw, H / vh), dw = Math.round(vw * sc), dh = Math.round(vh * sc);
-          gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-          gl.viewport((W - dw) >> 1, (H - dh) >> 1, dw, dh);
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v);
-          gl.uniform2f(GS.u.px, 1 / vw, 1 / vh); gl.uniform1f(GS.u.k, GS.strength);
-          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-          if (gl.getError() !== gl.NO_ERROR) { gsStop('webgl error'); return; }
-          if (cv.hidden) { cv.hidden = false; GS.on = true; }
-          GS.frames++;
-          const c = performance.now() - t0; GS.cost.push(c); if (GS.cost.length > 90) GS.cost.shift();
-          if (GS.cost.length >= 90 && GS.cost.filter((x) => x > 12).length > 18) { gsStop('too slow'); return; }
-          if (GS.frames === 1800 || (Date.now() - GS.since > 60000 && !store.get('gsharpOk', 0))) store.set('gsharpOk', Date.now());
-        }
-      } catch (e) { gsStop('error: ' + String(e.message || e).slice(0, 40)); return; }
-      v.requestVideoFrameCallback(frame);
-    };
-    v.requestVideoFrameCallback(frame);
+  function gsAttach(v) {
+    clearInterval(GS.timer); GS.v = v; GS.on = false; GS.off = ''; GS.base = null; GS.t = 0; GS.frames = 0;
+    if (!gsWanted() || !v.getVideoPlaybackQuality) return;
+    let mark = null, seen = 0;
+    GS.timer = setInterval(() => {
+      if (GS.v !== v || !v.isConnected) { clearInterval(GS.timer); return; }
+      if (v.paused || v.readyState < 3) return; // only playing time counts
+      const [dr, tot] = gsDrop(v);
+      if (!mark) { mark = [dr, tot, Date.now()]; return; }
+      const dd = dr - mark[0], dt = tot - mark[1], secs = (Date.now() - mark[2]) / 1000;
+      if (secs < 6) return;
+      const rate = dt > 0 ? dd / dt : 0;
+      if (!GS.base) { // 6 s without the filter: the glasses' own drop rate, then the filter goes on
+        GS.base = { rate, fps: dt / secs }; v.style.filter = 'url(#gs-f)'; GS.on = true; GS.t = Date.now(); mark = [dr, tot, Date.now()]; return;
+      }
+      GS.frames += dt;
+      if (dt < GS.base.fps * secs * 0.5 || rate > GS.base.rate + 0.05) { gsStop('too slow (' + Math.round(rate * 100) + '% dropped, ' + Math.round(GS.base.rate * 100) + '% without)'); return; }
+      if (++seen >= 10 && !store.get('gs2Ok', 0)) store.set('gs2Ok', Date.now()); // 60 s on without trouble
+      mark = [dr, tot, Date.now()];
+    }, 2000);
   }
-  function gsInfo() { const c = [...GS.cost].sort((a, b) => a - b); return { on: GS.on, off: GS.off, ms: c.length ? +c[c.length >> 1].toFixed(1) : null, frames: GS.frames }; }
+  function gsInfo() { return { on: GS.on, off: GS.off, base: GS.base, frames: GS.frames }; }
   // Can these glasses decode AV1 (12-19 h)? AV1 carries the same picture in ~20% less data than the relay's HEVC
   // (measured on two clips at 600x338 30 fps: AV1 at 200 kb/s = HEVC at ~245). Checked once, reported with each
   // start ('av1': smooth / powerEfficient = in hardware), so the relay can use it only where the glasses decode it well.

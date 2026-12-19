@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 f';
+const VERSION = '2026-12-19 g';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -44,8 +44,12 @@ const TIERS = {
   // 1.6x its video data and a lighter denoise (dn) that keeps fine detail. ~180 KB per 4 s piece: the owner's 12-19
   // home session on mobile data (reports 563-566) moved max's ~125 KB pieces at ~0.7-0.8 Mb/s, so ~2.6 s per piece.
   // Live only; the app asks for it only when its measured link through this Mac is >= relayTopMbps (0.7).
-  // Same 480p source as max (no extra download on the Mac).
-  top: { w: 600, h: 338, fps: 30, vb: 320, max: 345, ab: 40, dn: '1:1:3:3' },
+  // Source (12-19 g): the best one up to 1080p, see pickVariant.
+  top: { w: 600, h: 338, fps: 30, vb: 320, max: 345, ab: 40, dn: '1:1:3:3', big: true },
+  // ultra (12-19 g, owner: max quality while fluid): 450 kb/s video (1.4x top, 2.25x max), ~250 KB per 4 s piece. The app
+  // starts at it only on a link >= relayUltraMbps (1.1) through this Mac, or steps up to it while its pieces are
+  // predicted to load in < 80% of their play time, and steps back down above 95%. Live only, source up to 1080p.
+  ultra: { w: 600, h: 338, fps: 30, vb: 450, max: 480, ab: 40, dn: '1:1:3:3', big: true },
   max: { w: 600, h: 338, fps: 30, vb: 200, max: 215, ab: 40 },
   hi: { w: 600, h: 338, fps: 20, vb: 132, max: 142, ab: 32 },
   lo: { w: 600, h: 338, fps: 15, vb: 84, max: 90, ab: 24 },
@@ -58,7 +62,7 @@ const ENCODER = CONF.encoder || pickEncoder();
 // encodes faster (3.5x vs 2.5x real time). Live only. Used only when (1) this Mac's ffmpeg passed a 1 s local test
 // encode with these exact settings (no network; once, at start; /health 'av1') and (2) the glasses decode AV1 in
 // hardware (the app checks); the app asks with ?c=av1. Videos keep HEVC.
-for (const n of ['lo', 'hi', 'max', 'top']) TIERS['a' + n] = { ...TIERS[n], av1: true };
+for (const n of ['lo', 'hi', 'max', 'top', 'ultra']) TIERS['a' + n] = { ...TIERS[n], av1: true };
 // 'n' levels (12-19 f): the same without this Mac's sharpening, for glasses that sharpen the picture themselves (app
 // 12-19 j, a GPU filter on the glasses: no data). Sharpening before encoding spends bits on the detail it amplifies;
 // without it those bits go to real detail. The app asks for them (?ns=1) only once its own sharpening has run well.
@@ -352,6 +356,14 @@ function pickVariant(m, mu, tier) {
   // the 30 fps one. 12-11: the 30 fps level pulled Twitch's 720p60 (~6 Mb/s) while another level still ran; with
   // Chrome streams on the Mac at the same time the home line saturated and everything on the Mac dropped.
   // Detail lost is nil: the output is 600x338 at ~0.1-0.25 Mb/s.
+  // 12-19 (owner's order: "I do not care about the Mac downloading a lot, use 1080p as source if that makes the
+  // quality better"): the two sharpest levels (top, ultra; live, good links only) take the best source up to 1080p
+  // (~6-8 Mb/s on the Mac, never on the glasses). Measured: a 720p source beats 480p at the same output rate
+  // (SSIM 0.9810 -> 0.9818 at 450k). Still one source at a time and the circuit breaker; CONF.bigSource=false turns it off.
+  if (tier.big && CONF.bigSource !== false) {
+    const big = v.filter((x) => x.h && x.h <= 1080 && (!x.bw || x.bw <= 9000000));
+    if (big.length) return big[big.length - 1].u;
+  }
   const need = tier.fps >= 30 ? 450 : tier.h;
   const ok = v.filter((x) => !x.bw || x.bw <= 2500000); const pool = ok.length ? ok : v.slice(0, 1);
   return (pool.find((x) => x.h >= need) || pool.find((x) => x.h >= tier.h) || pool[pool.length - 1]).u;
@@ -559,7 +571,7 @@ async function vodSession(pf, id, tierName) {
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
   s.phase = 'source'; const t0 = Date.now();
-  try { s.src = await sourceVariant('vod', pf, id, tier); s.dur = await mediaDuration(s.src); } catch (e) { sessions.delete(key); refusedNote('vod', pf, id, e); await guardFail(e.message); throw e; }
+  try { s.src = await sourceVariant('vod', pf, id, { ...tier, big: false }); /* videos read at 2.5x: keep the small source */ s.dur = await mediaDuration(s.src); } catch (e) { sessions.delete(key); refusedNote('vod', pf, id, e); await guardFail(e.message); throw e; }
   measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding';
   s.count = Math.ceil(s.dur / SEG);
   log('vod', key, Math.round(s.dur / 60) + ' min', ENCODER);
@@ -665,7 +677,7 @@ function send(res, code, body, type) {
 }
 function master(kind, pf, id, av1, ns) {
   const a = av1 && av1Ok && kind === 'live' ? 'a' : '', z = ns ? 'n' : '';
-  const tiers = (kind === 'live' ? ['lo', 'hi', 'max', 'top'] : ['lo', 'hi', 'max']).map((n) => a + n + z); // lowest first; videos: no top (their encoder is the bottleneck)
+  const tiers = (kind === 'live' ? ['lo', 'hi', 'max', 'top', 'ultra'] : ['lo', 'hi', 'max']).map((n) => a + n + z); // lowest first; videos: no top (their encoder is the bottleneck)
   return '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n' + tiers.map((n) => {
     const t = TIERS[n], w = t.w;
     return `#EXT-X-STREAM-INF:BANDWIDTH=${Math.round((t.max + t.ab) * 1080)},AVERAGE-BANDWIDTH=${Math.round((t.vb + t.ab) * 1050)},RESOLUTION=${w}x${t.h},FRAME-RATE=${t.fps},CODECS="${t.av1 ? 'av01.0.04M.08,opus' : CODECS}"\n${n}/index.m3u8?k=${CODE}`;
@@ -714,7 +726,7 @@ async function handle(req, res) {
     return send(res, 200, JSON.stringify(etaFor(sessions.get(key), parseInt(u.searchParams.get('seg'), 10))), 'application/json');
   }
   if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, enc: ENCODER, av1: av1Ok, speed: liveSpeed(), sessions: [...sessions.keys()] }), 'application/json');
-  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(a?(?:top|max|hi|lo)n?|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
+  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(a?(?:ultra|top|max|hi|lo)n?|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
   noteSrc(pf, id, u.searchParams.get('src'), u.searchParams.get('ch'), kind);
