@@ -87,11 +87,11 @@
   ],
   "live": [
     {
-      "text": "Relay 12-19 f",
+      "text": "Relay 12-19 g",
       "state": "live on the Mac"
     },
     {
-      "text": "App 12-19 j",
+      "text": "App 12-19 k",
       "state": "live"
     },
     {
@@ -102,11 +102,20 @@
   "wins": [
     {
       "date": "2026-12-19",
-      "text": "Glass sharpen",
+      "text": "Ultra + 1080p",
+      "result": "measuring",
+      "state": "Live",
+      "part": "Relay",
+      "v": "12-19 g",
+      "measured": false
+    },
+    {
+      "date": "2026-12-19",
+      "text": "Sharpen v2 + S",
       "result": "measuring",
       "state": "Testing",
       "part": "App",
-      "v": "12-19 j",
+      "v": "12-19 k",
       "measured": false
     },
     {
@@ -144,18 +153,10 @@
       "part": "App",
       "v": "12-19 d",
       "measured": false
-    },
-    {
-      "date": "2026-12-19",
-      "text": "Sharp on reopen",
-      "result": "Top 73% was 26",
-      "part": "App",
-      "v": "12-19 c",
-      "measured": true
     }
   ],
   "next": {
-    "text": "Lens res check",
-    "why": "start reports now carry the glasses' real screen size and pixel density: raise the resolution only if the lens has more than 600 px"
+    "text": "Check ultra",
+    "why": "next sessions: does ultra (450 kb/s, 1080p source) keep 0 pauses, and does sharpening v2 stay on (blue S)?"
   }
 }
