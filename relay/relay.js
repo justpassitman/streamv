@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 o';
-const VERSION_TIME = '16:12'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-19 p';
+const VERSION_TIME = '16:51'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -48,14 +48,18 @@ const TIERS = {
   // Source (12-19 g): the best one up to 1080p, see pickVariant.
   // 12-19 n: no temporal denoise on top/ultra (dn 1:1:0:0): in fast game motion it smeared moving edges; measured on a
   // fast-camera clip, SSIM 0.9684 -> 0.9699 (AV1) and 0.9653 -> 0.9663 (HEVC), same data.
-  top: { w: 600, h: 338, fps: 30, vb: 320, max: 345, ab: 40, dn: '1:1:0:0', big: true },
+  // crf (12-19 r, owner: "more data for fast pieces"): AV1 at these two levels is quality-capped (constant quality crf,
+  // capped at 1.4x vb per piece) instead of a fixed rate: calm pieces take less, fast ones more, about the same in all.
+  // Lab (mixed calm + fast clip, 59 s): fixed 400k = 390 kb/s, SSIM avg 0.9777, worst 3 pieces 0.9603, largest 280 KB;
+  // crf 37 capped 560k = 383 kb/s, avg 0.9789, worst 3 0.9667, largest 270 KB; crf 40 = 329 kb/s (top's rate).
+  top: { w: 600, h: 338, fps: 30, vb: 320, max: 345, ab: 40, dn: '1:1:0:0', big: true, crf: 40 },
   // ultra (12-19 g, owner: max quality while fluid): 450 kb/s video (1.4x top, 2.25x max), ~250 KB per 4 s piece. The app
   // starts at it only on a link >= relayUltraMbps (1.1) through this Mac, or steps up to it while its pieces are
   // predicted to load in < 80% of their play time, and steps back down above 95%. Live only, source up to 1080p.
   // 12-19 n (owner: "ultra seems out of bound"): 450 kb/s needed ~0.75 Mb/s of link through the Mac, and the app's
   // prediction used the announced peak, so it was never reached on the owner's mobile link (~0.65-0.7 Mb/s). Now 400 kb/s
   // (1.25x top, ~220 KB per 4 s piece: ~2.6 s at 0.68 Mb/s), and the app predicts from the pieces it really measured.
-  ultra: { w: 600, h: 338, fps: 30, vb: 400, max: 425, ab: 40, dn: '1:1:0:0', big: true },
+  ultra: { w: 600, h: 338, fps: 30, vb: 400, max: 425, ab: 40, dn: '1:1:0:0', big: true, crf: 37 },
   max: { w: 600, h: 338, fps: 30, vb: 200, max: 215, ab: 40 },
   hi: { w: 600, h: 338, fps: 20, vb: 132, max: 142, ab: 32 },
   lo: { w: 600, h: 338, fps: 15, vb: 84, max: 90, ab: 24 },
@@ -73,12 +77,28 @@ for (const n of ['lo', 'hi', 'max', 'top', 'ultra']) TIERS['a' + n] = { ...TIERS
 // 12-19 j, a GPU filter on the glasses: no data). Sharpening before encoding spends bits on the detail it amplifies;
 // without it those bits go to real detail. The app asks for them (?ns=1) only once its own sharpening has run well.
 for (const n of Object.keys(TIERS)) if (!TIERS[n].audio) TIERS[n + 'n'] = { ...TIERS[n], ns: true };
-let av1Ok = false;
+let av1Ok = false, av1Cap = null; // av1Cap: this Mac's SVT-AV1 keeps a quality-capped encode under its cap (null = not checked yet)
+function av1CapTest() {
+  // 3 s of hard (noisy, moving) picture at top's capped settings: the option must be understood (no 'Error parsing
+  // option') and the size must stay under 1.25x the cap; otherwise top/ultra stay at a fixed rate (as before)
+  const t = TIERS.atop, f = path.join(os.tmpdir(), 'streamlens-av1cap.ivf');
+  let err = '';
+  try {
+    const p = spawn('nice', ['-n', '15', 'ffmpeg', '-hide_banner', '-loglevel', 'warning', '-nostdin', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=854x480:r=30,noise=alls=30:allf=t+u', '-t', '3', ...videoArgs(t, SEG, true, '', true), '-f', 'ivf', f], { stdio: ['ignore', 'ignore', 'pipe'] });
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('exit', (c) => {
+      let kb = 0; try { kb = fs.statSync(f).size * 8 / 3 / 1000; fs.rmSync(f, { force: true }); } catch (e) { /* none */ }
+      av1Cap = c === 0 && !/Error parsing option|Unrecognized|not found/i.test(err) && kb > 0 && kb <= t.vb * 1.4 * 1.25;
+      log('AV1 quality cap test:', av1Cap ? 'ok' : 'not kept, fixed rate stays', '(' + Math.round(kb) + ' kb/s for a ' + Math.round(t.vb * 1.4) + ' cap' + (err.split('\n').filter((l) => l.trim() && !/^Svt\[info\]/.test(l)).join(' ').slice(-160)) + ')');
+    });
+    p.on('error', () => { av1Cap = false; });
+  } catch (e) { av1Cap = false; }
+}
 (() => {
   if (CONF.av1 === false) return;
   try {
     const t = TIERS.amax, p = spawn('nice', ['-n', '15', 'ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'lavfi', '-i', 'testsrc2=s=854x480:r=30', '-t', '1', ...videoArgs(t, SEG, true), '-f', 'null', '-'], { stdio: 'ignore' });
-    p.on('exit', (c) => { av1Ok = c === 0; log('AV1 encoder test:', av1Ok ? 'ok' : 'failed (' + c + '), live stays HEVC'); });
+    p.on('exit', (c) => { av1Ok = c === 0; log('AV1 encoder test:', av1Ok ? 'ok' : 'failed (' + c + '), live stays HEVC'); if (av1Ok) av1CapTest(); });
     p.on('error', () => { av1Ok = false; });
   } catch (e) { av1Ok = false; }
 })();
@@ -115,7 +135,7 @@ function pickEncoder() {
   try { const e = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }); if (/libx265/.test(e)) return 'libx265'; if (/hevc_videotoolbox/.test(e)) return 'hevc_videotoolbox'; } catch (e) { /* ignore */ }
   return 'libx264';
 }
-function videoArgs(t, gopSec, live, preset) {
+function videoArgs(t, gopSec, live, preset, capTest) {
   // exact lens size, light sharpening (small screens look soft otherwise)
   // frame rate first (less work), exact lens size, light denoise (grain costs bits and looks like noise on the
   // lens), light sharpening. Measured on a test clip at the same data rate: SSIM 0.972 -> 0.975 (medium) / 0.977 (slow).
@@ -127,7 +147,10 @@ function videoArgs(t, gopSec, live, preset) {
     // used only 281 kb/s of its 320 and gave SSIM 0.9684; preset 9 + tf off uses 308 kb/s for SSIM 0.9741 (2.1x real
     // time on 2 slow cores); also better on the calm clips (0.9636 -> 0.9653, 0.9811 -> 0.9832). A CPU-bound Mac is
     // measured live (bigCheck) and gets preset 11 for that stream ('big-source-step').
-    return [...common, '-c:v', 'libsvtav1', '-preset', live ? (preset === 'veryfast' ? '11' : '9') : '8', '-b:v', t.vb + 'k', '-g', gop, '-svtav1-params', `rc=1:tune=0:lookahead=${live ? 30 : 60}${live ? ':enable-tf=0' : ''}`];
+    const pr = live ? (preset === 'veryfast' ? '11' : '9') : '8';
+    // quality-capped (see TIERS top/ultra): only once this Mac's encoder proved it keeps the cap (av1Cap, checked at start)
+    if (live && t.crf && (capTest || (av1Cap === true && CONF.av1Crf !== false))) return [...common, '-c:v', 'libsvtav1', '-preset', pr, '-crf', String(t.crf), '-g', gop, '-svtav1-params', `rc=0:tune=0:lookahead=30:enable-tf=0:mbr=${Math.round(t.vb * 1.4)}`];
+    return [...common, '-c:v', 'libsvtav1', '-preset', pr, '-b:v', t.vb + 'k', '-g', gop, '-svtav1-params', `rc=1:tune=0:lookahead=${live ? 30 : 60}${live ? ':enable-tf=0' : ''}`];
   }
   if (ENCODER === 'libx265') {
     // live must keep up with real time even while the Mac does other things: lighter preset than for videos
@@ -487,7 +510,7 @@ async function sampleTick(s) {
     const encJ = await jpg(enc), refJ = await jpg(ref);
     s.sampleAt = Date.now();
     report('sample', { key: s.key, tier: s.tierName, piece: k, at: Math.round((Date.now() - s.started) / 1000), ssim, psnr,
-      kbps: Math.round(bytes * 8 / SEG / 1000), bytes, src: s.srcInfo, w: s.tier.w, h: s.tier.h, fps: s.tier.fps, vb: s.tier.vb, jpg: encJ, ref: refJ });
+      kbps: Math.round(bytes * 8 / SEG / 1000), bytes, rc: s.rc, src: s.srcInfo, w: s.tier.w, h: s.tier.h, fps: s.tier.fps, vb: s.tier.vb, jpg: encJ, ref: refJ });
     log('quality sample', s.tierName, 'piece', k, 'SSIM', ssim, 'PSNR', psnr);
   } catch (e) { log('quality sample failed:', e.message); }
   s.sampling = false;
@@ -683,6 +706,7 @@ async function liveSession(pf, id, tierName) {
   // one keyframe per 4 s piece (was every 2 s: a second, costly full picture in each piece for no benefit; videos
   // already used 4 s). Same data, the saved bits go to detail: SSIM/PSNR up in every local trial at the lo/hi rates.
   s.src = src; s.srcInfo = lastSrc; s.tier = tier; s.tierName = tierName;
+  s.rc = tier.av1 && tier.crf && av1Cap === true && CONF.av1Crf !== false ? 'crf' + tier.crf + '/cap' + Math.round(tier.vb * 1.4) : 'rate';
   const smp = !tier.audio && CONF.samples !== false && ENCODER === 'libx265' && !sampleBroken; s.smp = smp;
   s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-live_start_index', '-3', '-i', src, ...(smp ? sampleMapArgs(tier, pref.preset) : mapArgs(tier, SEG, true, pref.preset || undefined)), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
     ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist']),
@@ -908,7 +932,7 @@ async function handle(req, res) {
     const key = String(u.searchParams.get('p') || '');
     return send(res, 200, JSON.stringify(etaFor(sessions.get(key), parseInt(u.searchParams.get('seg'), 10))), 'application/json');
   }
-  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, vt: VERSION_TIME, enc: ENCODER, av1: av1Ok, speed: liveSpeed(), guard: Math.max(0, Math.ceil((guard.until - Date.now()) / 1000)), samples: !sampleBroken && CONF.samples !== false, sessions: [...sessions.keys()] }), 'application/json');
+  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, vt: VERSION_TIME, enc: ENCODER, av1: av1Ok, av1Cap, speed: liveSpeed(), guard: Math.max(0, Math.ceil((guard.until - Date.now()) / 1000)), samples: !sampleBroken && CONF.samples !== false, sessions: [...sessions.keys()] }), 'application/json');
   const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(a?(?:ultra|top|max|hi|lo)n?|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;

@@ -102,6 +102,15 @@
   "wins": [
     {
       "date": "2026-12-19",
+      "text": "Bits to action",
+      "result": "measuring",
+      "state": "Testing",
+      "part": "Relay",
+      "v": "12-19 p",
+      "measured": false
+    },
+    {
+      "date": "2026-12-19",
       "text": "Fast fallback",
       "result": "measuring",
       "state": "Testing",
@@ -144,19 +153,10 @@
       "part": "App",
       "v": "12-19 n",
       "measured": true
-    },
-    {
-      "date": "2026-12-19",
-      "text": "1080p + adapt",
-      "result": "measuring",
-      "state": "Live",
-      "part": "Relay",
-      "v": "12-19 l",
-      "measured": false
     }
   ],
   "next": {
-    "text": "Motion detail",
-    "why": "fast camera moves still score SSIM 0.84-0.89 at top/ultra (calm 0.99): encoder options gave nothing at equal data; next idea to measure: more data only for fast pieces, within the link's room"
+    "text": "Check samples",
+    "why": "fast-scene samples at top/ultra (rc crf) vs the fixed-rate ones of 12-19 (SSIM 0.838-0.894), and pieces/pauses with the buffer carrying fast bursts"
   }
 }

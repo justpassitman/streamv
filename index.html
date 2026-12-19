@@ -795,8 +795,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-19 q';
-  const APP_TIME = '16:40'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-19 r';
+  const APP_TIME = '16:51'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2270,6 +2270,9 @@
       const avg = (j) => { const x = hls.levels[smooth.order[j]]; return (x && (x.averageBitrate || x.bitrate)) || 0; };
       const mc = lvRate[smooth.order[smooth.pos]], ac = avg(smooth.pos);
       rate = lvRate[smooth.order[i]] || (mc && ac ? mc * avg(i) / ac : l.bitrate);
+      // 12-19 r: top/ultra in AV1 are quality-capped from relay 12-19 p (calm pieces small, fast ones up to 1.4x): a calm
+      // stretch must not make a level look lighter than its average, or the next fast scene would not fit
+      rate = Math.max(rate, avg(i) / 1.05);
     } else rate = Math.max(l.bitrate * TUNE.pieceWeight, lvRate[smooth.order[i]] || 0);
     return ((net.ttfb || 150) / 1000 + (rate * dur) / net.cap) / dur;
   }
@@ -2309,7 +2312,13 @@
       pickLevel(j, true); return;
     }
     if (net.samples < 3) return;
-    if (cur > 0 && predictRatio(cur) > TUNE.downRatio) { pickLevel(cur - 1); return; }
+    if (cur > 0 && predictRatio(cur) > TUNE.downRatio) {
+      // 12-19 r: live through the relay, a few heavy pieces (a fast scene at a quality-capped level, up to 1.4x the
+      // average) are carried by the buffer: with >= 12 s ahead, pieces up to 1.15x their play time don't change the level
+      // (a level change restarts the player); the buffer drains at most ~8 s before it steps down as before
+      const vv = current && current.viaRelay && !current.vod && $('pl-box').querySelector('video');
+      if (!(vv && aheadOf(vv) >= 12 && predictRatio(cur) <= 1.15)) { pickLevel(cur - 1); return; }
+    }
     if (cur < smooth.order.length - 1 && now > smooth.capUntil && predictRatio(cur + 1) <= TUNE.upRatio && (hls.levels[smooth.order[cur + 1]].height || 0) <= TUNE.maxHeight) {
       if (!smooth.goodSince) smooth.goodSince = now;
       else if (now - smooth.goodSince >= TUNE.upHoldSec * 1000) pickLevel(cur + 1);
