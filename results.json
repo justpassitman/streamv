@@ -87,11 +87,11 @@
   ],
   "live": [
     {
-      "text": "Relay 12-19 c",
+      "text": "Relay 12-19 e",
       "state": "live on the Mac"
     },
     {
-      "text": "App 12-19 g",
+      "text": "App 12-19 i",
       "state": "live"
     },
     {
@@ -100,6 +100,24 @@
     }
   ],
   "wins": [
+    {
+      "date": "2026-12-19",
+      "text": "AV1 picture",
+      "result": "measuring",
+      "state": "Testing",
+      "part": "Relay",
+      "v": "12-19 e",
+      "measured": false
+    },
+    {
+      "date": "2026-12-19",
+      "text": "Sharper top",
+      "result": "measuring",
+      "state": "Live",
+      "part": "Relay",
+      "v": "12-19 d",
+      "measured": false
+    },
     {
       "date": "2026-12-19",
       "text": "Quicker starts",
@@ -134,28 +152,10 @@
       "part": "App",
       "v": "12-19 c",
       "measured": true
-    },
-    {
-      "date": "2026-12-19",
-      "text": "Replays no gaps",
-      "result": "measuring",
-      "state": "Live",
-      "part": "Relay",
-      "v": "12-19 b",
-      "measured": false
-    },
-    {
-      "date": "2026-12-19",
-      "text": "Mac: 1 stream",
-      "result": "measuring",
-      "state": "Live",
-      "part": "Relay",
-      "v": "12-19 a",
-      "measured": false
     }
   ],
   "next": {
-    "text": "Fewer fallbacks",
-    "why": "26 relay starts fell back to direct as 'too slow' in 7 d (none since 12-19 a)"
+    "text": "Glass sharpen",
+    "why": "sharpen on the glasses instead of in the encoder: zero extra data (encoder sharpening spends bits on amplified detail)"
   }
 }
