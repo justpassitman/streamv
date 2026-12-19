@@ -87,11 +87,11 @@
   ],
   "live": [
     {
-      "text": "Relay 12-19 k",
+      "text": "Relay 12-19 l",
       "state": "live on the Mac"
     },
     {
-      "text": "App 12-19 l",
+      "text": "App 12-19 m",
       "state": "live"
     },
     {
@@ -102,20 +102,20 @@
   "wins": [
     {
       "date": "2026-12-19",
-      "text": "Auto recovery",
+      "text": "1080p + adapt",
       "result": "measuring",
       "state": "Live",
-      "part": "App",
+      "part": "Relay",
       "v": "12-19 l",
       "measured": false
     },
     {
       "date": "2026-12-19",
-      "text": "Ultra + 720p",
+      "text": "Auto recovery",
       "result": "measuring",
       "state": "Live",
-      "part": "Relay",
-      "v": "12-19 k",
+      "part": "App",
+      "v": "12-19 l",
       "measured": false
     },
     {
@@ -156,7 +156,7 @@
     }
   ],
   "next": {
-    "text": "Read samples",
-    "why": "the relay now captures real frames of the stream with SSIM: compare max/top/ultra and 480p vs 1080p sources on real plays"
+    "text": "Motion detail",
+    "why": "real samples: sent frames lose detail mostly in fast motion (blocks at 320-450 kb/s); tune the encoder for motion"
   }
 }
