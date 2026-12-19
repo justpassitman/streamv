@@ -71,6 +71,8 @@ export class RelayHub {
       for (const old of this.state.getWebSockets()) { try { old.close(1000, 'replaced'); } catch (e) { /* gone */ } }
       const [client, server] = Object.values(new WebSocketPair());
       this.state.acceptWebSocket(server);
+      // tells a relay that understands it (2026-12-19 c on) that answers may come in pieces (see webSocketMessage)
+      try { server.send('caps chunks'); } catch (e) { /* closes */ }
       return new Response(null, { status: 101, webSocket: client });
     }
     if (url.pathname === '/send') {
@@ -95,6 +97,7 @@ export class RelayHub {
       try { socks[0].send('req ' + id + ' ' + p); } catch (e) { this.pending.delete(id); return new Response('Mac not connected', { status: 503 }); }
       const a = await ans;
       if (!a) return new Response('Mac did not answer in time', { status: 504 });
+      if (a.stream) return new Response(a.stream, { status: a.status, headers: { 'Content-Type': a.type || 'application/octet-stream', 'Cache-Control': 'no-store' } });
       return new Response(a.body, { status: a.status, headers: { 'Content-Type': a.type || 'application/octet-stream', 'Content-Length': String(a.body.byteLength), 'Cache-Control': 'no-store' } });
     }
     return new Response('not found', { status: 404 });
@@ -104,13 +107,37 @@ export class RelayHub {
       const b = new Uint8Array(m), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
       if (b.byteLength < 8) return;
       const id = dv.getUint32(0), status = dv.getUint16(4), tl = dv.getUint16(6);
+      // Streamed answer (relay 2026-12-19 c on, 12-19 review): a piece arrives in 16 KB parts and goes on to the glasses
+      // as each part comes in. Before, the whole piece had to reach the server from the Mac before its first byte
+      // left for the glasses: reports 551-559 waited 1.3-2.2 s for the first byte of every 4 s piece (load ratio ~0.75).
+      // First part: status | 0x8000, then [u32 total length] after the type; next parts: status 0x4000, no type.
+      if (status === 0x4000) { this.part(id, b.slice(8)); return; }
       const f = this.pending.get(id); if (!f) return;
       this.pending.delete(id);
-      f({ status, type: new TextDecoder().decode(b.subarray(8, 8 + tl)), body: b.slice(8 + tl) });
+      const type = new TextDecoder().decode(b.subarray(8, 8 + tl));
+      if (status & 0x8000) {
+        if (b.byteLength < 12 + tl) { f(null); return; }
+        const total = dv.getUint32(8 + tl), fl = new FixedLengthStream(total), w = fl.writable.getWriter();
+        const st = { w, total, got: 0, t: 0 };
+        this.streams = this.streams || new Map(); this.streams.set(id, st);
+        f({ status: status & 0x7fff, type, stream: fl.readable });
+        this.part(id, b.slice(12 + tl));
+        return;
+      }
+      f({ status, type, body: b.slice(8 + tl) });
       return;
     }
     const t = m;
     if (t.startsWith('ready ')) { const u = t.slice(6).trim(); const w = this.waiters; this.waiters = []; for (const f of w) f(u); }
+  }
+  // one part of a streamed answer; a Mac that stops sending for 20 s ends that answer (the player retries it)
+  part(id, chunk) {
+    const st = this.streams && this.streams.get(id); if (!st) return;
+    clearTimeout(st.t);
+    const n = Math.min(chunk.byteLength, st.total - st.got);
+    if (n > 0) { st.got += n; st.w.write(n < chunk.byteLength ? chunk.slice(0, n) : chunk).catch(() => {}); }
+    if (st.got >= st.total) { this.streams.delete(id); st.w.close().catch(() => {}); return; }
+    st.t = setTimeout(() => { this.streams.delete(id); st.w.abort(new Error('Mac stopped sending')).catch(() => {}); }, 20000);
   }
   async webSocketClose(ws, code) { try { ws.close(code, 'closed'); } catch (e) { /* done */ } }
 }

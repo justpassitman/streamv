@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 b';
+const VERSION = '2026-12-19 c';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -860,7 +860,7 @@ function renewTunnel(dead) {
 // ---------- Hub: one quiet connection to the StreamLens server, for pushed messages ----------
 // Wake / leave / mode / update arrive here even while the relay rests without a tunnel. Idle cost: one tiny
 // ping a minute. Reconnects with a growing wait (5 s ... 5 min) and never retries fast while offline.
-let hubWs = null, hubBackoff = 5000, hubPing = null, hubOpenedAt = 0;
+let hubWs = null, hubBackoff = 5000, hubPing = null, hubOpenedAt = 0, hubChunks = false;
 // Hub path: the glasses' request comes over this Mac's hub WebSocket (server /hub/<code>/...), is answered by the
 // local relay server and goes back as one binary message. No tunnel involved: works when the quick tunnel is dead.
 function hubRequest(ws, t) {
@@ -869,7 +869,19 @@ function hubRequest(ws, t) {
   const reply = (status, type, body) => {
     const tb = Buffer.from(type || ''), head = Buffer.alloc(8);
     head.writeUInt32BE(id >>> 0, 0); head.writeUInt16BE(status, 4); head.writeUInt16BE(tb.length, 6);
-    try { ws.send(Buffer.concat([head, tb, body])); } catch (e) { /* hub reconnects */ }
+    // a server that said 'caps chunks' gets bigger answers in 16 KB parts, passed on to the glasses as they arrive
+    // (12-19: every relay piece waited 1.3-2.2 s for its first byte, the whole piece crossing the Mac's upload first)
+    const CH = 16384;
+    try {
+      if (!hubChunks || body.length <= CH) { ws.send(Buffer.concat([head, tb, body])); return; }
+      head.writeUInt16BE((status & 0x7fff) | 0x8000, 4);
+      const len = Buffer.alloc(4); len.writeUInt32BE(body.length, 0);
+      ws.send(Buffer.concat([head, tb, len, body.subarray(0, CH)]));
+      for (let o = CH; o < body.length; o += CH) {
+        const h = Buffer.alloc(8); h.writeUInt32BE(id >>> 0, 0); h.writeUInt16BE(0x4000, 4);
+        ws.send(Buffer.concat([h, body.subarray(o, o + CH)]));
+      }
+    } catch (e) { /* hub reconnects */ }
   };
   const rq = http.get({ host: '127.0.0.1', port: PORT, path: p, timeout: 44000 }, (r) => {
     const parts = []; r.on('data', (d) => parts.push(d));
@@ -885,7 +897,7 @@ function hubConnect() {
   try { ws = new WebSocket(REGISTRY.replace(/^http/, 'ws') + '/hub?code=' + CODE); } catch (e) { setTimeout(hubConnect, hubBackoff); return; }
   hubWs = ws;
   ws.onopen = () => {
-    hubOpenedAt = Date.now(); log('hub connected');
+    hubOpenedAt = Date.now(); hubChunks = false; log('hub connected');
     if (paused && Date.now() - STARTED > 60000) setTimeout(() => checkUpdate(), 2000); // back online while resting: catch up
     clearInterval(hubPing); let pong = Date.now();
     hubPing = setInterval(() => { if (Date.now() - pong > 150000) { try { ws.close(); } catch (e) { /* gone */ } return; } try { ws.send('ping'); } catch (e) { /* closes */ } }, 60000);
@@ -893,6 +905,7 @@ function hubConnect() {
       const t = String(ev.data || '');
       if (t === 'pong') { pong = Date.now(); return; }
       if (t.startsWith('req ')) { hubRequest(ws, t); return; }
+      if (t === 'caps chunks') { hubChunks = true; return; }
       log('hub:', t);
       if (t === 'wake') control(new URLSearchParams('wake=1'));
       else if (t.startsWith('renew ')) renewTunnel(t.slice(6).trim());

@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-19 d';
+  const APP_VERSION = '2026-12-19 e';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2222,7 +2222,10 @@
       if (smooth.pos > 0 && !macLate) pickLevel(smooth.pos - 1);
       smooth.capUntil = Date.now() + 60000; // no stepping up for a minute after a pause
     } catch (e) { /* ignore */ }
-    holdFor(v, slowLink() ? TUNE.slowRefillSec : TUNE.refillSec);
+    // through the relay, the measured load ratio says whether the link is really too slow for the level (pieces
+    // barely in time); its absolute speed doesn't (12-19 report 553: 0.72 Mb/s for a 0.26 Mb/s level counted as a
+    // 'slow link', so a pause waited 15 s instead of 8)
+    holdFor(v, (current && current.viaRelay ? net.ratio >= 0.9 : slowLink()) ? TUNE.slowRefillSec : TUNE.refillSec);
   }
   // Pause quietly (spinner, no pause icon) until `sec` seconds of video are loaded, then play.
   // The video is never paused for this: the glasses refuse to restart sound without a pinch, which left the
