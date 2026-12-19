@@ -87,11 +87,11 @@
   ],
   "live": [
     {
-      "text": "Relay 12-19 n",
+      "text": "Relay 12-19 o",
       "state": "live on the Mac"
     },
     {
-      "text": "App 12-19 o",
+      "text": "App 12-19 p",
       "state": "live"
     },
     {
@@ -121,7 +121,7 @@
     {
       "date": "2026-12-19",
       "text": "Top from start",
-      "result": "0 pauses 5 min",
+      "result": "0 pauses 3 min",
       "state": "Live",
       "part": "App",
       "v": "12-19 o",
