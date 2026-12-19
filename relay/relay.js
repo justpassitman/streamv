@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 d';
+const VERSION = '2026-12-19 e';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -53,6 +53,21 @@ const TIERS = {
   au: { audio: true, ab: 40 },
 };
 const ENCODER = CONF.encoder || pickEncoder();
+// AV1 (12-19 e, owner: better picture without more data): same levels named a<level> (alo, ahi, amax, atop), same data
+// rates, encoded with SVT-AV1. Measured on two clips at 600x338 30 fps: AV1 at 200 kb/s = HEVC (x265) at ~245 kb/s, and it
+// encodes faster (3.5x vs 2.5x real time). Live only. Used only when (1) this Mac's ffmpeg passed a 1 s local test
+// encode with these exact settings (no network; once, at start; /health 'av1') and (2) the glasses decode AV1 in
+// hardware (the app checks); the app asks with ?c=av1. Videos keep HEVC.
+for (const n of ['lo', 'hi', 'max', 'top']) TIERS['a' + n] = { ...TIERS[n], av1: true };
+let av1Ok = false;
+(() => {
+  if (CONF.av1 === false) return;
+  try {
+    const t = TIERS.amax, p = spawn('nice', ['-n', '15', 'ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'lavfi', '-i', 'testsrc2=s=854x480:r=30', '-t', '1', ...videoArgs(t, SEG, true), '-f', 'null', '-'], { stdio: 'ignore' });
+    p.on('exit', (c) => { av1Ok = c === 0; log('AV1 encoder test:', av1Ok ? 'ok' : 'failed (' + c + '), live stays HEVC'); });
+    p.on('error', () => { av1Ok = false; });
+  } catch (e) { av1Ok = false; }
+})();
 
 function log(...a) { console.log(new Date().toISOString().slice(0, 19).replace('T', ' '), ...a); }
 
@@ -92,6 +107,10 @@ function videoArgs(t, gopSec, live, preset) {
   // lens), light sharpening. Measured on a test clip at the same data rate: SSIM 0.972 -> 0.975 (medium) / 0.977 (slow).
   const common = ['-vf', `fps=${t.fps},scale=${t.w}:${t.h}:flags=lanczos,hqdn3d=${t.dn || '1.5:1.5:5:5'},unsharp=5:5:0.35:3:3:0`, '-pix_fmt', 'yuv420p'];
   const gop = String((gopSec || SEG) * t.fps);
+  if (t.av1) {
+    // SVT-AV1 preset 10: keeps ~3.5x real time on 2 cores at this size; 1 s lookahead on live (start not delayed by more)
+    return [...common, '-c:v', 'libsvtav1', '-preset', live ? '10' : '8', '-b:v', t.vb + 'k', '-g', gop, '-svtav1-params', `rc=1:tune=0:lookahead=${live ? 30 : 60}`];
+  }
   if (ENCODER === 'libx265') {
     // live must keep up with real time even while the Mac does other things: lighter preset than for videos
     // videos: 'slow' (best detail per bit; the Mac has time); live: 'fast' (keeps real time even when the Mac is busy)
@@ -640,11 +659,12 @@ function send(res, code, body, type) {
   res.writeHead(code, { 'Content-Type': type || 'text/plain', 'Content-Length': buf.length, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', 'Access-Control-Expose-Headers': '*' });
   res.end(buf);
 }
-function master(kind, pf, id) {
-  const tiers = kind === 'live' ? ['lo', 'hi', 'max', 'top'] : ['lo', 'hi', 'max']; // lowest first; videos: no top (their encoder is the bottleneck)
+function master(kind, pf, id, av1) {
+  const a = av1 && av1Ok && kind === 'live' ? 'a' : '';
+  const tiers = (kind === 'live' ? ['lo', 'hi', 'max', 'top'] : ['lo', 'hi', 'max']).map((n) => a + n); // lowest first; videos: no top (their encoder is the bottleneck)
   return '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n' + tiers.map((n) => {
     const t = TIERS[n], w = t.w;
-    return `#EXT-X-STREAM-INF:BANDWIDTH=${Math.round((t.max + t.ab) * 1080)},AVERAGE-BANDWIDTH=${Math.round((t.vb + t.ab) * 1050)},RESOLUTION=${w}x${t.h},FRAME-RATE=${t.fps},CODECS="${CODECS}"\n${n}/index.m3u8?k=${CODE}`;
+    return `#EXT-X-STREAM-INF:BANDWIDTH=${Math.round((t.max + t.ab) * 1080)},AVERAGE-BANDWIDTH=${Math.round((t.vb + t.ab) * 1050)},RESOLUTION=${w}x${t.h},FRAME-RATE=${t.fps},CODECS="${t.av1 ? 'av01.0.04M.08,opus' : CODECS}"\n${n}/index.m3u8?k=${CODE}`;
   }).join('\n') + '\n';
 }
 async function handle(req, res) {
@@ -689,8 +709,8 @@ async function handle(req, res) {
     const key = String(u.searchParams.get('p') || '');
     return send(res, 200, JSON.stringify(etaFor(sessions.get(key), parseInt(u.searchParams.get('seg'), 10))), 'application/json');
   }
-  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, enc: ENCODER, speed: liveSpeed(), sessions: [...sessions.keys()] }), 'application/json');
-  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(top|max|hi|lo|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
+  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, enc: ENCODER, av1: av1Ok, speed: liveSpeed(), sessions: [...sessions.keys()] }), 'application/json');
+  const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(a?(?:top|max|hi|lo)|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
   noteSrc(pf, id, u.searchParams.get('src'), u.searchParams.get('ch'), kind);
@@ -699,9 +719,10 @@ async function handle(req, res) {
   if (file === 'master.m3u8') {
     const at = parseInt(u.searchParams.get('at'), 10);
     if (kind === 'vod') vodStartAt.set(`${pf}/${id}`.toLowerCase(), at > 0 && at < 100000 ? at : 0);
-    return send(res, 200, master(kind, pf, id), 'application/vnd.apple.mpegurl');
+    return send(res, 200, master(kind, pf, id, u.searchParams.get('c') === 'av1'), 'application/vnd.apple.mpegurl');
   }
   if (!tierName) return send(res, 404, 'tier missing');
+  if (TIERS[tierName].av1 && (kind !== 'live' || !av1Ok)) return send(res, 404, 'AV1: live only, and only when this Mac passed its AV1 test');
   if (u.searchParams.get('warm') === '1' && !sessions.has(`${kind}/${pf}/${id}/${tierName}`)) {
     // a prewarm never replaces a stream that is being watched (another stream's pieces asked in the last 15 s)
     if ([...sessions.values()].some((o) => !o.key.startsWith(`${kind}/${pf}/${id}/`) && Date.now() - o.used < 15000)) return send(res, 429, 'prewarm skipped (another stream is playing)');

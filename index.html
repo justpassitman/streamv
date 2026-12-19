@@ -792,7 +792,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-19 h';
+  const APP_VERSION = '2026-12-19 i';
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2271,7 +2271,7 @@
       if (now - relaySwitchAt < (up ? TUNE.relayUpHoldSec : TUNE.relayDownHoldSec) * 1000 || reloading) return;
       relaySwitchAt = now; relayTierPref = pos; smooth.pos = pos; smooth.goodSince = 0;
       const rel = relay.url, it = current; relayTierRemember(it, pos);
-      if (rel) fetch(rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + RELAY_TIERS[pos] + '/index.m3u8?k=' + relayCode() + relaySrc(it)).catch(() => {});
+      if (rel) fetch(rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + tierName(it, pos) + '/index.m3u8?k=' + relayCode() + relaySrc(it)).catch(() => {});
       setTimeout(() => { if (current === it) reloadStream(up ? 'better quality' : 'lighter quality'); }, up ? 3000 : 500);
       return;
     }
@@ -2396,7 +2396,7 @@
     if (viaR) {
       // relay: green = the best level for the glasses (600x338 30 fps) with a full reserve and downloads well ahead
       // (room to spare on an outside link); orange = a lighter level or a reserve not full yet; red = cuts likely
-      let tier = -1; try { const lv = hls && hls.levels[hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel]; const m = lv && String(lv.uri || (Array.isArray(lv.url) ? lv.url[0] : lv.url) || '').match(/\/(lo|hi|max|top)\//); if (m) tier = RELAY_TIERS.indexOf(m[1]); } catch (e) { /* ignore */ }
+      let tier = -1; try { const lv = hls && hls.levels[hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel]; const m = lv && String(lv.uri || (Array.isArray(lv.url) ? lv.url[0] : lv.url) || '').match(/\/a?(lo|hi|max|top)\//); if (m) tier = RELAY_TIERS.indexOf(m[1]); } catch (e) { /* ignore */ }
       if (tier < 0) tier = relayTierIndex();
       if (c === 'r' || (tier === 0 && ahead < full / 2)) c = 'r';
       else if (c === 'g' && (tier < 2 || net.ratio > 0.75)) c = 'o';
@@ -2485,7 +2485,7 @@
     if ($('spinner').hidden || !current || !current.viaRelay || !relay.ok || rp.busy || view !== 'player') return;
     if (dl.prog && dl.prog.first) return; // bytes are arriving: measured directly
     let lvl = -1; try { lvl = hls ? (hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel) : -1; } catch (e) { /* ignore */ }
-    const tier = audioOnly() ? 'au' : RELAY_TIERS[lvl >= 0 ? lvl : current.preTier >= 0 ? current.preTier : relayTierIndex()] || 'hi';
+    const tier = audioOnly() ? 'au' : tierName(current, lvl >= 0 ? lvl : current.preTier >= 0 ? current.preTier : relayTierIndex()) || 'hi';
     const key = (current.vod ? 'vod' : 'live') + '/' + current.pf + '/' + (current.vod ? current.vid : current.login) + '/' + tier;
     rp.busy = true;
     try {
@@ -2637,7 +2637,7 @@
     try {
       const hb = 'https://streamlens.sy91es.workers.dev/hub/' + code;
       const h = await fetchT(hb + '/health?k=' + code, {}, 4000);
-      if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.v = hj.v || ''; if (!hj.paused) { relay.url = hb; relay.via = 'hub'; relay.enc = hj.enc || ''; relay.ok = true; return hb; } }
+      if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.av1 = !!hj.av1; if (!hj.paused) { relay.url = hb; relay.via = 'hub'; relay.enc = hj.enc || ''; relay.ok = true; return hb; } }
     } catch (e) { /* older relay or Mac not connected: the tunnel below */ }
     try {
       const r = await fetchT('https://streamlens.sy91es.workers.dev/relay?code=' + code, {}, 5000);
@@ -2646,7 +2646,7 @@
       if (j && j.url && !relay.off) {
         lookupUrl = j.url;
         const h = await fetchT(j.url + '/health?k=' + code, {}, 5000);
-        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; relay.via = 'tunnel'; ok = true; relay.enc = hj.enc || ''; } }
+        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.av1 = !!hj.av1; relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; relay.via = 'tunnel'; ok = true; relay.enc = hj.enc || ''; } }
       }
     } catch (e) { if (lookupUrl) { relay.failN = relay.failUrl === lookupUrl ? (relay.failN || 0) + 1 : 1; relay.failUrl = lookupUrl; if (relay.failN >= 2) relay.deadUrl = lookupUrl; } /* two misses in a row (one slow answer through the tunnel is not a dead address):  registered address unreachable from here: the next wake asks the Mac for a new one (it only does so if it is awake with that address) */ }
     relay.ok = ok;
@@ -2803,6 +2803,14 @@
     return relayTop() && mb >= TUNE.relayTopMbps ? 3 : mb >= TUNE.relayMaxMbps ? 2 : mb >= TUNE.relayHiMbps ? 1 : 0;
   }
   const RELAY_TIERS = ['lo', 'hi', 'max', 'top'];
+  // AV1 live through the relay (12-19 i): the same levels in ~20% less data for the same picture. Only when the Mac
+  // passed its AV1 test (relay /health av1), these glasses decode AV1 in hardware (av1Caps), it is a live stream, and
+  // no AV1 decoding error happened in the last 24 h (then HEVC, by itself).
+  function av1Usable(it) {
+    const c = av1Caps.v || store.get('av1Caps', null);
+    return !!(it && !it.vod && !audioOnly() && relay.av1 && c && c.smooth && c.hw && Date.now() - (+store.get('av1Off', 0) || 0) > 864e5);
+  }
+  const tierName = (it, i) => (it && it.av1 ? 'a' : '') + RELAY_TIERS[i];
   let lastWarm = '';
   // a card you stay on for 1.5 s is prepared on the Mac before you press it (one at a time; the Mac drops it
   // after 45 s if you don't open it). It existed but was never called.
@@ -2829,7 +2837,7 @@
     // one live prewarm per 20 s: each one is a Twitch/Kick download + an encoder start on the Mac (12-16 08:43:
     // 5 channels prewarmed in 16 s while scrolling, then the relay refused the real play with 'too many restarts')
     if (Date.now() - lastLiveWarmAt < 20000) return; lastLiveWarmAt = Date.now(); lastWarm = key;
-    const u = rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + RELAY_TIERS[relayTierIndex()] + '/index.m3u8?k=' + relayCode() + relaySrc(it) + '&warm=1';
+    const u = rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + (av1Usable(it) ? 'a' : '') + RELAY_TIERS[relayTierIndex()] + '/index.m3u8?k=' + relayCode() + relaySrc(it) + '&warm=1';
     fetch(u).catch(() => {}); // the Mac starts encoding; stops by itself after 45 s if you don't open it
     setTimeout(() => { if (lastWarm === key) lastWarm = ''; }, 40000);
   }
@@ -2855,7 +2863,7 @@
     const kf = tryRelay && it.pf === 'kk' && !it.vod ? kickFreshSrc(it).catch(() => null) : null;
     // quicker relay starts (12-18 start steps: the relay health look ~1 s, then the stream's list ~1 s more, one after
     // the other): the known relay is asked for the list at the same time; used only if the look confirms that relay
-    let pre = null; it.preTier = -1;
+    let pre = null; it.preTier = -1; it.av1 = av1Usable(it); if (it.av1) mark('av1');
     if (relayFirst && relay.ok && relay.url && !relay.resting && !it.vod && !audioOnly()) {
       const base = relay.url;
       pre = (async () => {
@@ -2865,8 +2873,8 @@
         // trip sooner (12-19 f). The player then uses exactly this quality (it.preTier), so the Mac never runs a
         // second source download for another one; the Mac's answer to the player's own ask reuses this encoder.
         const ti = relayTierIndex(); it.preTier = ti;
-        fetch(base + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + RELAY_TIERS[ti] + '/index.m3u8?k=' + relayCode() + relaySrc(it), { credentials: 'omit' }).catch(() => {});
-        const r = await fetchT(base + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/master.m3u8?k=' + relayCode() + relaySrc(it), {}, 8000);
+        fetch(base + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + tierName(it, ti) + '/index.m3u8?k=' + relayCode() + relaySrc(it), { credentials: 'omit' }).catch(() => {});
+        const r = await fetchT(base + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/master.m3u8?k=' + relayCode() + relaySrc(it) + (it.av1 ? '&c=av1' : ''), {}, 8000);
         if (!r.ok) throw new Error('list ' + r.status);
         return { base, text: await r.text() };
       })();
@@ -2899,7 +2907,7 @@
     if (rel) {
       const code = relayCode();
       // audio-only mode: the relay sends sound only (Opus ~0.04 Mb/s), the lightest possible stream
-      url = rel + '/' + (it.vod ? 'vod' : 'live') + '/' + it.pf + '/' + encodeURIComponent(it.vod ? it.vid : it.login) + (audioOnly() ? '/au/index.m3u8?k=' : '/master.m3u8?k=') + code + relaySrc(it) +
+      url = rel + '/' + (it.vod ? 'vod' : 'live') + '/' + it.pf + '/' + encodeURIComponent(it.vod ? it.vid : it.login) + (audioOnly() ? '/au/index.m3u8?k=' : '/master.m3u8?k=') + code + relaySrc(it) + (it.av1 ? '&c=av1' : '') +
         (it.vod && !audioOnly() && getPos(it.vid) > 5 ? '&at=' + Math.floor(getPos(it.vid) / 4) : ''); // the Mac starts encoding at the resume spot
       if (pre && !it.vod && !audioOnly()) {
         try {
@@ -3027,6 +3035,13 @@
           const viaHub = /^https:\/\/streamlens\.sy91es\.workers\.dev\/hub\//.test(eu), relayReq = it.viaRelay && (viaHub || /trycloudflare\.com$/.test(host));
           fbError([d.details || d.type, code, host.replace(/^[^.]+\./, '*.'), d.fatal ? 1 : 0, Math.round(v.currentTime)]);
           if (link.down) return; // the phone has no connection: the guard holds the player and resumes it
+          // AV1 that these glasses can't decode after all (codec / append / decode error): HEVC for 24 h, restart now
+          // (before the first picture the next attempt is HEVC by itself)
+          if (it.av1 && (d.type === Hls.ErrorTypes.MEDIA_ERROR || /Codec/.test(d.details || '')) && (d.fatal || /Codec|bufferAppendError/.test(d.details || ''))) {
+            store.set('av1Off', Date.now()); it.av1 = false; fbError(['av1Off', 0, d.details || '', 0, 0]);
+            if (started) reloadStream('switching to HEVC'); else v.dispatchEvent(new Event('error'));
+            return;
+          }
           // status 0 on a running stream: first make sure the phone itself is online (a call can cut mobile data)
           if (started && code === 0 && /Error$/.test(d.details || '') && navigator.onLine === false) { linkLost('offline'); return; }
           // the Mac relay restarted (new tunnel address: 530) or is resting (503): wake it and reconnect to it
