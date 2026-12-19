@@ -77,6 +77,10 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
 7. The owner and how he works (written 2026-12-19 by the main chat before he moved to Claude Code; every session follows it):
    - France (Europe/Paris), writes English or French: answer in his language. He vibe codes: implement without waiting
      for approval, be thorough and proactive, never lazy; don't ask for confirmation of things he already asked for.
+   - Owner's order 2026-12-19: always push tested improvements live (to `main`, which Pages/Workers deploy) without
+     waiting for his approval; then verify they are served (version.json, /ping, relay 'start' report).
+   - Many improvements land every day: judge a problem only on sessions played on the current version of that part;
+     older reports are background, not proof that the problem still exists.
    - Everything free: no paid API, service or plan (no paid Gemini). No fake, estimated or invented features or numbers.
    - No subagents / multi-agents (they burned his credits). Efficient, no useless steps.
    - Never 160p (minHeight 360). The Mac relay must never disturb the Mac's network (see 4).
