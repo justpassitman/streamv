@@ -42,7 +42,7 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
      so it reads "Replay restarts · Relay 12-18 a · Live since 18 Dec" (the owner checks it against the version he uses).
    - Script errors on the glasses arrive in `reports` as app 'streamlens', label 'jserror'.
    - `index.html`, `config.js`: any session; bump `APP_VERSION` in index.html and `version.json` (same text), and set `APP_TIME` to the Paris time (HH:MM, UTC+1 in winter) of the push: the menu shows it (owner, 2026-12-19).
-   - `relay/relay.js`: any session; bump `VERSION`. From relay `2026-12-11 r` on, the Mac looks for a newer relay
+   - `relay/relay.js`: any session; bump `VERSION` and set `VERSION_TIME` to the Paris time (HH:MM) of the push (the app and the Mac menu bar show it, owner 2026-12-19). From relay `2026-12-11 r` on, the Mac looks for a newer relay
      by itself each time it goes to rest (StreamLens closed) and when its hub reconnects, so nothing else is needed.
      Any session may open `https://streamlens.sy91es.workers.dev/relay/notify` to push it at once.
      The Mac updates when no stream is playing. From relay `2026-12-11 d` on, `menubar.sh`, `watchdog.sh`,

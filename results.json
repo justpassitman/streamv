@@ -102,12 +102,30 @@
   "wins": [
     {
       "date": "2026-12-19",
-      "text": "AV1 on glasses",
+      "text": "Sharper motion",
+      "result": "measuring",
+      "state": "Testing",
+      "part": "Relay",
+      "v": "12-19 n",
+      "measured": false
+    },
+    {
+      "date": "2026-12-19",
+      "text": "Top from start",
       "result": "measuring",
       "state": "Testing",
       "part": "App",
-      "v": "12-19 n",
+      "v": "12-19 o",
       "measured": false
+    },
+    {
+      "date": "2026-12-19",
+      "text": "AV1 on glasses",
+      "result": "0 pauses/9 min",
+      "state": "Live",
+      "part": "App",
+      "v": "12-19 n",
+      "measured": true
     },
     {
       "date": "2026-12-19",
@@ -135,28 +153,10 @@
       "part": "App",
       "v": "12-19 k",
       "measured": false
-    },
-    {
-      "date": "2026-12-19",
-      "text": "Sharper top",
-      "result": "measuring",
-      "state": "Live",
-      "part": "Relay",
-      "v": "12-19 d",
-      "measured": false
-    },
-    {
-      "date": "2026-12-19",
-      "text": "Quicker starts",
-      "result": "measuring",
-      "state": "Live",
-      "part": "Server",
-      "v": "12-19",
-      "measured": false
     }
   ],
   "next": {
-    "text": "Check AV1 frames",
-    "why": "next sessions: AV1 decoded in software on the glasses must keep dropped frames < 8%; samples show the gain in detail"
+    "text": "Check motion",
+    "why": "next fast game session: sample SSIM in motion (was 0.895 at atopn) and whether top/ultra start and stay without pauses"
   }
 }

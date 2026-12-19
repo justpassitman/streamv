@@ -15,7 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 m';
+const VERSION = '2026-12-19 n';
+const VERSION_TIME = '15:55'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -45,11 +46,16 @@ const TIERS = {
   // home session on mobile data (reports 563-566) moved max's ~125 KB pieces at ~0.7-0.8 Mb/s, so ~2.6 s per piece.
   // Live only; the app asks for it only when its measured link through this Mac is >= relayTopMbps (0.7).
   // Source (12-19 g): the best one up to 1080p, see pickVariant.
-  top: { w: 600, h: 338, fps: 30, vb: 320, max: 345, ab: 40, dn: '1:1:3:3', big: true },
+  // 12-19 n: no temporal denoise on top/ultra (dn 1:1:0:0): in fast game motion it smeared moving edges; measured on a
+  // fast-camera clip, SSIM 0.9684 -> 0.9699 (AV1) and 0.9653 -> 0.9663 (HEVC), same data.
+  top: { w: 600, h: 338, fps: 30, vb: 320, max: 345, ab: 40, dn: '1:1:0:0', big: true },
   // ultra (12-19 g, owner: max quality while fluid): 450 kb/s video (1.4x top, 2.25x max), ~250 KB per 4 s piece. The app
   // starts at it only on a link >= relayUltraMbps (1.1) through this Mac, or steps up to it while its pieces are
   // predicted to load in < 80% of their play time, and steps back down above 95%. Live only, source up to 1080p.
-  ultra: { w: 600, h: 338, fps: 30, vb: 450, max: 480, ab: 40, dn: '1:1:3:3', big: true },
+  // 12-19 n (owner: "ultra seems out of bound"): 450 kb/s needed ~0.75 Mb/s of link through the Mac, and the app's
+  // prediction used the announced peak, so it was never reached on the owner's mobile link (~0.65-0.7 Mb/s). Now 400 kb/s
+  // (1.25x top, ~220 KB per 4 s piece: ~2.6 s at 0.68 Mb/s), and the app predicts from the pieces it really measured.
+  ultra: { w: 600, h: 338, fps: 30, vb: 400, max: 425, ab: 40, dn: '1:1:0:0', big: true },
   max: { w: 600, h: 338, fps: 30, vb: 200, max: 215, ab: 40 },
   hi: { w: 600, h: 338, fps: 20, vb: 132, max: 142, ab: 32 },
   lo: { w: 600, h: 338, fps: 15, vb: 84, max: 90, ab: 24 },
@@ -92,7 +98,7 @@ function logTail(n) { try { return fs.readFileSync(path.join(HOME, 'relay.log'),
 async function report(event, extra) {
   try {
     await fetch('https://streamlens.sy91es.workers.dev/report', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://streamlens.pages.dev' },
-      body: JSON.stringify({ app: 'relay', label: event, v: VERSION, code: CODE, node: process.version, mac: os.release(), freeMemMB: Math.round(os.freemem() / 1e6), ...extra }) });
+      body: JSON.stringify({ app: 'relay', label: event, v: VERSION, vt: VERSION_TIME, code: CODE, node: process.version, mac: os.release(), freeMemMB: Math.round(os.freemem() / 1e6), ...extra }) });
   } catch (e) { /* offline */ }
 }
 // a bug in one request must never take the whole relay down: log it with its stack and keep serving
@@ -116,8 +122,12 @@ function videoArgs(t, gopSec, live, preset) {
   const common = ['-vf', `fps=${t.fps},scale=${t.w}:${t.h}:flags=lanczos,hqdn3d=${t.dn || '1.5:1.5:5:5'}${t.ns ? '' : ',unsharp=5:5:0.35:3:3:0'}`, '-pix_fmt', 'yuv420p'];
   const gop = String((gopSec || SEG) * t.fps);
   if (t.av1) {
-    // SVT-AV1 preset 10: keeps ~3.5x real time on 2 cores at this size; 1 s lookahead on live (start not delayed by more)
-    return [...common, '-c:v', 'libsvtav1', '-preset', live ? (preset === 'veryfast' ? '12' : '10') : '8', '-b:v', t.vb + 'k', '-g', gop, '-svtav1-params', `rc=1:tune=0:lookahead=${live ? 30 : 60}`];
+    // SVT-AV1 live (12-19 n, owner: fast game action looked low quality, sample 642 SSIM 0.895): preset 9 without its
+    // temporal filter (enable-tf=0, which blurs moving edges). Measured on a fast-camera clip at 320k, 2 cores: preset 10
+    // used only 281 kb/s of its 320 and gave SSIM 0.9684; preset 9 + tf off uses 308 kb/s for SSIM 0.9741 (2.1x real
+    // time on 2 slow cores); also better on the calm clips (0.9636 -> 0.9653, 0.9811 -> 0.9832). A CPU-bound Mac is
+    // measured live (bigCheck) and gets preset 11 for that stream ('big-source-step').
+    return [...common, '-c:v', 'libsvtav1', '-preset', live ? (preset === 'veryfast' ? '11' : '9') : '8', '-b:v', t.vb + 'k', '-g', gop, '-svtav1-params', `rc=1:tune=0:lookahead=${live ? 30 : 60}${live ? ':enable-tf=0' : ''}`];
   }
   if (ENCODER === 'libx265') {
     // live must keep up with real time even while the Mac does other things: lighter preset than for videos
@@ -502,6 +512,7 @@ function stepDown(s, why, cause, extra) {
   const p = prefOf(s.key), from = { h: s.srcInfo && s.srcInfo.h, preset: p.preset || 'fast' };
   if (cause === 'cpu' && p.preset !== 'veryfast') p.preset = 'veryfast';
   else p.capH = (s.srcInfo && s.srcInfo.h > 720) ? 720 : 480;
+  p.downAt = Date.now(); p.stops = [];
   log('big source: ' + why + ' (' + cause + '): ' + (cause === 'cpu' && p.capH === from.h ? 'preset ' + from.preset + ' -> ' + p.preset : 'source ' + from.h + 'p -> ' + p.capH + 'p max') + ' for this stream');
   report('big-source-step', { key: s.key, why: String(why).slice(0, 200), cause, from, to: { capH: p.capH, preset: p.preset || 'fast' }, src: s.srcInfo, upSec: Math.round((Date.now() - s.started) / 1000), ...extra });
 }
@@ -518,10 +529,21 @@ function bigCheck(s) {
   if (!m) { s.bigMark = { at: now, enc, cpu, slow: 0 }; return; }
   if (now - m.at < 20000) return;
   const wall = (now - m.at) / 1000, speed = (enc - m.enc) / wall, cores = (cpu - m.cpu) / wall;
-  s.bigMark = { at: now, enc, cpu, slow: speed < 0.75 ? m.slow + 1 : 0 };
+  s.bigMark = { at: now, enc, cpu, slow: speed < 0.75 ? m.slow + 1 : 0, minSp: Math.min(speed, m.slow ? m.minSp : 9) };
   if (s.bigMark.slow < 2) return;
   const load = os.loadavg()[0], ncpu = os.cpus().length;
   const cause = cores >= 2.5 || load >= ncpu * 0.85 ? 'cpu' : 'download';
+  // 12-19 n: an outage is not a capacity limit. Report 624 (15:17:50 Paris): the 1080p encoder ran fine for 63 s, then
+  // read 0.19x with the CPU idle (0.04 core) right when the owner cut his VPN; it was stepped to 720p for 20 min. Now
+  // a near-stop (< 0.4x) with an idle CPU restarts on the SAME source the first time; a second one within 3 min (or a
+  // steady 0.4-0.75x, which is a source too big for the download) steps down as before.
+  const p = prefOf(s.key);
+  if (cause === 'download' && s.bigMark.minSp < 0.4 && !(p.blipAt && now - p.blipAt < 180000)) {
+    p.blipAt = now;
+    log('big source: encoder at ' + speed.toFixed(2) + 'x with the CPU idle (network outage?): restart on the same ' + s.srcInfo.h + 'p source');
+    report('big-source-retry', { key: s.key, speed: +speed.toFixed(2), ffCores: +cores.toFixed(2), src: s.srcInfo, upSec: Math.round((now - s.started) / 1000) });
+    stopSession(s); return;
+  }
   stepDown(s, 'encoder at ' + speed.toFixed(2) + 'x real time', cause, { speed: +speed.toFixed(2), ffCores: +cores.toFixed(2), load1: +load.toFixed(2), cores: ncpu });
   stopSession(s);
 }
@@ -617,7 +639,9 @@ async function liveSession(pf, id, tierName) {
       if (s.srcInfo && s.srcInfo.h > 480) {
         const p = prefOf(key); p.stops = p.stops.filter((t) => Date.now() - t < 180000).concat(Date.now());
         const net = /http|tcp|tls|ssl|connection|timed? ?out|input\/output|i\/o error|server returned|resolve|network|end of file/i.test(err);
-        if (net || p.stops.length >= 2) stepDown(s, 'encoder stopped: ' + (err || s.exited), net ? 'download' : 'stops');
+        // 12-19 n: one stop (even a download error: the owner's VPN cut at 15:17 looked like one) restarts on the same
+        // source; only a second stop within 3 min steps down
+        if (p.stops.length >= 2) stepDown(s, 'encoder stopped twice in 3 min: ' + (err || s.exited), net ? 'download' : 'stops');
       }
       if (Date.now() - lastStopReport > 60000) { lastStopReport = Date.now(); report('encoder-stop', { key, code: s.exited, err: err.slice(-300), upSec: Math.round((Date.now() - s.started) / 1000), samples: !!s.smp, log: logTail(30) }); }
       log('live encoder stopped (' + s.exited + '): ' + (err || 'no message') + (s.smp ? ' (quality samples now off)' : ''));
@@ -641,6 +665,16 @@ async function liveSession(pf, id, tierName) {
   s.phase = 'source'; const t0 = Date.now();
   let src;
   const pref = prefOf(key);
+  // 12-19 n: a step down is not for good: 5 min after it, the next start of this stream (level change, reload)
+  // tries one rung better again (preset first, then source 480 -> 720 -> 1080), reported 'big-source-up'; if it is
+  // measured too heavy again, bigCheck steps it back down
+  if (tier.big && pref.downAt && Date.now() - pref.downAt > 300000 && (pref.preset || pref.capH < 1080)) {
+    const from = { capH: pref.capH, preset: pref.preset || 'normal' };
+    if (pref.preset) pref.preset = ''; else pref.capH = pref.capH < 720 ? 720 : 1080;
+    pref.downAt = pref.preset || pref.capH < 1080 ? Date.now() : 0;
+    log('big source: trying better again for ' + key + ': ' + JSON.stringify(from) + ' -> ' + pref.capH + 'p ' + (pref.preset || 'normal'));
+    report('big-source-up', { key, from, to: { capH: pref.capH, preset: pref.preset || 'normal' } });
+  }
   try { src = await sourceVariant('live', pf, id, { ...tier, capH: pref.capH }); } catch (e) { sessions.delete(key); refusedNote('live', pf, id, e); await guardFail(e.message); throw e; }
   measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding'; s.spawnedAt = Date.now();
   // a stuck connection ends after 10 s instead of hanging (and holding the source) forever
@@ -837,7 +871,7 @@ async function handle(req, res) {
   if (u.pathname === '/lab') { const q = labQueue(u.searchParams); return send(res, 200, q); }
   if (u.pathname === '/update') { updateWhenIdle(); return send(res, 200, sessions.size ? 'update after the current stream' : 'updating'); }
   if (u.pathname === '/control') return send(res, 200, control(u.searchParams));
-  if (u.pathname === '/versions') return send(res, 200, JSON.stringify({ current: VERSION, autoUpdate: CONF.autoUpdate !== false, versions: listVersions() }), 'application/json');
+  if (u.pathname === '/versions') return send(res, 200, JSON.stringify({ current: VERSION, currentTime: VERSION_TIME, autoUpdate: CONF.autoUpdate !== false, versions: listVersions() }), 'application/json');
   if (u.pathname === '/rollback') return send(res, 200, rollback(String(u.searchParams.get('to') || '')));
   // the owner's relay menu on the glasses: soft = stop every encoder and clear the network guard (same process,
   // same tunnel); hard = the relay quits and launchd starts it again at once (new tunnel, comes back awake)
@@ -872,7 +906,7 @@ async function handle(req, res) {
     const key = String(u.searchParams.get('p') || '');
     return send(res, 200, JSON.stringify(etaFor(sessions.get(key), parseInt(u.searchParams.get('seg'), 10))), 'application/json');
   }
-  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, enc: ENCODER, av1: av1Ok, speed: liveSpeed(), guard: Math.max(0, Math.ceil((guard.until - Date.now()) / 1000)), samples: !sampleBroken && CONF.samples !== false, sessions: [...sessions.keys()] }), 'application/json');
+  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, vt: VERSION_TIME, enc: ENCODER, av1: av1Ok, speed: liveSpeed(), guard: Math.max(0, Math.ceil((guard.until - Date.now()) / 1000)), samples: !sampleBroken && CONF.samples !== false, sessions: [...sessions.keys()] }), 'application/json');
   const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(a?(?:ultra|top|max|hi|lo)n?|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
@@ -1132,7 +1166,7 @@ function liveSpeed() {
   return 0;
 }
 function writeStatus() {
-  const lines = [`turbo=${turbo}`, `version=${VERSION}`, `autoupdate=${CONF.autoUpdate !== false ? 'on' : 'off'}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${mode === 'off' ? 'off' : paused ? 'resting' : sessions.size ? 'encoding' : 'idle'}`, `mode=${mode}`, `guard=${Date.now() < guard.until ? 'paused ' + Math.ceil((guard.until - Date.now()) / 1000) + ' s (network trouble)' : 'ok'}`,
+  const lines = [`turbo=${turbo}`, `version=${VERSION} (${VERSION_TIME})`, `autoupdate=${CONF.autoUpdate !== false ? 'on' : 'off'}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${mode === 'off' ? 'off' : paused ? 'resting' : sessions.size ? 'encoding' : 'idle'}`, `mode=${mode}`, `guard=${Date.now() < guard.until ? 'paused ' + Math.ceil((guard.until - Date.now()) / 1000) + ' s (network trouble)' : 'ok'}`,
     `speed=${liveSpeed() || ''}`, ...[...sessions.keys()].map((k) => `session=${k}`)];
   fs.writeFile(path.join(HOME, 'status.txt'), lines.join('\n') + '\n', () => {});
 }
