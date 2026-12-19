@@ -1,9 +1,10 @@
 # StreamLens: rules for every Claude session working on this repo
 
 Several Claude sessions work on this repo: the main chat with the owner, ONE scheduled task
-"StreamLens daily review" (09:16 Paris, once a day: verifies updates, tunes tuning.json, ships at least one real
-improvement, deep-reviews one part of the code by rotation, web research on Mondays; owner's order since 2026-12-17:
-efficient, no subagents, no useless steps), and follow-up chats the owner opens in its sessions. They don't share memory, so they coordinate through this repo. Before changing anything:
+"StreamLens daily review" (09:16 Paris, and whenever the owner runs it: verifies updates, tunes tuning.json, ships
+as many real improvements as it can on EVERY run, with no maximum, even several runs a day and with no new data
+(owner's order 2026-12-19); deep-reviews the parts it touches, web research on Mondays or when it helps; owner's order
+since 2026-12-17: no subagents, no useless steps, which is about wasted work, never a limit on what ships), and follow-up chats the owner opens in its sessions. They don't share memory, so they coordinate through this repo. Before changing anything:
 
 0. Take the shared lock before changing anything, so two sessions never work at the same time
    (D1 database below, table `meta`, row k='lock', v = '<session>|<expiry, UTC YYYY-MM-DD HH:MM:SS>' or empty):
