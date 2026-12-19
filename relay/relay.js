@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 l';
+const VERSION = '2026-12-19 m';
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -117,7 +117,7 @@ function videoArgs(t, gopSec, live, preset) {
   const gop = String((gopSec || SEG) * t.fps);
   if (t.av1) {
     // SVT-AV1 preset 10: keeps ~3.5x real time on 2 cores at this size; 1 s lookahead on live (start not delayed by more)
-    return [...common, '-c:v', 'libsvtav1', '-preset', live ? '10' : '8', '-b:v', t.vb + 'k', '-g', gop, '-svtav1-params', `rc=1:tune=0:lookahead=${live ? 30 : 60}`];
+    return [...common, '-c:v', 'libsvtav1', '-preset', live ? (preset === 'veryfast' ? '12' : '10') : '8', '-b:v', t.vb + 'k', '-g', gop, '-svtav1-params', `rc=1:tune=0:lookahead=${live ? 30 : 60}`];
   }
   if (ENCODER === 'libx265') {
     // live must keep up with real time even while the Mac does other things: lighter preset than for videos
@@ -471,7 +471,7 @@ async function sampleTick(s) {
     if (r.c !== 0 || !fs.existsSync(enc)) throw new Error('decode: ' + r.err.slice(-200));
     r = await run(['-loglevel', 'info', '-i', enc, '-i', ref, '-lavfi', '[0:v][1:v]psnr', '-f', 'null', '-']);
     const ssim = best.all, psnr = +((r.err.match(/average:([\d.]+|inf)/) || [])[1] || 0);
-    const jpg = async (f) => { const o = f.replace('.png', '.jpg'); await run(['-loglevel', 'error', '-y', '-i', f, '-q:v', '4', o]); const b = fs.readFileSync(o); return b.length < 45000 ? b.toString('base64') : ''; };
+    const jpg = async (f) => { const o = f.replace('.png', '.jpg'); for (const q of ['2', '4', '7']) { await run(['-loglevel', 'error', '-y', '-i', f, '-q:v', q, o]); const b = fs.readFileSync(o); if (b.length < 150000) return b.toString('base64'); } return ''; }; // 12-19 m: was q 4 and < 45 KB, so detailed frames came without pictures
     const encJ = await jpg(enc), refJ = await jpg(ref);
     s.sampleAt = Date.now();
     report('sample', { key: s.key, tier: s.tierName, piece: k, at: Math.round((Date.now() - s.started) / 1000), ssim, psnr,
@@ -505,13 +505,20 @@ function stepDown(s, why, cause, extra) {
   log('big source: ' + why + ' (' + cause + '): ' + (cause === 'cpu' && p.capH === from.h ? 'preset ' + from.preset + ' -> ' + p.preset : 'source ' + from.h + 'p -> ' + p.capH + 'p max') + ' for this stream');
   report('big-source-step', { key: s.key, why: String(why).slice(0, 200), cause, from, to: { capH: p.capH, preset: p.preset || 'fast' }, src: s.srcInfo, upSec: Math.round((Date.now() - s.started) / 1000), ...extra });
 }
+function livePieces(s) { // highest piece number written so far (+1), from the files themselves
+  let n = 0; try { for (const f of fs.readdirSync(s.dir)) { const m = /^s(\d+)\.m4s$/.exec(f); if (m && +m[1] + 1 > n) n = +m[1] + 1; } } catch (e) { /* gone */ }
+  return n;
+}
 function bigCheck(s) {
   if (s.kind !== 'live' || !s.ff || !s.srcInfo || !(s.srcInfo.h > 480) || Date.now() - (s.spawnedAt || s.started) < 20000) return;
-  const now = Date.now(), enc = progressOf(s).enc, cpu = cpuSecOf(s.ff.pid), m = s.bigMark;
+  // 12-19 m: speed = pieces really written (s<N>.m4s) x 4 s, over >= 20 s windows. Relay l read ffmpeg's progress
+  // out_time, which with the quality-sample output only moves when a sample frame is written (every 40 s): it read
+  // '0.00x' while pieces kept coming (reports 611/615), restarted a healthy encoder twice and stepped 1080 -> 480.
+  const now = Date.now(), enc = livePieces(s) * SEG, cpu = cpuSecOf(s.ff.pid), m = s.bigMark;
   if (!m) { s.bigMark = { at: now, enc, cpu, slow: 0 }; return; }
-  if (now - m.at < 10000) return;
+  if (now - m.at < 20000) return;
   const wall = (now - m.at) / 1000, speed = (enc - m.enc) / wall, cores = (cpu - m.cpu) / wall;
-  s.bigMark = { at: now, enc, cpu, slow: speed < 0.92 ? m.slow + 1 : 0 };
+  s.bigMark = { at: now, enc, cpu, slow: speed < 0.75 ? m.slow + 1 : 0 };
   if (s.bigMark.slow < 2) return;
   const load = os.loadavg()[0], ncpu = os.cpus().length;
   const cause = cores >= 2.5 || load >= ncpu * 0.85 ? 'cpu' : 'download';

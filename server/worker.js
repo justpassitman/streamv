@@ -233,7 +233,7 @@ export default {
       const o = req.headers.get('Origin');
       if (!o || !ALLOWED.includes(o)) return new Response('forbidden', { status: 403, headers: cors(req) });
       const text = await req.text();
-      if (text.length > 100000) return new Response('too big', { status: 413, headers: cors(req) });
+      if (text.length > (/"label":"sample"/.test(text.slice(0, 300)) ? 450000 : 100000)) return new Response('too big', { status: 413, headers: cors(req) });
       let j; try { j = JSON.parse(text); } catch (e) { return new Response('bad json', { status: 400, headers: cors(req) }); }
       const app = String(j.app || 'streamlens').slice(0, 20), label = String(j.label || '').slice(0, 40);
       const r = await env.DB.prepare('INSERT INTO reports (app, label, colo, data) VALUES (?, ?, ?, ?)')

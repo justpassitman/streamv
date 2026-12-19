@@ -795,8 +795,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-19 m';
-  const APP_TIME = '14:57'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-19 n';
+  const APP_TIME = '15:09'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2367,7 +2367,7 @@
     if (fb.pieces.length < 3 && !fb.errors.length) return;
     const body = JSON.stringify({ app: 'streamlens', v: APP_VERSION, tune: TUNE.version, slow: slowLink(), cap: Math.round(net.cap), ttfb: Math.round(net.ttfb), label: 'watching', engine: (current && current.viaRelay ? 'relay-' : '') + (hls ? 'hls' : ivs ? 'ivs' : '?'),
       audio: !!audioLabel, snd: (() => { try { const v = $('pl-box').querySelector('video'); return { vol: v ? +v.volume.toFixed(2) : null, muted: v ? v.muted : null, paused: v ? v.paused : null, want: wantVol(), lock: muteLock, boost: !!boost.gain, tap: needsSoundTap }; } catch (e) { return null; } })(), secs: Math.round((Date.now() - (fb.last || fb.t0)) / 1000), stalls: fb.stalls,
-      bw: Math.round(net.bw), best: Math.round(net.best), gs: gsInfo(), pf: current ? current.pf : '', vod: !!(current && current.vod), errors: fb.errors, pieces: fb.pieces, cols: ['height', 'bytes', 'ttfbMs', 'totalMs', 'durS'] });
+      bw: Math.round(net.bw), best: Math.round(net.best), gs: gsInfo(), av1: !!(current && current.av1), pf: current ? current.pf : '', vod: !!(current && current.vod), errors: fb.errors, pieces: fb.pieces, cols: ['height', 'bytes', 'ttfbMs', 'totalMs', 'durS'] });
     fb.pieces = []; fb.stalls = 0; fb.errors = []; fb.last = Date.now();
     try { fetch(FEEDBACK_URL, { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'text/plain' } }).catch(() => {}); } catch (e) { /* ignore */ }
   }
@@ -2813,7 +2813,34 @@
   // no AV1 decoding error happened in the last 24 h (then HEVC, by itself).
   function av1Usable(it) {
     const c = av1Caps.v || store.get('av1Caps', null);
-    return !!(it && !it.vod && !audioOnly() && relay.av1 && c && c.smooth && c.hw && Date.now() - (+store.get('av1Off', 0) || 0) > 864e5);
+    // 12-19 n (owner: picture as close to the original as possible, no blind roll backs): AV1 also when the glasses
+    // decode it in software, as long as they report it smooth (MediaCapabilities 'smooth': true on these glasses).
+    // Measured per stream, not locked out: av1Watch switches a stream back to HEVC if AV1 drops frames there, and a
+    // decode error does the same; only 2 codec errors in this app run stop the tries until StreamLens reopens.
+    return !!(it && !it.vod && !audioOnly() && relay.av1 && c && c.smooth && store.get('av1Soft', 1) !== 0 && !av1Bad.has(av1Key(it)) && av1CodecFails < 2);
+  }
+  const av1Bad = new Map(); let av1CodecFails = 0;
+  const av1Key = (it) => (it.pf || '') + ':' + String(it.id || it.ch || it.login || it.name || '').toLowerCase();
+  // AV1 in software on the glasses: after 20 s of play, every 20 s window must drop < 8% of frames (or no more than 5
+  // points above the glasses' own rate measured by the sharpening check); otherwise this stream goes back to HEVC.
+  function av1Watch(v, it) {
+    if (!it || !it.av1 || !v.getVideoPlaybackQuality) return;
+    let mark = null, played = 0;
+    const t = setInterval(() => {
+      if (!v.isConnected || current !== it || !it.av1) { clearInterval(t); return; }
+      if (v.paused || v.readyState < 3) return;
+      played += 5; if (played < 20) return;
+      let q; try { q = v.getVideoPlaybackQuality(); } catch (e) { return; }
+      if (!mark) { mark = [q.droppedVideoFrames, q.totalVideoFrames, played]; return; }
+      if (played - mark[2] < 20) return;
+      const dd = q.droppedVideoFrames - mark[0], dt = q.totalVideoFrames - mark[1], rate = dt > 0 ? dd / dt : 0;
+      mark = [q.droppedVideoFrames, q.totalVideoFrames, played];
+      if (rate > Math.max(0.08, (GS.base ? GS.base.rate : 0) + 0.05)) {
+        clearInterval(t); av1Bad.set(av1Key(it), Math.round(rate * 100) + '% dropped');
+        fbError(['av1Slow', 0, Math.round(rate * 100) + '%', 0, Math.round(v.currentTime)]);
+        it.av1 = false; reloadStream('switching to HEVC (smoother on these glasses)');
+      }
+    }, 5000);
   }
   // the Mac leaves out its own sharpening when these glasses sharpen the picture themselves and have done so well
   // (gsProven, relay 2026-12-19 f on): 'n' levels, no data spent on sharpening
@@ -2955,7 +2982,7 @@
     const v = document.createElement('video');
     v.muted = muteLock; setTimeout(applyMute, 0);
     v.setAttribute('playsinline', ''); v.autoplay = true; v.preload = 'auto'; v.tabIndex = -1;
-    const box = $('pl-box'); box.textContent = ''; box.appendChild(v); gsAttach(v);
+    const box = $('pl-box'); box.textContent = ''; box.appendChild(v); gsAttach(v); av1Watch(v, it);
     let started = false;
     const failed = new Promise((_, rej) => {
       v.addEventListener('error', () => { if (!started) { lastReason = lastReason || 'the video could not load'; rej(new Error('video error')); } });
@@ -3047,7 +3074,7 @@
           // AV1 that these glasses can't decode after all (codec / append / decode error): HEVC for 24 h, restart now
           // (before the first picture the next attempt is HEVC by itself)
           if (it.av1 && (d.type === Hls.ErrorTypes.MEDIA_ERROR || /Codec/.test(d.details || '')) && (d.fatal || /Codec|bufferAppendError/.test(d.details || ''))) {
-            store.set('av1Off', Date.now()); it.av1 = false; fbError(['av1Off', 0, d.details || '', 0, 0]);
+            av1Bad.set(av1Key(it), d.details || 'error'); if (/Codec|bufferAppendError/.test(d.details || '')) av1CodecFails++; it.av1 = false; fbError(['av1Off', 0, d.details || '', 0, 0]);
             if (started) reloadStream('switching to HEVC'); else v.dispatchEvent(new Event('error'));
             return;
           }
