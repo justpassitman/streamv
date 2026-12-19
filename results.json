@@ -82,7 +82,7 @@
  ],
  "live": [
   {
-   "text": "App 12-19 c",
+   "text": "App 12-19 d",
    "state": "live"
   },
   {
@@ -95,7 +95,7 @@
    "date": "2026-12-19",
    "text": "Survives calls",
    "result": "measuring",
-   "state": "Testing",
+   "state": "Live",
    "part": "App",
    "v": "12-19 d",
    "measured": false
