@@ -1,18 +1,18 @@
 {
-  "updated": "2026-12-19T10:24:00Z",
+  "updated": "2026-12-20T08:22:00Z",
   "metrics": [
     {
       "key": "pauses",
       "label": "Pauses /10 min",
-      "now": 4.9,
-      "before": 11.8,
+      "now": 4.7,
+      "before": 10.6,
       "unit": "",
       "better": "down"
     },
     {
       "key": "start",
       "label": "Start time",
-      "now": 12.1,
+      "now": 11.3,
       "before": null,
       "unit": "s",
       "better": "down"
@@ -20,23 +20,23 @@
     {
       "key": "top",
       "label": "Top quality",
-      "now": 27,
-      "before": 10,
+      "now": 35,
+      "before": 9,
       "unit": "%",
       "better": "up"
     },
     {
       "key": "failed",
       "label": "Failed starts",
-      "now": 54,
+      "now": 40,
       "before": null,
       "unit": "%",
       "better": "down"
     }
   ],
   "watched": {
-    "now": 500,
-    "before": 163
+    "now": 524,
+    "before": 184
   },
   "days": [
     {
@@ -81,8 +81,8 @@
     },
     {
       "d": "2026-12-19",
-      "min": 8,
-      "pauses": 2.4
+      "min": 53,
+      "pauses": 0.8
     }
   ],
   "live": [
@@ -95,11 +95,20 @@
       "state": "live"
     },
     {
-      "text": "Server 12-19 q",
+      "text": "Server 12-20",
       "state": "live"
     }
   ],
   "wins": [
+    {
+      "date": "2026-12-20",
+      "text": "Quick reconnect",
+      "result": "measuring",
+      "state": "Live",
+      "part": "Server",
+      "v": "12-20",
+      "measured": false
+    },
     {
       "date": "2026-12-19",
       "text": "Bits to action",
@@ -121,11 +130,11 @@
     {
       "date": "2026-12-19",
       "text": "Sharpen kept",
-      "result": "measuring",
-      "state": "Testing",
+      "result": "kept 5 of 5",
+      "state": "Live",
       "part": "App",
       "v": "12-19 p",
-      "measured": false
+      "measured": true
     },
     {
       "date": "2026-12-19",
@@ -144,19 +153,10 @@
       "part": "App",
       "v": "12-19 o",
       "measured": true
-    },
-    {
-      "date": "2026-12-19",
-      "text": "AV1 on glasses",
-      "result": "0 pauses 10min",
-      "state": "Live",
-      "part": "App",
-      "v": "12-19 n",
-      "measured": true
     }
   ],
   "next": {
-    "text": "Check samples",
-    "why": "fast-scene samples at top/ultra (rc crf) vs the fixed-rate ones of 12-19 (SSIM 0.838-0.894), and pieces/pauses with the buffer carrying fast bursts"
+    "text": "Faster starts",
+    "why": "median 11.3 s to picture; ultra cold starts took 15-22 s (reports 660, 662) with 8-11 s between the list and the first piece"
   }
 }

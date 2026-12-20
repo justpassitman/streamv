@@ -68,9 +68,10 @@ export class RelayHub {
     const url = new URL(req.url);
     if (url.pathname === '/connect') {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket only', { status: 426 });
-      for (const old of this.state.getWebSockets()) { try { old.close(1000, 'replaced'); } catch (e) { /* gone */ } }
+      for (const old of this.state.getWebSockets()) { this.dropConn(old); try { old.close(1000, 'replaced'); } catch (e) { /* gone */ } }
       const [client, server] = Object.values(new WebSocketPair());
       this.state.acceptWebSocket(server);
+      try { server.serializeAttachment({ c: Date.now() }); } catch (e) { /* older runtime: no tag */ }
       // tells a relay that understands it (2026-12-19 c on) that answers may come in pieces (see webSocketMessage)
       try { server.send('caps chunks'); } catch (e) { /* closes */ }
       return new Response(null, { status: 101, webSocket: client });
@@ -133,8 +134,8 @@ export class RelayHub {
   ask(p) {
     const socks = this.state.getWebSockets();
     if (!socks.length) return 'offline';
-    const id = this.nextId++ % 4000000000;
-    const ans = new Promise((res) => { const t = setTimeout(() => { this.pending.delete(id); res(null); }, 45000); this.pending.set(id, (a) => { clearTimeout(t); res(a); }); });
+    const id = this.nextId++ % 4000000000, c = connOf(socks[0]);
+    const ans = new Promise((res) => { const t = setTimeout(() => { this.pending.delete(id); res(null); }, 45000); const f = (a) => { clearTimeout(t); res(a); }; f.c = c; this.pending.set(id, f); });
     try { socks[0].send('req ' + id + ' ' + p); } catch (e) { this.pending.delete(id); return 'offline'; }
     return ans;
   }
@@ -154,7 +155,7 @@ export class RelayHub {
       if (status & 0x8000) {
         if (b.byteLength < 12 + tl) { f(null); return; }
         const total = dv.getUint32(8 + tl), fl = new FixedLengthStream(total), w = fl.writable.getWriter();
-        const st = { w, total, got: 0, t: 0 };
+        const st = { w, total, got: 0, t: 0, c: f.c };
         this.streams = this.streams || new Map(); this.streams.set(id, st);
         f({ status: status & 0x7fff, type, stream: fl.readable });
         this.part(id, b.slice(12 + tl));
@@ -175,8 +176,21 @@ export class RelayHub {
     if (st.got >= st.total) { this.streams.delete(id); st.w.close().catch(() => {}); return; }
     st.t = setTimeout(() => { this.streams.delete(id); st.w.abort(new Error('Mac stopped sending')).catch(() => {}); }, 20000);
   }
-  async webSocketClose(ws, code) { try { ws.close(code, 'closed'); } catch (e) { /* done */ } }
+  // 12-20: the Mac answers a request over the connection it came on, so when that connection ends (the Mac's network
+  // dropped, its relay restarted or reconnected) the requests still open on it can never be answered. Before, each
+  // one hung until its time limit (45 s for an answer, 20 s for a piece cut mid-way): the glasses' player sat on a
+  // dead request instead of asking again. Now they end at once (504 / cut piece) and the player's retry goes over the
+  // Mac's next connection.
+  dropConn(ws) {
+    const c = connOf(ws); if (c == null) return;
+    for (const [id, f] of this.pending) if (f.c === c) { this.pending.delete(id); f(null); }
+    if (this.streams) for (const [id, st] of this.streams) if (st.c === c) { this.streams.delete(id); clearTimeout(st.t); st.w.abort(new Error('Mac connection ended')).catch(() => {}); }
+  }
+  async webSocketClose(ws, code) { this.dropConn(ws); try { ws.close(code, 'closed'); } catch (e) { /* done */ } }
+  async webSocketError(ws) { this.dropConn(ws); }
 }
+// the tag of one Mac connection (set when it connected), so a request is tied to the connection it was sent on
+function connOf(ws) { try { const a = ws.deserializeAttachment(); return a && a.c != null ? a.c : null; } catch (e) { return null; } }
 async function hub(env, code, msg, waitMs) {
   try {
     const stub = env.HUB.get(env.HUB.idFromName(code));
