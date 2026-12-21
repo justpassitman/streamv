@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-19 p';
-const VERSION_TIME = '16:51'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-21 a';
+const VERSION_TIME = '12:30'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -649,6 +649,23 @@ function warmAllowed() {
   lastWarmStart = now; return true;
 }
 function guardOk() { if (guard.fails || guard.wait > 30000) { guard.fails = 0; guard.wait = 30000; } }
+// How far behind live a live encoder starts: ~20 s of source, the reserve the player is tuned for (relayLiveSyncPieces 5
+// x 4 s). 12-21: it started 3 source pieces back (6 s on Twitch, 3 s on Kick's 1 s pieces), so a new stream had one
+// piece to play and the next ones came in real time: the reserve could never form. Today's owner sessions (reports
+// 680-803): 16 of 18 pauses fell in the first report after a start, 4.9 per 10 min there against 0.4 later. The encoder
+// runs faster than real time, so the older pieces are ready seconds after the first one, which comes just as soon.
+// Twitch pieces are 2 s; Kick's vary (1 s or 2 s and more): counted from its list (one small request, 1.5 s limit).
+// Same source, still one at a time: only the first seconds download more. A shorter list starts at its first piece.
+const LIVE_BACK = 20;
+async function liveBack(pf, src) {
+  if (pf !== 'kk') return LIVE_BACK / 2;
+  try {
+    const r = await fetch(src, { headers: { 'User-Agent': 'StreamLens-relay' }, signal: AbortSignal.timeout(1500) });
+    const d = r.ok ? [...(await r.text()).matchAll(/#EXTINF:([\d.]+)/g)].map((m) => +m[1]) : [];
+    let n = 0, t = 0; while (n < d.length && t < LIVE_BACK - 0.5) t += d[d.length - 1 - n++];
+    return Math.max(3, n);
+  } catch (e) { return 3; }
+}
 async function liveSession(pf, id, tierName) {
   const key = `live/${pf}/${id}/${tierName}`;
   let s = sessions.get(key);
@@ -701,14 +718,17 @@ async function liveSession(pf, id, tierName) {
     report('big-source-up', { key, from, to: { capH: pref.capH, preset: pref.preset || 'normal' } });
   }
   try { src = await sourceVariant('live', pf, id, { ...tier, capH: pref.capH }); } catch (e) { sessions.delete(key); refusedNote('live', pf, id, e); await guardFail(e.message); throw e; }
+  const srcInfo = lastSrc, back = await liveBack(pf, src);
+  // left or replaced while the source was looked up: starting now would leave an encoder nobody can stop
+  if (sessions.get(key) !== s) throw new Error('stream replaced while starting');
   measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding'; s.spawnedAt = Date.now();
   // a stuck connection ends after 10 s instead of hanging (and holding the source) forever
   // one keyframe per 4 s piece (was every 2 s: a second, costly full picture in each piece for no benefit; videos
   // already used 4 s). Same data, the saved bits go to detail: SSIM/PSNR up in every local trial at the lo/hi rates.
-  s.src = src; s.srcInfo = lastSrc; s.tier = tier; s.tierName = tierName;
+  s.src = src; s.srcInfo = srcInfo; s.tier = tier; s.tierName = tierName;
   s.rc = tier.av1 && tier.crf && av1Cap === true && CONF.av1Crf !== false ? 'crf' + tier.crf + '/cap' + Math.round(tier.vb * 1.4) : 'rate';
   const smp = !tier.audio && CONF.samples !== false && ENCODER === 'libx265' && !sampleBroken; s.smp = smp;
-  s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-live_start_index', '-3', '-i', src, ...(smp ? sampleMapArgs(tier, pref.preset) : mapArgs(tier, SEG, true, pref.preset || undefined)), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
+  s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-live_start_index', String(-back), '-i', src, ...(smp ? sampleMapArgs(tier, pref.preset) : mapArgs(tier, SEG, true, pref.preset || undefined)), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
     ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist']),
     ...(smp ? ['-map', '[rs]', '-fps_mode', 'passthrough', '-c:v', 'png', '-f', 'image2', '-start_number', '0', path.join(s.dir, 'ref_%d.png')] : [])], s);
   // safety: if this Mac's ffmpeg ends at once with the sample output, samples stay off until the relay restarts

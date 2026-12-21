@@ -1,7 +1,7 @@
 {
-  "version": "2026-12-20",
+  "version": "2026-12-21",
   "note": "StreamLens playback tuning. Values outside the safe ranges in index.html (TUNE_RANGE) are clamped. Updated from SpeedLens + StreamLens feedback. relay* values apply only to streams through the Mac relay (live delay in 4 s pieces, seconds between level changes, link speeds that pick hi/max at start, load ratio under which a pause is blamed on the Mac).",
-  "lastReportId": 678,
+  "lastReportId": 803,
   "pieceWeight": 1.2,
   "upRatio": 0.8,
   "downRatio": 0.95,
@@ -14,6 +14,7 @@
   "slowLiveSyncPieces": 10,
   "maxHeight": 480,
   "changes": [
+    "No value changes (2026-12-21, daily, reports 679-803): ~87 min of Twitch live through the relay, 18 pauses, 16 of them right after a (re)start although pieces loaded in time; the cause was the relay's encoder starting 6 s behind live, so relayLiveSyncPieces 5 (20 s) was never reached. Fixed in relay 12-21 a + app 12-21; the values are judged again on sessions played with that reserve.",
     "No value changes (2026-12-20, daily, reports 560-678): the newest sessions (app p, relay o, reports 664-677, ~7 min of Twitch live through the relay, mostly at ultra) played with 0 pauses at load ratios 0.64-0.81 on links of 0.44-0.58 Mb/s; ultra already sits at its lowest allowed start speed (relayUltraMbps 0.8) and no session has run on relay p / app r yet, so nothing is moved before they are measured.",
     "relayTopMbps 0.7 -> 0.55, relayUltraMbps 1.1 -> 0.8 (2026-12-19 f, main chat, owner: fast game action looked low quality, more quality without losing smoothness): in the owner's 12-19 15:18-15:26 session (reports 626-643, app n) every stream started at 'max' because his link through the Mac measured 0.66-0.69 Mb/s, just under 0.7, and each stream ran ~1 min, less than the step-up wait; yet max's ~100-135 KB pieces loaded in ~1.3 s for 4 s of play (0 pauses). Predicted with that link and ~0.45 s first-byte wait: top (~180 KB) loads in ~63% of its play time at 0.69 Mb/s and ~77% at 0.55; ultra (relay 12-19 n: 400 kb/s, ~220 KB) ~66% at 0.8. The app still steps down as soon as a level is predicted above 95%.",
     "relayUltraMbps 1.1 added (2026-12-19 e, main chat, owner asked for max quality while fluid): the new live relay level 'ultra' (600x338 30 fps, 450 kb/s video, ~250 KB per 4 s piece) is chosen when the link through the Mac measures >= 1.1 Mb/s (same margin as top: 0.7 for ~0.36 Mb/s); the app also steps up to it while pieces load in < 80% of their play time.",

@@ -14,7 +14,8 @@ async () => {
       a.secs += +d.secs || 0; a.stalls += +d.stalls || 0;
       const k = x.ts.slice(0, 10); day[k] = day[k] || { s: 0, p: 0 }; day[k].s += +d.secs || 0; day[k].p += +d.stalls || 0;
       if (String(d.engine || '').startsWith('relay-')) for (const p of d.pieces || []) if (p[4] >= 3.5) { a.relay++; if (p[1] > 100 * 1024) a.top++; }
-    } else { a.starts++; if (d.fail) a.fails++; else { const st = (d.steps || []).find((s) => s[0] === 'picture'); if (st) a.pics.push(st[1]); } }
+    } else if (!d.why) { a.starts++; // 'why' = a restart inside a stream (quality change...), not a stream being opened
+      if (d.fail) a.fails++; else { const st = (d.steps || []).find((s) => s[0] === 'picture'); if (st) a.pics.push(st[1]); } }
   }
   const med = (v) => (v.length ? [...v].sort((x, y) => x - y)[Math.floor(v.length / 2)] : null);
   const m = (a) => ({ pauses: a.secs ? +(a.stalls / a.secs * 600).toFixed(1) : null, start: med(a.pics) != null ? +(med(a.pics) / 1000).toFixed(1) : null,

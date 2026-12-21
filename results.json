@@ -1,18 +1,18 @@
 {
-  "updated": "2026-12-20T08:22:00Z",
+  "updated": "2026-12-21T11:30:01Z",
   "metrics": [
     {
       "key": "pauses",
       "label": "Pauses /10 min",
-      "now": 4.7,
-      "before": 10.6,
+      "now": 4.5,
+      "before": 8.9,
       "unit": "",
       "better": "down"
     },
     {
       "key": "start",
       "label": "Start time",
-      "now": 11.3,
+      "now": 10.2,
       "before": null,
       "unit": "s",
       "better": "down"
@@ -20,23 +20,23 @@
     {
       "key": "top",
       "label": "Top quality",
-      "now": 35,
-      "before": 9,
+      "now": 41,
+      "before": 8,
       "unit": "%",
       "better": "up"
     },
     {
       "key": "failed",
       "label": "Failed starts",
-      "now": 40,
+      "now": 34,
       "before": null,
       "unit": "%",
       "better": "down"
     }
   ],
   "watched": {
-    "now": 524,
-    "before": 184
+    "now": 574,
+    "before": 222
   },
   "days": [
     {
@@ -83,6 +83,11 @@
       "d": "2026-12-19",
       "min": 53,
       "pauses": 0.8
+    },
+    {
+      "d": "2026-12-21",
+      "min": 87,
+      "pauses": 2.1
     }
   ],
   "live": [
@@ -91,15 +96,29 @@
       "state": "live on the Mac"
     },
     {
-      "text": "App 12-19 r",
-      "state": "live"
-    },
-    {
       "text": "Server 12-20",
       "state": "live"
     }
   ],
   "wins": [
+    {
+      "date": "2026-12-21",
+      "text": "Start pauses",
+      "result": "measuring",
+      "state": "Testing",
+      "part": "Relay",
+      "v": "12-21 a",
+      "measured": false
+    },
+    {
+      "date": "2026-12-21",
+      "text": "No-gap quality",
+      "result": "measuring",
+      "state": "Testing",
+      "part": "App",
+      "v": "12-21",
+      "measured": false
+    },
     {
       "date": "2026-12-20",
       "text": "Quick reconnect",
@@ -135,28 +154,10 @@
       "part": "App",
       "v": "12-19 p",
       "measured": true
-    },
-    {
-      "date": "2026-12-19",
-      "text": "Sharper motion",
-      "result": "motion ~same",
-      "state": "Live",
-      "part": "Relay",
-      "v": "12-19 n",
-      "measured": true
-    },
-    {
-      "date": "2026-12-19",
-      "text": "Top from start",
-      "result": "0 pauses 3 min",
-      "state": "Live",
-      "part": "App",
-      "v": "12-19 o",
-      "measured": true
     }
   ],
   "next": {
     "text": "Faster starts",
-    "why": "median 11.3 s to picture; ultra cold starts took 15-22 s (reports 660, 662) with 8-11 s between the list and the first piece"
+    "why": "median 10.2 s to picture over 7 days; today the Mac took 1-4 s between starting its encoder and encoding"
   }
 }
