@@ -92,8 +92,12 @@
   ],
   "live": [
     {
-      "text": "Relay 12-19 p",
+      "text": "Relay 12-21 a",
       "state": "live on the Mac"
+    },
+    {
+      "text": "App 12-21",
+      "state": "live"
     },
     {
       "text": "Server 12-20",
@@ -105,7 +109,7 @@
       "date": "2026-12-21",
       "text": "Start pauses",
       "result": "measuring",
-      "state": "Testing",
+      "state": "Live",
       "part": "Relay",
       "v": "12-21 a",
       "measured": false
@@ -114,7 +118,7 @@
       "date": "2026-12-21",
       "text": "No-gap quality",
       "result": "measuring",
-      "state": "Testing",
+      "state": "Live",
       "part": "App",
       "v": "12-21",
       "measured": false
