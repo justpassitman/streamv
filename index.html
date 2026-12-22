@@ -795,8 +795,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-22';
-  const APP_TIME = '12:40'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-22 b';
+  const APP_TIME = '18:20'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2893,9 +2893,13 @@
   let lastWarm = '';
   // a card you stay on for 1.5 s is prepared on the Mac before you press it (one at a time; the Mac drops it
   // after 45 s if you don't open it). It existed but was never called.
-  let warmTimer = 0;
+  // 12-22 b: only a card YOU moved to (a swipe, key, touch or scroll in the last 1.5 s) is prepared. The card the app
+  // focuses by itself on opening was prepared too: today (11:33, 11:54 UTC) StreamLens opened twice without a play and
+  // each time the Mac downloaded the top channel's 1080p Twitch source (6.9-7.5 Mb/s) and encoded it for nothing.
+  let warmTimer = 0, lastNavInput = 0;
+  for (const t of ['keydown', 'pointerdown', 'touchstart', 'wheel']) window.addEventListener(t, () => { lastNavInput = Date.now(); }, { capture: true, passive: true });
   function warmOnFocus(b, it) {
-    b.addEventListener('focus', () => { clearTimeout(warmTimer); warmTimer = setTimeout(() => { if (document.activeElement === b) relayPrewarm(it); }, 1500); });
+    b.addEventListener('focus', () => { clearTimeout(warmTimer); if (Date.now() - lastNavInput > 1500) return; warmTimer = setTimeout(() => { if (document.activeElement === b) relayPrewarm(it); }, 1500); });
   }
   let lastLiveWarmAt = 0;
   async function relayPrewarm(it) {

@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-22 a';
-const VERSION_TIME = '12:40'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-22 b';
+const VERSION_TIME = '18:20'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -880,6 +880,10 @@ function control(q) {
   else if (q.get('wake')) { clearTimeout(leaveTimer); awake = true; lastUse = Date.now(); apply('StreamLens opened'); wantReady = true; sayReady(); }
   else if (q.get('leave')) {
     clearTimeout(leaveTimer);
+    // StreamLens closed: nobody can ask for pieces any more, so work not asked for in the last 5 s (a prewarm, a level
+    // left behind) stops now instead of downloading and encoding for up to 45 s more (12-22 11:54 UTC: a prewarm of a
+    // 1080p Twitch source started 8 s before the app closed). The relay itself stays awake as before.
+    for (const s of [...sessions.values()]) if (Date.now() - s.used > 5000) stopSession(s);
     // owner (12-15): stay online 10 min after StreamLens closes, so reopening it finds the relay ready
     leaveTimer = setTimeout(() => { awake = false; apply('StreamLens closed'); }, Math.min(3600, Math.max(600, +q.get('leave') || 600)) * 1000);
   }

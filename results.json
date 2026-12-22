@@ -1,42 +1,42 @@
 {
-  "updated": "2026-12-22T11:20:04Z",
+  "updated": "2026-12-22T17:20:39Z",
   "metrics": [
     {
       "key": "pauses",
-      "label": "Pauses /10 min",
-      "now": 4.8,
-      "before": 6.5,
+      "label": "Pauses per 10 min",
+      "now": 4.2,
+      "before": 6.8,
       "unit": "",
       "better": "down"
     },
     {
       "key": "start",
-      "label": "Start time",
-      "now": 10.2,
-      "before": null,
+      "label": "Time to picture",
+      "now": 9.2,
+      "before": 20.2,
       "unit": "s",
       "better": "down"
     },
     {
       "key": "top",
-      "label": "Top quality",
-      "now": 56,
-      "before": 14,
+      "label": "At top quality",
+      "now": 58,
+      "before": 13,
       "unit": "%",
       "better": "up"
     },
     {
       "key": "failed",
       "label": "Failed starts",
-      "now": 33,
-      "before": null,
+      "now": 21,
+      "before": 81,
       "unit": "%",
       "better": "down"
     }
   ],
   "watched": {
-    "now": 347,
-    "before": 449
+    "now": 318,
+    "before": 478
   },
   "days": [
     {
@@ -88,6 +88,11 @@
       "d": "2026-12-21",
       "min": 87,
       "pauses": 2.1
+    },
+    {
+      "d": "2026-12-22",
+      "min": 0,
+      "pauses": 0
     }
   ],
   "live": [
@@ -105,6 +110,15 @@
     }
   ],
   "wins": [
+    {
+      "date": "2026-12-22",
+      "text": "No unasked prep",
+      "result": "measuring",
+      "state": "Testing",
+      "part": "Relay",
+      "v": "12-22 b",
+      "measured": false
+    },
     {
       "date": "2026-12-22",
       "text": "Quick Mac wake",
@@ -148,15 +162,6 @@
       "state": "Testing",
       "part": "Relay",
       "v": "12-19 p",
-      "measured": false
-    },
-    {
-      "date": "2026-12-19",
-      "text": "Fast fallback",
-      "result": "measuring",
-      "state": "Testing",
-      "part": "App",
-      "v": "12-19 q",
       "measured": false
     }
   ],
