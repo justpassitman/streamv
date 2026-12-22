@@ -795,8 +795,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-22 b';
-  const APP_TIME = '18:20'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-22 c';
+  const APP_TIME = '19:40'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2843,10 +2843,14 @@
   // link through the Mac measures >= relayTopMbps; an older relay has no top, so it is never asked for one
   const relayTop = () => String(relay.v || '') >= '2026-12-19 d';
   const relayUltra = () => String(relay.v || '') >= '2026-12-19 g'; // 'ultra' (12-19 k): 400 kb/s video from relay 12-19 n (was 450), live only
-  function relayTierIndex() {
+  // 12-22 c: the stream asked about is passed in. The card prepared on the home screen (relayPrewarm) was sized with
+  // 'current', which is empty there, so the remembered level of THAT channel was ignored: a channel last played at
+  // ultra was prepared at the link-speed guess, then opened at ultra, and the Mac threw the prepared encoder away and
+  // started a second source download + encoder for the real play (more Mac network, no head start).
+  function relayTierIndex(it = current) {
     const hiest = relayUltra() ? 4 : relayTop() ? 3 : 2;
-    if (relayTierPref >= 0) return Math.min(hiest, relayTierPref);
-    const memo = relayTierMemo(current); if (memo >= 0) return Math.min(hiest, memo);
+    if (relayTierPref >= 0 && it === current) return Math.min(hiest, relayTierPref);
+    const memo = relayTierMemo(it); if (memo >= 0) return Math.min(hiest, memo);
     const mb = (net.cap || net.capRelay || +store.get('linkTypical', 0) || 0) / 1e6;
     return relayUltra() && mb >= TUNE.relayUltraMbps ? 4 : relayTop() && mb >= TUNE.relayTopMbps ? 3 : mb >= TUNE.relayMaxMbps ? 2 : mb >= TUNE.relayHiMbps ? 1 : 0;
   }
@@ -2890,7 +2894,7 @@
   const nsUsable = () => gsProven() && String(relay.v || '') >= '2026-12-19 f';
   const tierName = (it, i) => (it && it.av1 ? 'a' : '') + RELAY_TIERS[i] + (it && it.ns ? 'n' : '');
   const relayQ = (it) => (it && it.av1 ? '&c=av1' : '') + (it && it.ns ? '&ns=1' : '');
-  let lastWarm = '';
+  let lastWarm = '', warmDone = null; // warmDone (12-22 c): the last live card prepared on the Mac, its level and time, for the start report
   // a card you stay on for 1.5 s is prepared on the Mac before you press it (one at a time; the Mac drops it
   // after 45 s if you don't open it). It existed but was never called.
   // 12-22 b: only a card YOU moved to (a swipe, key, touch or scroll in the last 1.5 s) is prepared. The card the app
@@ -2920,7 +2924,8 @@
     // one live prewarm per 20 s: each one is a Twitch/Kick download + an encoder start on the Mac (12-16 08:43:
     // 5 channels prewarmed in 16 s while scrolling, then the relay refused the real play with 'too many restarts')
     if (Date.now() - lastLiveWarmAt < 20000) return; lastLiveWarmAt = Date.now(); lastWarm = key;
-    const u = rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + tierName({ av1: av1Usable(it), ns: nsUsable() }, relayTierIndex()) + '/index.m3u8?k=' + relayCode() + relaySrc(it) + '&warm=1';
+    const wt = tierName({ av1: av1Usable(it), ns: nsUsable() }, relayTierIndex(it)); warmDone = { key, tier: wt, t: Date.now() };
+    const u = rel + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + wt + '/index.m3u8?k=' + relayCode() + relaySrc(it) + '&warm=1';
     fetch(u).catch(() => {}); // the Mac starts encoding; stops by itself after 45 s if you don't open it
     setTimeout(() => { if (lastWarm === key) lastWarm = ''; }, 40000);
   }
@@ -2955,7 +2960,10 @@
         // the main list (one more trip to the Mac). Ask for it now, with the main list: the Mac starts encoding one
         // trip sooner (12-19 f). The player then uses exactly this quality (it.preTier), so the Mac never runs a
         // second source download for another one; the Mac's answer to the player's own ask reuses this encoder.
-        const ti = relayTierIndex(); it.preTier = ti;
+        const ti = relayTierIndex(it); it.preTier = ti;
+        // start report (12-22 c): was this channel prepared on the Mac in the last 45 s, and at the level now asked for
+        // ('warm-hit') or another one ('warm-miss', a second encoder start on the Mac)
+        if (warmDone && warmDone.key === it.pf + '/' + it.login && Date.now() - warmDone.t < 45000) mark(warmDone.tier === tierName(it, ti) ? 'warm-hit' : 'warm-miss');
         fetch(base + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/' + tierName(it, ti) + '/index.m3u8?k=' + relayCode() + relaySrc(it), { credentials: 'omit' }).catch(() => {});
         const r = await fetchT(base + '/live/' + it.pf + '/' + encodeURIComponent(it.login) + '/master.m3u8?k=' + relayCode() + relaySrc(it) + relayQ(it), {}, 8000);
         if (!r.ok) throw new Error('list ' + r.status);

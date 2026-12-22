@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22T17:20:39Z",
+  "updated": "2026-12-22T18:30:43Z",
   "metrics": [
     {
       "key": "pauses",
@@ -108,6 +108,15 @@
   "wins": [
     {
       "date": "2026-12-22",
+      "text": "Prep same level",
+      "result": "measuring",
+      "state": "Testing",
+      "part": "App",
+      "v": "12-22 c",
+      "measured": false
+    },
+    {
+      "date": "2026-12-22",
       "text": "No unasked prep",
       "result": "measuring",
       "state": "Live",
@@ -149,15 +158,6 @@
       "state": "Live",
       "part": "Server",
       "v": "12-20",
-      "measured": false
-    },
-    {
-      "date": "2026-12-19",
-      "text": "Bits to action",
-      "result": "measuring",
-      "state": "Testing",
-      "part": "Relay",
-      "v": "12-19 p",
       "measured": false
     }
   ],
