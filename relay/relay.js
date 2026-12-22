@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-21 a';
-const VERSION_TIME = '12:30'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-22 a';
+const VERSION_TIME = '12:40'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -1126,7 +1126,7 @@ function renewTunnel(dead) {
     log('the glasses cannot reach', tunnelUrl, '- getting a new tunnel address'); report('tunnel-dead', { url: tunnelUrl, at: 'glasses' });
     tunnelBackoff = 5000; tunnelUrl = ''; p.kill();
   }
-  control(new URLSearchParams('wake=1')); // 'ready' goes out once there is a (new) address
+  control(new URLSearchParams('wake=1')); // 'ready' goes out at once over the hub path (else once there is a new address)
 }
 // ---------- Hub: one quiet connection to the StreamLens server, for pushed messages ----------
 // Wake / leave / mode / update arrive here even while the relay rests without a tunnel. Idle cost: one tiny
@@ -1161,7 +1161,17 @@ function hubRequest(ws, t) {
   rq.on('timeout', () => rq.destroy(new Error('timeout')));
   rq.on('error', (e) => reply(502, 'text/plain', Buffer.from(String(e.message || e))));
 }
-function sayReady() { if (wantReady && tunnelUrl && hubWs && hubWs.readyState === 1) { try { hubWs.send('ready ' + tunnelUrl); wantReady = false; } catch (e) { /* reconnects */ } } }
+// 'ready' answers the glasses' wake. The glasses play through the hub path first (12-15: requests over this hub
+// connection, no tunnel), so once awake the relay is usable at once: it no longer waits for the new tunnel to answer
+// from outside (12-22, start report 806: the wake took 16.1 s of a 29.9 s start, all of it the tunnel coming up).
+// 'ready hub' goes out as soon as the relay is awake and the server serves the hub path ('caps chunks'); the tunnel
+// still starts as the backup and registers its address as before. An older server gets 'ready <tunnel>' as before.
+function sayReady() {
+  if (!wantReady || !hubWs || hubWs.readyState !== 1) return;
+  const via = hubChunks && !paused ? 'hub' : tunnelUrl;
+  if (!via) return;
+  try { hubWs.send('ready ' + via); wantReady = false; } catch (e) { /* reconnects */ }
+}
 function hubConnect() {
   if (exitReason || typeof WebSocket === 'undefined') return;
   let ws;
@@ -1176,7 +1186,7 @@ function hubConnect() {
       const t = String(ev.data || '');
       if (t === 'pong') { pong = Date.now(); return; }
       if (t.startsWith('req ')) { hubRequest(ws, t); return; }
-      if (t === 'caps chunks') { hubChunks = true; return; }
+      if (t === 'caps chunks') { hubChunks = true; sayReady(); return; }
       log('hub:', t);
       if (t === 'wake') control(new URLSearchParams('wake=1'));
       else if (t.startsWith('renew ')) renewTunnel(t.slice(6).trim());

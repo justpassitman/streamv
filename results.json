@@ -1,11 +1,11 @@
 {
-  "updated": "2026-12-21T11:30:01Z",
+  "updated": "2026-12-22T11:20:04Z",
   "metrics": [
     {
       "key": "pauses",
       "label": "Pauses /10 min",
-      "now": 4.5,
-      "before": 8.9,
+      "now": 4.8,
+      "before": 6.5,
       "unit": "",
       "better": "down"
     },
@@ -20,23 +20,23 @@
     {
       "key": "top",
       "label": "Top quality",
-      "now": 41,
-      "before": 8,
+      "now": 56,
+      "before": 14,
       "unit": "%",
       "better": "up"
     },
     {
       "key": "failed",
       "label": "Failed starts",
-      "now": 34,
+      "now": 33,
       "before": null,
       "unit": "%",
       "better": "down"
     }
   ],
   "watched": {
-    "now": 574,
-    "before": 222
+    "now": 347,
+    "before": 449
   },
   "days": [
     {
@@ -106,6 +106,15 @@
   ],
   "wins": [
     {
+      "date": "2026-12-22",
+      "text": "Quick Mac wake",
+      "result": "measuring",
+      "state": "Testing",
+      "part": "Relay",
+      "v": "12-22 a",
+      "measured": false
+    },
+    {
       "date": "2026-12-21",
       "text": "Start pauses",
       "result": "measuring",
@@ -149,19 +158,10 @@
       "part": "App",
       "v": "12-19 q",
       "measured": false
-    },
-    {
-      "date": "2026-12-19",
-      "text": "Sharpen kept",
-      "result": "kept 5 of 5",
-      "state": "Live",
-      "part": "App",
-      "v": "12-19 p",
-      "measured": true
     }
   ],
   "next": {
-    "text": "Faster starts",
-    "why": "median 10.2 s to picture over 7 days; today the Mac took 1-4 s between starting its encoder and encoding"
+    "text": "Light 1st piece",
+    "why": "report 806: ultra's first pieces were 654-700 kb/s on a 0.63 Mb/s link and loaded slower than they play (4.1 s before the picture after the level)"
   }
 }

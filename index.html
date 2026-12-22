@@ -795,8 +795,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-21';
-  const APP_TIME = '12:30'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-22';
+  const APP_TIME = '12:40'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2671,6 +2671,7 @@
   }
   async function relayLookupRun(code) {
     let ok = false, lookupUrl = ''; // relay.ok changes only once the answer is in (it is read meanwhile)
+    const t0 = relay.t; // a wake answered meanwhile ('ready hub', see relayWake) is newer: a 'no' from this look must not undo it
     // hub path first (12-15): requests go through the StreamLens server and the Mac's own hub connection, no
     // tunnel; the quick tunnels kept dying or never answering. The tunnel address stays as the backup.
     try {
@@ -2688,8 +2689,8 @@
         if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.vt = hj.vt || ''; relay.av1 = !!hj.av1; relay.guard = +hj.guard || 0; relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; relay.via = 'tunnel'; ok = true; relay.enc = hj.enc || ''; } }
       }
     } catch (e) { if (lookupUrl) { relay.failN = relay.failUrl === lookupUrl ? (relay.failN || 0) + 1 : 1; relay.failUrl = lookupUrl; if (relay.failN >= 2) relay.deadUrl = lookupUrl; } /* two misses in a row (one slow answer through the tunnel is not a dead address):  registered address unreachable from here: the next wake asks the Mac for a new one (it only does so if it is awake with that address) */ }
-    relay.ok = ok;
-    return ok ? relay.url : null;
+    if (ok || relay.t === t0) relay.ok = ok;
+    return ok ? relay.url : relay.ok && relay.t !== t0 ? relay.url : null;
   }
   // Automatic relay: StreamLens opening on the glasses wakes the Mac relay; closing StreamLens lets it rest
   // 10 minutes later (owner, 12-15; the Mac relay applies it) (the glasses' screen turning off is not closing). Nothing is sent from a computer browser.
@@ -2711,7 +2712,12 @@
     lastWake = Date.now();
     wakeP = (async () => {
       const dead = relay.deadUrl; relay.deadUrl = '';
-      try { await fetchT(RELAY_API + '/wake?code=' + code + (dead ? '&dead=' + encodeURIComponent(dead) : ''), {}, 28000); } catch (e) { /* Mac asleep or offline */ }
+      let w = null;
+      try { const r = await fetchT(RELAY_API + '/wake?code=' + code + (dead ? '&dead=' + encodeURIComponent(dead) : ''), {}, 28000); w = await r.json(); } catch (e) { /* Mac asleep or offline */ }
+      // relay 12-22 a answers a wake with 'ready hub' as soon as it is awake (no wait for its tunnel: start report 806,
+      // the wake took 16.1 s). Its version and AV1 support are known from the look made while it rested, so the hub
+      // path is used at once (one trip to the Mac saved); the stream request itself is the check.
+      if (w && w.mac === 'ready' && w.url === 'hub' && relay.v) { relay.url = 'https://streamlens.sy91es.workers.dev/hub/' + code; relay.via = 'hub'; relay.resting = false; relay.ok = true; relay.t = Date.now(); return; }
       await findRelay(true);
     })().finally(() => { wakeP = null; });
     return wakeP;
@@ -2808,7 +2814,9 @@
   // (removed 12-19) the top 'Continue watching' video was prepared on the Mac at every app opening, unasked: on 12-18
   // the Mac encoded a 5 h Twitch video twice while the owner watched Kick, and one Kick start took 19 s and fell back
   // to direct. The Mac now encodes only what you open or stay on (card focus 1.5 s).
-  relayWake().then(relayChip); relayChip();
+  // the look (relay version, AV1) goes out with the wake, not after it: when the wake answers 'ready hub' (relay
+  // 12-22 a) the hub path is used at once (12-22)
+  findRelay().then(relayChip); relayWake().then(relayChip); relayChip();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') relayWake(); });
   window.addEventListener('pagehide', () => {
     if (view === 'player') fbSend(); // the session's last minutes (and short sessions) were never reported
