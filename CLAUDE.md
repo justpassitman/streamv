@@ -41,6 +41,9 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
      The widget's headline is wins[0], the latest fix: give it `part` ("Relay" / "App" / "Server"), `v` and `date`
      so it reads "Replay restarts · Relay 12-18 a · Live since 18 Dec" (the owner checks it against the version he uses).
    - Script errors on the glasses arrive in `reports` as app 'streamlens', label 'jserror'.
+   - Relay link split (from app 2026-12-22 e + server): 'watching' reports of relay plays carry `mac` = [[kb/s, ms, KB], ...], the
+     server's measure of how fast pieces came from the Mac to the server; compare with the pieces' speed at the glasses
+     (bytes*8/(totalMs-ttfbMs)): Mac upload much faster = the glasses' link is the limit, about equal = the Mac's upload is.
    - `index.html`, `config.js`: any session; bump `APP_VERSION` in index.html and `version.json` (same text), and set `APP_TIME` to the Paris time (HH:MM, UTC+1 in winter) of the push: the menu shows it (owner, 2026-12-19).
    - `relay/relay.js`: any session; bump `VERSION` and set `VERSION_TIME` to the Paris time (HH:MM) of the push (the app and the Mac menu bar show it, owner 2026-12-19). From relay `2026-12-11 r` on, the Mac looks for a newer relay
      by itself each time it goes to rest (StreamLens closed) and when its hub reconnects, so nothing else is needed.

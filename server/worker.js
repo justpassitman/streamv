@@ -125,7 +125,11 @@ export class RelayHub {
           if (!prev || now - prev > 30000) { const r = this.ask(ip); if (r !== 'offline') this.early.set(ip, { t: now, ans: r }); }
         }
       }
-      if (a.stream) return new Response(a.stream, { status: a.status, headers: { 'Content-Type': a.type || 'application/octet-stream', 'Cache-Control': 'no-store' } });
+      // X-Mac-Up (12-22 e): how fast the PREVIOUS streamed piece came from the Mac to this server: kb/s, ms from its
+      // first to its last part, KB, age in ms. The glasses compare it with how fast pieces reach them, which says
+      // whether the Mac's upload (behind its VPN) or the glasses' own link limits the relay (both ~0.5-0.9 Mb/s so far).
+      const up = this.lastUp, upH = up ? up.kbps + ',' + up.ms + ',' + up.kb + ',' + (Date.now() - up.t) : '';
+      if (a.stream) return new Response(a.stream, { status: a.status, headers: { 'Content-Type': a.type || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Mac-Up': upH } });
       return new Response(a.body, { status: a.status, headers: { 'Content-Type': a.type || 'application/octet-stream', 'Content-Length': String(a.body.byteLength), 'Cache-Control': 'no-store' } });
     }
     return new Response('not found', { status: 404 });
@@ -155,7 +159,7 @@ export class RelayHub {
       if (status & 0x8000) {
         if (b.byteLength < 12 + tl) { f(null); return; }
         const total = dv.getUint32(8 + tl), fl = new FixedLengthStream(total), w = fl.writable.getWriter();
-        const st = { w, total, got: 0, t: 0, c: f.c };
+        const st = { w, total, got: 0, t: 0, c: f.c, t0: Date.now(), first: b.byteLength - 12 - tl };
         this.streams = this.streams || new Map(); this.streams.set(id, st);
         f({ status: status & 0x7fff, type, stream: fl.readable });
         this.part(id, b.slice(12 + tl));
@@ -173,7 +177,13 @@ export class RelayHub {
     clearTimeout(st.t);
     const n = Math.min(chunk.byteLength, st.total - st.got);
     if (n > 0) { st.got += n; st.w.write(n < chunk.byteLength ? chunk.slice(0, n) : chunk).catch(() => {}); }
-    if (st.got >= st.total) { this.streams.delete(id); st.w.close().catch(() => {}); return; }
+    if (st.got >= st.total) {
+      this.streams.delete(id); st.w.close().catch(() => {});
+      // the Mac sends all parts of a piece at once, so their spread in arrival here is its upload speed (12-22 e)
+      const ms = Date.now() - st.t0, rest = st.total - st.first;
+      if (st.total >= 49152 && rest > 0) this.lastUp = { kbps: Math.round(rest * 8 / Math.max(ms, 5)), ms, kb: Math.round(st.total / 1000), t: Date.now() };
+      return;
+    }
     st.t = setTimeout(() => { this.streams.delete(id); st.w.abort(new Error('Mac stopped sending')).catch(() => {}); }, 20000);
   }
   // 12-20: the Mac answers a request over the connection it came on, so when that connection ends (the Mac's network

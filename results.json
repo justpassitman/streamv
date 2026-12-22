@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22T18:55:00Z",
+  "updated": "2026-12-22T19:15:00Z",
   "metrics": [
     {
       "key": "pauses",
@@ -97,15 +97,24 @@
   ],
   "live": [
     {
-      "text": "App 12-22 d",
+      "text": "App 12-22 e",
       "state": "live"
     },
     {
-      "text": "Server 12-20",
+      "text": "Server 12-22",
       "state": "live"
     }
   ],
   "wins": [
+    {
+      "date": "2026-12-22",
+      "text": "Link limit test",
+      "result": "measuring",
+      "state": "Live",
+      "part": "Server",
+      "v": "12-22 e",
+      "measured": false
+    },
     {
       "date": "2026-12-22",
       "text": "Lighter starts",
@@ -150,19 +159,10 @@
       "part": "Relay",
       "v": "12-21 a",
       "measured": false
-    },
-    {
-      "date": "2026-12-21",
-      "text": "No-gap quality",
-      "result": "measuring",
-      "state": "Live",
-      "part": "App",
-      "v": "12-21",
-      "measured": false
     }
   ],
   "next": {
-    "text": "Find link limit",
-    "why": "through the Mac, pieces load at only ~0.5-0.9 Mb/s whatever their size (reports 721-808): find whether the Mac's upload, the server hub or the phone link sets it"
+    "text": "Act on link test",
+    "why": "the next relay play shows whether the Mac's upload or the glasses' link holds pieces to ~0.5-0.9 Mb/s; direct Twitch on the glasses (12-15) also loaded at only 0.54-0.65 Mb/s"
   }
 }
