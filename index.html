@@ -795,8 +795,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-22 g';
-  const APP_TIME = '20:50'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-22 h';
+  const APP_TIME = '21:20'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2872,6 +2872,33 @@
   // app had to restart one level lower. Now the remembered weight is checked against the link through the Mac before
   // the start: when a piece is predicted to load in more than downRatio of its play time (the same bar that steps
   // down while playing), the stream starts one level lower and steps up later as usual if the link allows it.
+  // Lighter first picture (12-22 h, 'next' idea, owner: implement it). Start 818 (app 12-22 e): 17.8 s to the picture,
+  // 9.3 s of it loading one 345 KB ultra piece; ultra was picked from the link the app had seen over whole sessions
+  // ('linkTypical', ~0.8 Mb/s), but in the first ~45 s the link through the Mac carried only 0.34-0.46 Mb/s (then
+  // 0.6-0.86). A first-time start (no level remembered for that channel) now checks the guessed level against what
+  // starts really get: the speed of the first 3 pieces of earlier relay starts ('relayStartLink', measured from the
+  // first byte to the last, so the Mac's wait is not counted) and that level's usual piece weight on this setup
+  // ('relayTierKB', from real pieces). When a piece of it would load in more than downRatio of its play time, the start
+  // is one level lighter (smaller first piece, picture sooner); the app steps up later as usual when the link allows.
+  // Measured, not guessed: with no start measured yet, or a level never played, nothing changes. Reported as
+  // 'lighter-start:link' in the start steps.
+  const relayTierKey = (it, pos) => (it && it.av1 ? 'a' : '') + (RELAY_TIERS[pos] || '');
+  function relayStartLearn(it, bytes, flowMs) {
+    if (!(bytes > 0)) return;
+    const k = relayTierKey(it, smooth.pos), m = store.get('relayTierKB', {}) || {}, kb = bytes / 1000;
+    m[k] = m[k] ? Math.round(m[k] * 0.9 + kb * 0.1) : Math.round(kb); store.set('relayTierKB', m);
+    it.spN = (it.spN || 0) + 1;
+    // first 3 pieces of a start only, big enough to time (a 30 KB piece is mostly the radio waking up)
+    if (it.spN <= 3 && bytes >= 40000 && flowMs >= 300) {
+      const bps = bytes * 8 / (flowMs / 1000), old = +store.get('relayStartLink', 0) || 0;
+      store.set('relayStartLink', Math.round(old ? old * 0.7 + bps * 0.3 : bps));
+    }
+  }
+  function relayStartFitsGuess(it, pos) {
+    const L = +store.get('relayStartLink', 0) || 0, kb = (store.get('relayTierKB', {}) || {})[relayTierKey(it, pos)] || 0;
+    if (!L || !kb) return true;
+    return ((net.ttfb || 450) / 1000 + kb * 8000 / L) / 4 <= TUNE.downRatio;
+  }
   function relayStartFits(it, pos) {
     const m = store.get('relayTierMemo', null), L = net.cap || net.capRelay || 0;
     if (!m || !it || m.k !== it.pf + '/' + String(it.login || '').toLowerCase() || m.pos !== pos || !(m.rate > 0) || !L) return true;
@@ -2891,7 +2918,10 @@
     const memo = relayTierMemo(it);
     if (memo >= 0) { const p = Math.min(hiest, memo); if (p > 0 && p === memo && !relayStartFits(it, p)) { if (it) it.lightStart = 1; return p - 1; } return p; }
     const mb = (net.cap || net.capRelay || +store.get('linkTypical', 0) || 0) / 1e6;
-    return relayUltra() && mb >= TUNE.relayUltraMbps ? 4 : relayTop() && mb >= TUNE.relayTopMbps ? 3 : mb >= TUNE.relayMaxMbps ? 2 : mb >= TUNE.relayHiMbps ? 1 : 0;
+    const g = relayUltra() && mb >= TUNE.relayUltraMbps ? 4 : relayTop() && mb >= TUNE.relayTopMbps ? 3 : mb >= TUNE.relayMaxMbps ? 2 : mb >= TUNE.relayHiMbps ? 1 : 0;
+    // a first start (nothing measured in this play yet): one level lighter if this level's piece doesn't fit what starts get
+    if (g > 0 && !net.cap && it && !it.vod && !relayStartFitsGuess(it, g)) { it.lightStart = 2; return g - 1; }
+    return g;
   }
   const RELAY_TIERS = ['lo', 'hi', 'max', 'top', 'ultra'];
   // AV1 live through the relay (12-19 i): the same levels in ~20% less data for the same picture. Only when the Mac
@@ -2990,7 +3020,7 @@
     const kf = tryRelay && it.pf === 'kk' && !it.vod ? kickFreshSrc(it).catch(() => null) : null;
     // quicker relay starts (12-18 start steps: the relay health look ~1 s, then the stream's list ~1 s more, one after
     // the other): the known relay is asked for the list at the same time; used only if the look confirms that relay
-    let pre = null; it.preTier = -1; it.av1 = av1Usable(it); if (it.av1) mark('av1'); it.ns = nsUsable() && !audioOnly(); if (it.ns) mark('glasses-sharpen');
+    let pre = null; it.preTier = -1; it.spN = 0; it.av1 = av1Usable(it); if (it.av1) mark('av1'); it.ns = nsUsable() && !audioOnly(); if (it.ns) mark('glasses-sharpen');
     if (relayFirst && relay.ok && relay.url && !relay.resting && !it.vod && !audioOnly()) {
       const base = relay.url;
       pre = (async () => {
@@ -2999,7 +3029,7 @@
         // the main list (one more trip to the Mac). Ask for it now, with the main list: the Mac starts encoding one
         // trip sooner (12-19 f). The player then uses exactly this quality (it.preTier), so the Mac never runs a
         // second source download for another one; the Mac's answer to the player's own ask reuses this encoder.
-        it.lightStart = 0; const ti = relayTierIndex(it); it.preTier = ti; if (it.lightStart) mark('lighter-start');
+        it.lightStart = 0; const ti = relayTierIndex(it); it.preTier = ti; if (it.lightStart) mark(it.lightStart === 2 ? 'lighter-start:link' : 'lighter-start');
         // start report (12-22 c): was this channel prepared on the Mac in the last 45 s, and at the level now asked for
         // ('warm-hit') or another one ('warm-miss', a second encoder start on the Mac)
         if (warmDone && warmDone.key === it.pf + '/' + it.login && Date.now() - warmDone.t < 45000) mark(warmDone.tier === tierName(it, ti) ? 'warm-hit' : 'warm-miss');
@@ -3166,6 +3196,7 @@
             if (it.viaRelay && fb.mac.length < 60) { const nd = d.networkDetails; let h = null; try { h = nd && (nd.macUp !== undefined ? nd.macUp : nd.getResponseHeader ? nd.getResponseHeader('X-Mac-Up') : nd.headers && nd.headers.get('X-Mac-Up')); } catch (e) { /* not exposed */ } const a = String(h || '').split(',').map(Number); if (a.length === 4 && a.every((x) => x >= 0) && a[3] < 30000) fb.mac.push(a.slice(0, 3)); }
             learn('pieceKB', (st.loaded || 0) / 1000, 0.2); if (ld.first) learn('ttfb', (ld.first - ld.start) / 1000, 0.2); if (net.cap) learn('speed', net.cap, 0.1);
             if (d.frag.duration > 0.5 && (st.loaded || st.total)) { const r = (st.loaded || st.total) * 8 / d.frag.duration; lvRate[d.frag.level] = lvRate[d.frag.level] ? lvRate[d.frag.level] * 0.6 + r * 0.4 : r; if (it.viaRelay && !it.vod && current === it && !audioMode && d.frag.duration >= 3.5) relayTierRemember(it, smooth.pos, r); }
+            if (it.viaRelay && !it.vod && current === it && !audioMode && d.frag.duration >= 3.5) relayStartLearn(it, st.loaded || st.total || 0, ld.first ? ld.end - ld.first : 0);
             fbPiece(d.frag.level, st.loaded || st.total || 0, (ld.first || 0) - (ld.start || 0), (ld.end || 0) - (ld.start || 0), d.frag.duration || 0);
           } catch (e) { /* ignore */ }
         });

@@ -112,6 +112,15 @@
   "wins": [
     {
       "date": "2026-12-22",
+      "text": "Lighter 1st pic",
+      "result": "measuring",
+      "state": "Testing",
+      "part": "App",
+      "v": "12-22 h",
+      "measured": false
+    },
+    {
+      "date": "2026-12-22",
       "text": "Gave-up starts",
       "result": "measuring",
       "state": "Live",
@@ -154,19 +163,10 @@
       "part": "Relay",
       "v": "12-22 b",
       "measured": false
-    },
-    {
-      "date": "2026-12-22",
-      "text": "Quick Mac wake",
-      "result": "measuring",
-      "state": "Live",
-      "part": "Relay",
-      "v": "12-22 a",
-      "measured": false
     }
   ],
   "next": {
-    "text": "Lighter 1st pic",
-    "why": "start 818: 17.8 s to the picture, 9.3 s of it loading one 345 KB ultra piece on a 0.34-0.46 Mb/s link at the start"
+    "text": "Quicker Mac src",
+    "why": "start 818: 2.6 s for the Mac to get Twitch's stream address and 3 s to encode the first piece, before any download"
   }
 }
