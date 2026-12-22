@@ -92,11 +92,11 @@
   ],
   "live": [
     {
-      "text": "Relay 12-21 a",
+      "text": "Relay 12-22 a",
       "state": "live on the Mac"
     },
     {
-      "text": "App 12-21",
+      "text": "App 12-22",
       "state": "live"
     },
     {
@@ -109,7 +109,7 @@
       "date": "2026-12-22",
       "text": "Quick Mac wake",
       "result": "measuring",
-      "state": "Testing",
+      "state": "Live",
       "part": "Relay",
       "v": "12-22 a",
       "measured": false
