@@ -795,8 +795,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-22 e';
-  const APP_TIME = '20:15'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-22 f';
+  const APP_TIME = '20:35'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2580,7 +2580,7 @@
   function fetchPiece(url, prog, signal) {
     return fetch(url, { credentials: 'omit', signal }).then(async (r) => {
       if (!r.ok) { const e = new Error('HTTP ' + r.status); e.code = r.status; throw e; }
-      const first = performance.now(); prog.first = first;
+      const first = performance.now(); prog.first = first; prog.macUp = r.headers.get('X-Mac-Up') || ''; // 12-22 f: kept for the report (see FRAG_LOADED)
       if (prog.onFirst) try { prog.onFirst(); } catch (e) { /* ignore */ }
       prog.total = +r.headers.get('content-length') || 0;
       if (!r.body || !r.body.getReader) { const b = await r.arrayBuffer(); prog.loaded = b.byteLength; return { buf: b, first }; }
@@ -2609,15 +2609,32 @@
         // the next piece is asked for as soon as this one's data starts flowing (12-11 relay sessions 97-114: each piece
         // waited ~1.8 s for its first byte, over half of its load time; before, the next request only left once this
         // piece had fully arrived, so that wait was never hidden). Max 2 downloads at once (this one + the next).
-        if (TUNE.prefetch) { const go = () => { if (!done) try { prefetchAfter(frag); } catch (e) { /* ignore */ } }; if (entry.prog.first) go(); else entry.prog.onFirst = go; }
+        // 12-22 f: ...but not as soon as its data starts flowing: the glasses' link doesn't get faster with two downloads,
+        // so the piece the player waits for loaded at half speed. Owner's 12-22 19:48 session (app e, home, mobile data):
+        // the first piece (345 KB) shared the link with the second (164 KB) and took 9.3 s, half of the 17.8 s start;
+        // later pieces took 9.7-11.1 s in pairs, reserve down to 1.2 s. Now the next piece starts when this one has
+        // about one first-byte wait left to load (what the early ask hides), or when it is complete; on the first
+        // piece of a start nothing is measured yet, so it loads alone.
+        if (TUNE.prefetch) {
+          const go = () => { if (!done) try { prefetchAfter(frag); } catch (e) { /* ignore */ } };
+          const tick = () => {
+            if (done) return; const p = entry.prog;
+            const tot = p.total > 0 ? p.total : lvRate[frag.level] ? lvRate[frag.level] * (frag.duration || 4) / 8 : 0; // no length given: this level's usual piece
+            const rem = tot > 0 ? Math.max(0, tot - p.loaded) : -1, waitMs = (net.ttfb || 450) * 1.2 + 100;
+            if (rem >= 0 && net.cap > 0 && rem * 8 / net.cap * 1000 <= waitMs) { go(); return; }
+            setTimeout(tick, 100);
+          };
+          if (entry.prog.first) tick(); else entry.prog.onFirst = tick;
+        }
         const timer = setTimeout(() => { if (done) return; done = true; try { this.ac && this.ac.abort(); } catch (e) { /* ignore */ } callbacks.onTimeout(st, context, null); }, limit);
         this.cancel = () => { done = true; clearTimeout(timer); };
         entry.p.then(({ buf, first }) => {
+          const macUp = entry.prog.macUp;
           if (done) return; done = true; clearTimeout(timer);
           st.loading.first = Math.max(st.loading.start, first); st.loading.end = performance.now();
           st.loaded = st.total = buf.byteLength;
           if (dl.prog === entry.prog) dl.prog = null;
-          callbacks.onSuccess({ url, data: buf }, st, context, null);
+          callbacks.onSuccess({ url, data: buf }, st, context, { macUp });
           if (TUNE.prefetch) try { prefetchAfter(frag); } catch (e) { /* ignore */ }
         }).catch((e) => {
           if (done) return; done = true; clearTimeout(timer);
@@ -3143,7 +3160,7 @@
             netSample(st.loaded || st.total || 0, (ld.end || 0) - (ld.start || 0), d.frag.duration || 0, ld.first ? ld.first - ld.start : -1);
             // 12-22 e: the server's measure of how fast the previous piece came from the Mac (X-Mac-Up: kb/s, ms, KB,
             // age ms), sent with the report next to the pieces' own speed at the glasses: Mac upload vs glasses link
-            if (it.viaRelay && fb.mac.length < 60) { const nd = d.networkDetails; let h = null; try { h = nd && (nd.getResponseHeader ? nd.getResponseHeader('X-Mac-Up') : nd.headers && nd.headers.get('X-Mac-Up')); } catch (e) { /* not exposed */ } const a = String(h || '').split(',').map(Number); if (a.length === 4 && a.every((x) => x >= 0) && a[3] < 30000) fb.mac.push(a.slice(0, 3)); }
+            if (it.viaRelay && fb.mac.length < 60) { const nd = d.networkDetails; let h = null; try { h = nd && (nd.macUp !== undefined ? nd.macUp : nd.getResponseHeader ? nd.getResponseHeader('X-Mac-Up') : nd.headers && nd.headers.get('X-Mac-Up')); } catch (e) { /* not exposed */ } const a = String(h || '').split(',').map(Number); if (a.length === 4 && a.every((x) => x >= 0) && a[3] < 30000) fb.mac.push(a.slice(0, 3)); }
             learn('pieceKB', (st.loaded || 0) / 1000, 0.2); if (ld.first) learn('ttfb', (ld.first - ld.start) / 1000, 0.2); if (net.cap) learn('speed', net.cap, 0.1);
             if (d.frag.duration > 0.5 && (st.loaded || st.total)) { const r = (st.loaded || st.total) * 8 / d.frag.duration; lvRate[d.frag.level] = lvRate[d.frag.level] ? lvRate[d.frag.level] * 0.6 + r * 0.4 : r; if (it.viaRelay && !it.vod && current === it && !audioMode && d.frag.duration >= 3.5) relayTierRemember(it, smooth.pos, r); }
             fbPiece(d.frag.level, st.loaded || st.total || 0, (ld.first || 0) - (ld.start || 0), (ld.end || 0) - (ld.start || 0), d.frag.duration || 0);
