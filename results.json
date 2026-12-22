@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22T18:30:43Z",
+  "updated": "2026-12-22T18:55:00Z",
   "metrics": [
     {
       "key": "pauses",
@@ -108,6 +108,15 @@
   "wins": [
     {
       "date": "2026-12-22",
+      "text": "Lighter starts",
+      "result": "measuring",
+      "state": "Testing",
+      "part": "App",
+      "v": "12-22 d",
+      "measured": false
+    },
+    {
+      "date": "2026-12-22",
       "text": "Prep same level",
       "result": "measuring",
       "state": "Live",
@@ -150,19 +159,10 @@
       "part": "App",
       "v": "12-21",
       "measured": false
-    },
-    {
-      "date": "2026-12-20",
-      "text": "Quick reconnect",
-      "result": "measuring",
-      "state": "Live",
-      "part": "Server",
-      "v": "12-20",
-      "measured": false
     }
   ],
   "next": {
-    "text": "Light 1st piece",
-    "why": "report 806: ultra's first pieces were 654-700 kb/s on a 0.63 Mb/s link and loaded slower than they play (4.1 s before the picture after the level)"
+    "text": "Find link limit",
+    "why": "through the Mac, pieces load at only ~0.5-0.9 Mb/s whatever their size (reports 721-808): find whether the Mac's upload, the server hub or the phone link sets it"
   }
 }
