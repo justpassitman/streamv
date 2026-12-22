@@ -795,8 +795,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-22 f';
-  const APP_TIME = '20:35'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-22 g';
+  const APP_TIME = '20:50'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const qInput = $('q');
@@ -2621,8 +2621,11 @@
             if (done) return; const p = entry.prog;
             const tot = p.total > 0 ? p.total : lvRate[frag.level] ? lvRate[frag.level] * (frag.duration || 4) / 8 : 0; // no length given: this level's usual piece
             const rem = tot > 0 ? Math.max(0, tot - p.loaded) : -1, waitMs = (net.ttfb || 450) * 1.2 + 100;
-            if (rem >= 0 && net.cap > 0 && rem * 8 / net.cap * 1000 <= waitMs) { go(); return; }
-            setTimeout(tick, 100);
+            const leftMs = rem >= 0 && net.cap > 0 ? rem * 8 / net.cap * 1000 : -1;
+            if (leftMs >= 0 && leftMs <= waitMs) { go(); return; }
+            // 12-22 g: wake up near the moment instead of every 100 ms (a 4-10 s piece meant 40-100 timer wakeups on the
+            // glasses' battery); looked again at least every second, as the link speed changes
+            setTimeout(tick, leftMs > 0 ? Math.max(100, Math.min(1000, leftMs - waitMs)) : 250);
           };
           if (entry.prog.first) tick(); else entry.prog.onFirst = tick;
         }
@@ -2836,7 +2839,7 @@
   findRelay().then(relayChip); relayWake().then(relayChip); relayChip();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') relayWake(); });
   window.addEventListener('pagehide', () => {
-    if (view === 'player') fbSend(); // the session's last minutes (and short sessions) were never reported
+    if (view === 'player') { startLeft(); fbSend(); } // the session's last minutes (and short sessions) were never reported
     lastWake = 0; // reopened from the back-forward cache: wake the Mac again (it got /leave)
     const code = relayCode(); if (!code) return;
     try { navigator.sendBeacon(RELAY_API + '/leave?code=' + code); } catch (e) { /* ignore */ }
@@ -3790,7 +3793,16 @@
     setLoading(false);
     $('pl-box').textContent = '';
   }
+  // 12-22 g: a start left before its picture was never reported (no 'start' report, no 'watching' report): a slow
+  // start the owner gave up on looked like no play at all (relay sample 836, 12-22 19:06 UTC: the Mac encoded, the
+  // app said nothing). Now a start waited on for 8 s or more and then left is reported with its steps so far.
+  function startLeft() {
+    if (!diag || diag.sent || diag.fail) return;
+    const ms = Date.now() - diag.t0; if (ms < 8000) return; // a quick back is a mis-pick, not a failed start
+    diag.steps.push(['left', ms]); diag.fail = 'left before picture'; sendDiag();
+  }
   function leavePlayer() {
+    startLeft();
     clearTimeout(sk.timer); sk.target = null; $('seek-pop').hidden = true;
     clearTimeout(gateTimer); stopTouch();
     clearTimeout(uiTimer); uiHidden = false; $('ui').classList.remove('off');

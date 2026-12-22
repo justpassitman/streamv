@@ -1,7 +1,7 @@
 {
   "version": "2026-12-22",
   "note": "StreamLens playback tuning. Values outside the safe ranges in index.html (TUNE_RANGE) are clamped. Updated from SpeedLens + StreamLens feedback. relay* values apply only to streams through the Mac relay (live delay in 4 s pieces, seconds between level changes, link speeds that pick hi/max at start, load ratio under which a pause is blamed on the Mac).",
-  "lastReportId": 815,
+  "lastReportId": 836,
   "pieceWeight": 1.2,
   "upRatio": 0.8,
   "downRatio": 0.95,
@@ -14,6 +14,7 @@
   "slowLiveSyncPieces": 10,
   "maxHeight": 480,
   "changes": [
+    "No value changes (2026-12-22 g, daily, reports 816-836): the owner's 11.4 min relay live session (app 12-22 e) had 1 pause, right after a step-down restart; after it, pieces loaded in 0.2-0.9x their play time with a 14-24 s reserve and 0 pauses in 8 min, so the relay values hold. The start's slow first piece was fixed in app 12-22 f; values judged again on 12-22 f sessions.",
     "No value changes (2026-12-22 c, daily, reports 810-815): no new play since report 808, only relay start/sample/turbo reports; nothing to judge values on.",
     "No value changes (2026-12-22, daily, reports 804-809): one 13 s relay live play (app 12-21, relay 12-21 a, 0 pauses), under the one-minute bar. Its ultra pieces (327-349 KB, 654-700 kb/s) loaded in 1.0-1.17x their play time on a 0.63 Mb/s link: watched next run before touching relay levels.",
     "No value changes (2026-12-21, daily, reports 679-803): ~87 min of Twitch live through the relay, 18 pauses, 16 of them right after a (re)start although pieces loaded in time; the cause was the relay's encoder starting 6 s behind live, so relayLiveSyncPieces 5 (20 s) was never reached. Fixed in relay 12-21 a + app 12-21; the values are judged again on sessions played with that reserve.",

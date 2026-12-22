@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-22T19:35:00Z",
+  "updated": "2026-12-22T19:50:00Z",
   "metrics": [
     {
       "key": "pauses",
@@ -112,6 +112,15 @@
   "wins": [
     {
       "date": "2026-12-22",
+      "text": "Gave-up starts",
+      "result": "measuring",
+      "state": "Testing",
+      "part": "App",
+      "v": "12-22 g",
+      "measured": false
+    },
+    {
+      "date": "2026-12-22",
       "text": "Faster pieces",
       "result": "measuring",
       "state": "Live",
@@ -154,14 +163,6 @@
       "part": "Relay",
       "v": "12-22 a",
       "measured": false
-    },
-    {
-      "date": "2026-12-21",
-      "text": "Start pauses",
-      "result": "4.9→2.2 /10m",
-      "part": "Relay",
-      "v": "12-21 a",
-      "measured": true
     }
   ],
   "next": {
