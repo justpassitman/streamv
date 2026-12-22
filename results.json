@@ -97,7 +97,7 @@
   ],
   "live": [
     {
-      "text": "App 12-22 g",
+      "text": "App 12-22 h",
       "state": "live"
     },
     {
@@ -114,7 +114,7 @@
       "date": "2026-12-22",
       "text": "Lighter 1st pic",
       "result": "measuring",
-      "state": "Testing",
+      "state": "Live",
       "part": "App",
       "v": "12-22 h",
       "measured": false
