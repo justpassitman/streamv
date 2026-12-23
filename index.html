@@ -928,6 +928,7 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const img = (src) => { const i = el('img'); i.src = src; i.alt = ''; i.loading = 'lazy'; i.decoding = 'async'; return i; };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const streamResets = [], onStreamReset = (f) => { streamResets.push(f); }; // per-stream state: see streamReset()
 
   function fmtTime(t) {
     t = Math.max(0, Math.floor(t || 0));
@@ -3988,7 +3989,12 @@
     toast('Quality: ' + QUALITY_LABEL[qPref], 1400);
   });
 
+  // ONE reset of all per-stream state (12-23 u): most bugs the reviews found were state left over from the previous
+  // stream (ramp, smooth, link, sound check, pauses, flags). Every piece of per-stream state registers its reset here,
+  // next to where it is declared: onStreamReset(() => { x.a = 0; ... }). destroyPlayer() runs them all, in order.
+  function streamReset() { for (const f of streamResets) { try { f(); } catch (e) { /* one bad reset never blocks the others */ } } }
   function destroyPlayer() {
+    streamReset();
     reloadGen++; reloading = false; handEnd(); reloadWhy = ''; smooth.switching = 0; playT0 = 0; pfClear();
     fbSend(); fbReset(); fb.t0 = 0; fb.last = 0; // a short stream's data never spills into the next one's report
     for (const k in lvRate) delete lvRate[k]; relayTierPref = -1; relaySwitchAt = 0;
