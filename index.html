@@ -803,8 +803,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-23 e';
-  const APP_TIME = '13:05'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-23 f';
+  const APP_TIME = '13:33'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -2438,7 +2438,7 @@
   function fbSend() {
     if (fb.pieces.length < 3 && !fb.errors.length) return;
     const body = JSON.stringify({ app: 'streamlens', v: APP_VERSION, tune: TUNE.version, slow: slowLink(), cap: Math.round(net.cap), ttfb: Math.round(net.ttfb), label: 'watching', engine: (current && current.viaRelay ? 'relay-' : '') + (hls ? 'hls' : ivs ? 'ivs' : '?'),
-      audio: !!audioLabel, snd: (() => { try { const v = curVideo(); return { vol: v ? +v.volume.toFixed(2) : null, muted: v ? v.muted : null, paused: v ? v.paused : null, want: wantVol(), lock: muteLock, boost: !!boost.gain, tap: needsSoundTap }; } catch (e) { return null; } })(), secs: Math.round((Date.now() - (fb.last || fb.t0)) / 1000), stalls: fb.stalls, st: fb.st, res: fb.res[0] ? [+(fb.res[1] / fb.res[0]).toFixed(1), +fb.res[2].toFixed(1)] : null, // reserve in s: average, lowest
+      audio: !!audioLabel, snd: (() => { try { const v = curVideo(); return { dec: v ? audioDec(v) : null, sndOk: sndChk.ok, vol: v ? +v.volume.toFixed(2) : null, muted: v ? v.muted : null, paused: v ? v.paused : null, want: wantVol(), lock: muteLock, boost: !!boost.gain, tap: needsSoundTap }; } catch (e) { return null; } })(), secs: Math.round((Date.now() - (fb.last || fb.t0)) / 1000), stalls: fb.stalls, st: fb.st, res: fb.res[0] ? [+(fb.res[1] / fb.res[0]).toFixed(1), +fb.res[2].toFixed(1)] : null, // reserve in s: average, lowest
       bw: Math.round(net.bw), best: Math.round(net.best), gs: gsInfo(), av1: !!(current && current.av1), pf: current ? current.pf : '', vod: !!(current && current.vod), errors: fb.errors, pieces: fb.pieces, cols: ['height', 'bytes', 'ttfbMs', 'totalMs', 'durS'], mac: fb.mac.length ? fb.mac : undefined /* Mac->server per piece: kb/s, ms, KB */ });
     fbReset(); fb.last = Date.now();
     try { fetch(FEEDBACK_URL, { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'text/plain' } }).catch(() => {}); } catch (e) { /* ignore */ }
@@ -3997,6 +3997,31 @@
     if (Math.abs(v.volume - wantVol()) > 0.004) v.volume = wantVol();
   }, true);
   document.addEventListener('playing', () => { applyVolLock(); soundHint(); }, true);
+  // ===== Sound check (12-23, owner: no sound after playing something on the phone, not even after restarting the glasses) =====
+  // Reports 841-898 showed the player unmuted at 20-100% and the Mac's pieces carried real sound (Opus stereo, ~-22 dB),
+  // so nothing told where the sound was lost. Now, while a stream plays, the app reads how much sound the browser really
+  // decodes (webkitAudioDecodedByteCount, where the browser gives it):
+  //  - no sound decoded for 2 windows in a row (~8 s of moving picture): the player restarts once by itself ('restoring
+  //    the sound', a new decoder), reported as 'noAudio';
+  //  - sound decoded: the app knows the sound leaves it, so Vol+ at 100% says where to look (the glasses' own volume, or
+  //    the phone still holding the glasses' audio) instead of silently doing nothing.
+  const sndChk = { v: null, mark: null, ok: false, none: 0, fixed: null };
+  function audioDec(v) { const n = v && v.webkitAudioDecodedByteCount; return typeof n === 'number' ? n : -1; }
+  setInterval(() => {
+    const v = curVideo(), it = current;
+    if (!v || !it || view !== 'player' || !twp || v.paused || v.readyState < 3 || smooth.holding || link.down || it.ended || reloading) { sndChk.mark = null; return; }
+    if (sndChk.v !== v) { sndChk.v = v; sndChk.mark = null; sndChk.ok = false; sndChk.none = 0; }
+    const d = audioDec(v); if (d < 0) return; // this browser doesn't say
+    if (!sndChk.mark) { sndChk.mark = [d, v.currentTime]; return; }
+    if (v.currentTime - sndChk.mark[1] < 4) return;
+    const got = d - sndChk.mark[0]; sndChk.mark = [d, v.currentTime];
+    if (got > 0) { sndChk.ok = true; sndChk.none = 0; return; }
+    sndChk.ok = false; if (++sndChk.none < 2) return;
+    sndChk.none = 0;
+    fbError(['noAudio', 0, it.viaRelay ? 'relay' : 'direct', sndChk.fixed === it ? 1 : 0, Math.round(v.currentTime)]);
+    if (sndChk.fixed !== it) { sndChk.fixed = it; toast('No sound reached the player: restarting it', 2500); reloadStream('restoring the sound'); }
+    else setPlayerMsg('Sound: none in this stream, even after a restart (the source may be silent) · Back and reopen to try again');
+  }, 2000);
   function volume(d) {
     if (!twp) return;
     if (muteLock) { toast('Muted: press the mute button to hear it', 1800); return; }
@@ -4014,7 +4039,8 @@
       const step = boosted ? d / 2 : d;
       const v = Math.max(boosted ? 0 : 0.05, Math.min(1, Math.round((twp.getVolume() + step) * 20) / 20));
       if (!boosted) streamVol = v; twp.setVolume(v);
-      toast('Volume ' + Math.round(v * (boosted ? 200 : 100)) + '%', 1200);
+      if (!boosted && v >= 1 && sndChk.ok) toast('Volume 100% · the app is playing sound: none heard? Raise the glasses’ own volume, or stop the media on your phone (it can keep the glasses’ audio)', 6000);
+      else toast('Volume ' + Math.round(v * (boosted ? 200 : 100)) + '%', 1200);
     } catch (e) { /* ignore */ }
   }
   $('play-btn').addEventListener('click', () => { if (!twp && retryIt && current === retryIt) { const it = retryIt; retryIt = null; setPlayerMsg(''); $('q-btn').dataset.mode = ''; current = null; startPlayer(it); return; } if (!twp) return; try { if (twp.isPaused()) { userPaused = false; twp.setMuted(false); twp.play(); liveResume(); } else { userPaused = true; pausedAt = Date.now(); twp.pause(); } } catch (e) { /* ignore */ } });
