@@ -270,8 +270,9 @@ export default {
       const r = await env.DB.prepare('INSERT INTO reports (app, label, colo, data) VALUES (?, ?, ?, ?)')
         .bind(app, label, (req.cf && req.cf.colo) || '', text).run();
       // quality samples carry two JPEGs (~130-220 KB a row; 12-19: 14 samples were 79% of the database). Their pictures
-      // are kept 7 days; the numbers (ssim, psnr, tier, kbps, source) stay for good
-      if (label === 'sample' && ctx) ctx.waitUntil(env.DB.prepare("UPDATE reports SET data = json_remove(data, '$.jpg', '$.ref') WHERE label = 'sample' AND ts < datetime('now', '-7 days') AND json_type(data, '$.jpg') IS NOT NULL").run().catch(() => {}));
+      // are kept 7 days; the numbers (ssim, psnr, tier, kbps, source) stay for good. The sweep reads every row of the
+      // table (D1's free row reads), so it runs on one sample in 20 (a sample every 2 min while watching: ~every 40 min)
+      if (label === 'sample' && ctx && r.meta.last_row_id % 20 === 0) ctx.waitUntil(env.DB.prepare("UPDATE reports SET data = json_remove(data, '$.jpg', '$.ref') WHERE label = 'sample' AND ts < datetime('now', '-7 days') AND json_type(data, '$.jpg') IS NOT NULL").run().catch(() => {}));
       return new Response(JSON.stringify({ ok: true, id: r.meta.last_row_id }), { headers: cors(req, { 'Content-Type': 'application/json' }) });
     }
 
@@ -312,8 +313,8 @@ export default {
       if (msg === 'leave' && ctx) ctx.waitUntil(pushRelayUpdate(env).catch(() => {}));
       let mac = h.mac, out = h.url ? { url: h.url } : {};
       if (mac === 'offline') {
-        mac = 'unreachable';
-        try { const m = await fetch(row.url + '/control?k=' + code + '&' + q); mac = m.ok ? await m.text() : 'HTTP ' + m.status; } catch (e) { /* asleep */ }
+        mac = 'unreachable'; // the tunnel fallback is cut at 2.5 s: the hub already waited up to 25 s and the app gives up at 28 s
+        try { const m = await fetch(row.url + '/control?k=' + code + '&' + q, { signal: AbortSignal.timeout(2500) }); mac = m.ok ? await m.text() : 'HTTP ' + m.status; } catch (e) { /* asleep */ }
       }
       return new Response(JSON.stringify({ mode: q.startsWith('mode=') ? q.slice(5) : (row.mode || 'auto'), mac, ...out }), { headers: H });
     }
