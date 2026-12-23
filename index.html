@@ -4359,6 +4359,11 @@
       return !!(d.data && d.data.length);
     } catch (e) { return null; }
   }
+  // Which play an answer or a timer belongs to: 'current === it' alone is fooled when the same item object plays again
+  // (Back to, Back live, A -> B -> A) before a slow answer (liveNow, a countdown tick) comes back.
+  let streamGen = 0;
+  onStreamReset(() => { streamGen++; });
+  const sameStream = (it, g) => current === it && g === streamGen;
   // 4. Went-live alerts: a favorite (or, on the menu, a followed channel) that goes live while StreamLens is open is
   //    announced with a toast ('Live now: name · game'). The first look only learns who is live (no burst at opening).
   let liveKnown = null;
@@ -4406,8 +4411,9 @@
   // 3. Stream ended: when a live stream stops and the channel is offline, say so and stop reconnecting (before: it
   //    restarted every ~30 s on a stream that no longer existed, spinner forever). ⟲ opens the replay of that broadcast.
   function endedOr(it, otherwise) {
+    const g = streamGen;
     liveNow(it).then((on) => {
-      if (current !== it) return;
+      if (!sameStream(it, g) || it.ended) return; // once per play: two checks in flight (stall check + reconnect) started two auto-next countdowns
       if (on !== false) { otherwise(); return; } // still live, or can't tell: the usual reconnect
       it.ended = true;
       try { if (hls) hls.stopLoad(); } catch (e) { /* ignore */ }
@@ -4443,7 +4449,11 @@
   //    (a stream left running on the glasses drains their battery and keeps the Mac encoding). Off by default.
   const AUTO_STOP = [0, 30, 60, 90];
   const autoStopLabel = () => (+store.get('autoStop', 0) ? store.get('autoStop', 0) + ' min without a press' : 'off');
+  // lastPress is about the person, not the stream: no stream reset (an auto-next chain with nobody pressing must still
+  // stop; countdowns read lastPress to see a press). The 1-min warning is said again on a new stream (it was shown on
+  // the one left, which an auto-next replaced without a press).
   let lastPress = Date.now(), stopWarned = false;
+  onStreamReset(() => { stopWarned = false; });
   for (const t of ['keydown', 'pointerdown', 'touchstart']) window.addEventListener(t, () => { lastPress = Date.now(); stopWarned = false; }, { capture: true, passive: true });
   setInterval(() => {
     const m = +store.get('autoStop', 0); if (!m || view !== 'player' || !current) { lastPress = view === 'player' ? lastPress : Date.now(); return; }
@@ -4454,6 +4464,7 @@
   // 8. Live: Play after a pause of more than 20 s jumps to the live point (the Mac keeps only the last ~40 s, so
   //    resuming behind it meant a stop and a restart)
   let pausedAt = 0;
+  onStreamReset(() => { pausedAt = 0; }); // a pause of the stream left never makes the next one jump to live
   function liveResume() {
     const it = current, v = curVideo(), gap = pausedAt ? Date.now() - pausedAt : 0; pausedAt = 0;
     if (!it || it.vod || !v || gap < 20000) return;
@@ -4473,15 +4484,23 @@
   }
 
   // ================= Quality of life, round 2 (12-23 b, owner: 10 more, all different from round 1) =================
-  // Per stream: the data counter and the replay-speed limit start again for each new stream or video.
-  const dataUsed = { bytes: 0, key: '' };
+  // Per stream: the data counter and the replay-speed limit start again for each play (stream reset; a restart of the
+  // same stream by reloadStream keeps them). Was: compared a channel key in qolSetup, so A -> menu -> A went on counting.
+  const dataUsed = { bytes: 0 };
   let liveOrder = [], speedCap = 9;
-  const chKey = (it) => (it ? it.pf + ':' + (it.id || it.login) + ':' + (it.vid || '') : '');
-  function qolSetup(it) {
-    const k = chKey(it);
-    if (k !== dataUsed.key) { dataUsed.key = k; dataUsed.bytes = 0; speedCap = 9; speedStalls = []; }
-    $('speed-btn').textContent = fmtSpeed(speedNow());
+  // ...except a restart of the same item from inside the player (Audio only on/off, display-off 'Sound only', Back
+  // live): startPlayer runs the reset, but it is the same watch, so the data, the watched seconds and the speed limit
+  // go on. Taken before the resets below (they run in order); a start from the menu (view not 'player') clears it,
+  // so 'Back to' the same item counts again. Restored by vodStart, which startPlayer calls right after its reset.
+  let watchCarry = null;
+  onStreamReset(() => { const it = playingIt || current; watchCarry = view === 'player' && it ? { it, bytes: dataUsed.bytes, cap: speedCap, watched: lw.watched, next: dataMs.next } : null; });
+  function watchGoesOn(it) {
+    const c = watchCarry; watchCarry = null; if (!c || c.it !== it) return;
+    dataUsed.bytes = c.bytes; speedCap = c.cap; lw.watched = c.watched; dataMs.next = c.next;
   }
+  onStreamReset(() => { dataUsed.bytes = 0; speedCap = 9; speedStalls = []; });
+  const chKey = (it) => (it ? it.pf + ':' + (it.id || it.login) + ':' + (it.vid || '') : '');
+  function qolSetup() { $('speed-btn').textContent = fmtSpeed(speedNow()); }
   // 1. Next live channel: ⏭ in the player (live) plays the next channel of the menu's 'Live now' wheel (followed +
   //    favorites, most viewers first, wraps around), without going back to the menu; 'Offline now' offers it too.
   const sameCh = (a, b) => !!a && !!b && a.pf === b.pf && ((!!a.id && a.id === b.id) || (!!a.login && a.login === b.login));
@@ -4650,9 +4669,9 @@
   }
   // 10-s countdowns in the player (round b's 'Up next' and 9 below): any press cancels.
   function countdown(it, textOf, go, onCancel) {
-    let n = 10; const press = lastPress;
+    let n = 10; const press = lastPress, g = streamGen;
     const tick = () => {
-      if (current !== it || view !== 'player') return;
+      if (!sameStream(it, g) || view !== 'player') return;
       if (lastPress !== press) { setPlayerMsg(''); if (onCancel) onCancel(); return; }
       if (n <= 0) { setPlayerMsg(''); go(); return; }
       setPlayerMsg(textOf(n)); n--; setTimeout(tick, 1000);
@@ -4923,7 +4942,7 @@
   // 8. The seek preview adds up a series of jumps: 'Total: +7:30 from 12:03' (the steps grow, the sum was unknown).
   // 9. Live: 'Ahead: 8 s' on the left of the time row, how much of the stream is loaded ahead (empty there before).
   // 10. A pinch on the seek bar with no jump waiting pauses / resumes (it did nothing).
-  const qa3 = { it: null, sb: null, sbLoad: null, from: null, last: 0, n: 0, pauseT: 0 };
+  const qa3 = { sb: null, sbLoad: null, from: null, last: 0, n: 0, pauseT: 0 };
   const qa3Vod = () => !!(current && current.vod && twp);
   // 1 + 5 (window capture: before the app's own key handler)
   window.addEventListener('keydown', (e) => {
@@ -4981,6 +5000,9 @@
   // seek preview (called by seekStep): picture (4), total of the series (8); remembers the spot before the jumps (5)
   const pop = $('seek-pop'), prev = el('div'); prev.id = 'qa3-prev'; prev.hidden = true; pop.prepend(prev);
   const popLine = el('div'); popLine.id = 'qa3-pop'; pop.appendChild(popLine);
+  // per play: the undo spot, the jump series, the pause time, the seek pictures (was: a 1-s tick compared current with
+  // the last item it saw, missed A -> B -> A within a second and a new play of the same item object)
+  onStreamReset(() => { Object.assign(qa3, { sb: null, sbLoad: null, from: null, last: 0, n: 0, pauseT: 0 }); popLine.textContent = ''; prev.hidden = true; buf.style.width = '0'; });
   function qa3Seek(dur) {
     const now = Date.now(), t = sk.target;
     if (now - qa3.last > 2500 || qa3.from == null) { qa3.n = 0; try { qa3.from = twp.getCurrentTime(); } catch (e) { qa3.from = null; } }
@@ -5005,7 +5027,6 @@
   setInterval(() => {
     if (view !== 'player' || document.hidden) return;
     const it = current, v = curVideo();
-    if (it !== qa3.it) { qa3.it = it; qa3.from = null; qa3.pauseT = 0; qa3.sbLoad = null; }
     if (it && !it.vod) { const a = twp && v && !it.ended ? qa3Ahead(v) - v.currentTime : -1, t = a >= 0 ? 'Ahead: ' + Math.round(a) + ' s' : ''; if ($('t-cur').textContent !== t) $('t-cur').textContent = t; }
     if (!qa3Vod() || !v) { buf.style.width = '0'; return; }
     const dur = seekDur(), end = qa3Ahead(v);
@@ -5015,7 +5036,14 @@
   // ===== QoL round 5 · area 4: Live watching (agent 4) =====
   // Per live stream (lw): what the live line showed last (1-3), seconds really watched (6), the 'Live now' channel
   // that ⏭ plays (9), the checks for a stream that stopped (5, 8).
-  const lw = { key: '', seen: '', title: '', game: '', started: '', up: '', watched: 0, endKey: '', jump: null, stallChk: 0, back: 0, backN: 0, ad: '' };
+  const lw = { seen: '', title: '', game: '', started: '', up: '', watched: 0, endKey: '', jump: null, stallChk: 0, back: 0, backN: 0, ad: '' };
+  // per play (was: the 1-s tick compared a channel key, so A -> menu -> A kept the watched seconds, and the live line
+  // compared the new play's title with one seen hours before: a false 'Title changed'). lw.jump too: the 'Live now ·
+  // ⏭ plays it' offer was made on the stream left; on a new play ⏭ follows the usual Live now order again.
+  onStreamReset(() => {
+    Object.assign(lw, { seen: '', title: '', game: '', started: '', up: '', watched: 0, endKey: '', jump: null, stallChk: 0, back: 0, backN: 0, ad: '' });
+    const b = $('lw-ad'); if (b) b.hidden = true; // an ad break of the stream left
+  });
   // 1. Title changed while you watch: 'Title changed: …' (with the new category when it changed at the same time),
   //    from the 2-min refresh (no extra request). 3. The streamer restarted the stream (new start time): 'New stream:
   //    name restarted the stream' (the uptime starts again). Called by liveSub, which every live-line update goes through.
@@ -5084,9 +5112,9 @@
     if (it.pf === 'tw' && it.id) { try { const d = await twChannelLive(it.id); if (d) Object.assign(it, { title: d.title || it.title, game: d.game || it.game, viewers: d.viewers, started: d.started || it.started }); } catch (e) { /* the 2-min refresh */ } }
     if (current !== it || !it.ended) return;
     toast('Back live: ' + it.name + (it.game ? ' · ' + it.game : ''), 3500);
-    delete it.ended; lw.seen = ''; startPlayer(it); // no 'title changed' / 'new stream' toast over this one
+    delete it.ended; startPlayer(it); // its stream reset clears lw.seen: no 'title changed' / 'new stream' toast over this one
   }
-  // 9. 'Live now: name' while you watch: for 2 min, ⏭ (and the next live after a stream ends) plays that channel first.
+  // 9. 'Live now: name' while you watch: for 2 min on that stream, ⏭ (and the next live after a stream ends) plays that channel first.
   function lwJumpOffer(fresh) {
     if (view !== 'player' || !fresh.length || !current) return;
     const f = fresh[0]; lw.jump = { it: f, t: Date.now() };
@@ -5117,7 +5145,6 @@
     const it = current, now = Date.now();
     if (!it || it.vod) { if (lw.ad) adTick(); return; }
     const k = chKey(it);
-    if (k !== lw.key) Object.assign(lw, { key: k, watched: 0, endKey: '', stallChk: 0, back: 0, backN: 0 });
     if (lw.jump && sameCh(lw.jump.it, it)) lw.jump = null;
     if (view !== 'player') return;
     if (isPlaying() && !document.hidden && !it.ended) lw.watched++;
@@ -5130,7 +5157,8 @@
   // ===== QoL round 5 · area 5: Past broadcasts and videos (agent 5) =====
   // @qol5-js-5 · Past broadcasts and videos: 10 improvements (round 5, area 5)
   // Per video: what the app learned about it (Twitch: helix videos by id for muted parts / type / views, GQL chapters).
-  const vq = { vid: '', type: '', views: null, muted: [], chapters: [], inMuted: -1, chapter: -1 };
+  const vq = {}, vqFor = (vid) => Object.assign(vq, { vid, type: '', views: null, muted: [], chapters: [], inMuted: -1, chapter: -1 });
+  vqFor(''); onStreamReset(() => vqFor('')); // per play: a late answer for the video left can't land on the next (vodMeta checks vq.vid)
   const vodDone = () => store.get('vodDone', {});
   // 1. Muted parts: Twitch mutes parts of some broadcasts (copyright music). Entering one says so and when the sound is
   //    back ('Muted by Twitch: ... sound back at 1:23:45'), so a silent stretch isn't taken for a broken sound.
@@ -5165,7 +5193,7 @@
     } catch (e) { return []; }
   }
   async function vodMeta(it) {
-    Object.assign(vq, { vid: it.vid, type: '', views: null, muted: [], chapters: [], inMuted: -1, chapter: -1 });
+    vqFor(it.vid);
     if (it.pf !== 'tw') return;
     const [m, ch] = await Promise.all([twReady() && auth ? helix('videos', { id: it.vid }).catch(() => null) : null, vodChapters(it)]);
     if (vq.vid !== it.vid) return;
@@ -5226,6 +5254,7 @@
   }
   // called by startPlayer for every stream (live ones are ignored)
   function vodStart(it) {
+    watchGoesOn(it); // round 2: a restart of the same watch keeps its counters
     if (!it || !it.vod) return;
     if (!it.startNearEnd) vodRewind(it);
     vodMeta(it); vodInfoLine(it);
@@ -5694,6 +5723,7 @@
     if (a && $('player-msg').textContent === base) setPlayerMsg(base + '\n' + a[1]);
   }
   let q9Wait = null;
+  onStreamReset(() => { if (q9Wait) clearTimeout(q9Wait.t); q9Wait = null; }); // the wait belongs to the start that failed
   function q9WaitLink(it) {
     if (q9Wait) clearTimeout(q9Wait.t);
     const w = q9Wait = { it, ms: 2000, t: 0, t0: Date.now() };
@@ -5835,10 +5865,10 @@
   }).catch(() => {});
   // 10. Data notices: 'Data used by this stream: 250 MB', then at 500 MB, 1 GB, 2 GB… (the pieces the app downloads
   //     itself, the same count as '· Data' after the quality line), so a long session on the phone's data is noticed.
-  const dataMs = { key: '', next: 250e6 };
+  const dataMs = { next: 250e6 };
+  onStreamReset(() => { dataMs.next = 250e6; }); // per play, with the counter (was: compared dataUsed.key every 5 s)
   const fmtData = (b) => (b >= 1e9 ? +(b / 1e9).toFixed(1) + ' GB' : Math.round(b / 1e6) + ' MB');
   setInterval(() => {
-    if (dataMs.key !== dataUsed.key) { dataMs.key = dataUsed.key; dataMs.next = 250e6; }
     if (view !== 'player' || !current || dataUsed.bytes < dataMs.next) return;
     let at = dataMs.next; while (dataMs.next <= dataUsed.bytes) { at = dataMs.next; dataMs.next *= 2; }
     toast('Data used by this stream: ' + fmtData(at), 4000);
