@@ -112,6 +112,15 @@
  "wins": [
   {
    "date": "2026-12-23",
+   "text": "10 QoL round 3",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "App",
+   "v": "12-23 d",
+   "measured": false
+  },
+  {
+   "date": "2026-12-23",
    "text": "10 more QoL",
    "result": "measuring",
    "state": "Live",
@@ -153,15 +162,6 @@
    "state": "Live",
    "part": "App",
    "v": "12-22 g",
-   "measured": false
-  },
-  {
-   "date": "2026-12-22",
-   "text": "Faster pieces",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-22 f",
    "measured": false
   }
  ],
