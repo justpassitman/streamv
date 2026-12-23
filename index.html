@@ -175,6 +175,9 @@
   #p-title{font-size:18px;font-weight:600;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
   #p-sub{margin-top:3px;font-size:15px;color:#adadb8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #p-sub .lv{color:#ff4f4d;font-weight:800}
+  /* QoL 12-23: the time, top right of the player (left of the R/D chip) */
+  #p-clock{margin-left:auto;flex:none;font-size:15px;color:#adadb8;white-space:nowrap;padding-top:2px}
+  #p-clock b{color:#fff;font-weight:600;margin-left:5px}
   .ui-mid{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;justify-content:center;align-items:center;gap:44px;pointer-events:none}
   .ui-mid button{pointer-events:auto}
   .round{width:60px;height:60px;border-radius:50%;background:rgba(0,0,0,.55);display:grid;place-items:center;color:#fff}
@@ -761,6 +764,7 @@
       <div class="ui-top">
         <div class="avatar" id="p-avatar"></div>
         <div class="text"><div id="p-title"></div><div id="p-sub"></div></div>
+        <div id="p-clock"></div>
       </div>
       <div class="ui-mid">
         <button class="round" id="rew-btn" type="button" aria-label="Back (press again for bigger jumps)"></button>
@@ -795,8 +799,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-23 a';
-  const APP_TIME = '05:31'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-23 b';
+  const APP_TIME = '05:56'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -1418,12 +1422,13 @@
   function show(v) {
     const prev = $('screen-' + view);
     if (prev.contains(document.activeElement)) lastFocus[view] = document.activeElement;
-    if (view === 'player' && v !== 'player') leavePlayer();
+    if (view === 'player' && v !== 'player') { noteLeft(); leavePlayer(); }
     if (view === 'login' && v !== 'login') loginRun++;
     VIEWS.forEach((n) => { $('screen-' + n).hidden = n !== v; });
     view = v;
     $('app').classList.toggle('in-player', v === 'player');
     if (v === 'home' && Date.now() - homeStamp > 120000) loadHome();
+    if (v === 'home') backToBtn();
   }
   function go(v) {
     if (v === view) return;
@@ -1622,7 +1627,7 @@
     else if (signedIn || favs.length) notice(box, null, 'None of your channels are live right now.');
 
     const resume = store.get('recentVods', []).filter((r) => getPos(r.vid) >= 30).slice(0, 4);
-    if (resume.length) { section(box, 'Continue watching', resume.length); resume.forEach((v) => box.appendChild(vodRow(v, playVod))); }
+    if (resume.length) { section(box, 'Continue watching', resume.length); resume.forEach((v) => { const b = vodRow(v, playVod), left = v.seconds ? v.seconds - getPos(v.vid) : 0; if (left > 60) { const t2 = b.querySelector('.t2'); if (t2) t2.textContent = 'Left: ' + fmtLeft(left) + (t2.textContent ? ' · ' + t2.textContent : ''); } box.appendChild(b); }); }
 
     if (!twReady()) notice(box, 'Twitch is not set up yet', 'Add your Twitch Client ID to config.js (see README).');
     else if (!auth) {
@@ -1641,6 +1646,7 @@
       section(box, 'Following', off.length);
       off.forEach((c) => { const b = channelRow(c, 'Offline', openChannel); b.dataset.k = 'f' + itKey(c); box.appendChild(b); });
     }
+    backToBtn(); liveAlerts(liveAll);
     requestAnimationFrame(turnWheels);
     if (!favs.length && !twReady()) notice(box, 'Kick', 'Search a Kick channel name and add it to your favorites.');
     if (view === 'home' && (hadFocus || !$('screen-home').contains(document.activeElement) || document.activeElement === $('home-search'))) {
@@ -1948,6 +1954,10 @@
     box.appendChild(el('div', 't3', relaySummary()));
     box.appendChild(el('div', 't3', 'App version: ' + APP_VERSION + (APP_TIME ? ' (' + APP_TIME + ')' : '')));
     if (relay.v) box.appendChild(el('div', 't3', 'Relay version: ' + relay.v + (relay.vt ? ' (' + relay.vt + ')' : ''))); // owner 12-19: the update hour for the relay too
+    bigButton(box, 'grey', 'Auto stop: ' + autoStopLabel(), null, function () { // QoL 12-23
+      const i = (AUTO_STOP.indexOf(+store.get('autoStop', 0)) + 1) % AUTO_STOP.length; store.set('autoStop', AUTO_STOP[i]);
+      this.querySelector('span').textContent = 'Auto stop: ' + autoStopLabel();
+    });
     bigButton(box, 'grey', 'Default quality: ' + QUALITY_LABEL[qPref], null, function () {
       qPref = Q_ORDER[(Q_ORDER.indexOf(qPref) + 1) % Q_ORDER.length]; store.set('quality', qPref);
       this.querySelector('span').textContent = 'Default quality: ' + QUALITY_LABEL[qPref];
@@ -2014,10 +2024,7 @@
     $('p-title').textContent = it.title || it.name;
     const sub = $('p-sub'); sub.textContent = '';
     if (vod) sub.textContent = it.name + (it.created ? ' · ' + ago(it.created) : '');
-    else {
-      sub.appendChild(el('span', 'lv', 'LIVE'));
-      sub.appendChild(document.createTextNode(' ' + it.name + (it.viewers != null ? ' · ' + compact(it.viewers) + ' viewers' : '') + (it.game ? ' · ' + it.game : '')));
-    }
+    else liveSub(it);
     $('rew-btn').hidden = !vod; $('fwd-btn').hidden = !vod;
     $('play-btn').hidden = kick;
     $('p-bar').style.visibility = vod ? 'visible' : 'hidden';
@@ -3309,6 +3316,7 @@
     v.addEventListener('pause', () => { if (isOld(v) || !v.isConnected || !started || smooth.holding) return; /* ignore pauses while the stream is still loading */ twEvent = 'paused'; setLoading(false); $('play-btn').innerHTML = ICON.play; try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ } showUI(); clearTimeout(uiTimer); });
     v.addEventListener('waiting', () => {
       if (isOld(v)) { if (!handover.dry) { handover.dry = Date.now(); setLoading(true); netStall(); } return; }
+      if (it.ended) return; // the stream ended (QoL 12-23): no spinner, no 'slow link'
       twEvent = 'buffering'; if (started && !stallSince) stallSince = Date.now();
       setLoading(true);
       if (Date.now() - seekAt < 20000) return; // waiting right after a jump is normal
@@ -3316,7 +3324,7 @@
       if (started) netStall();
       if (started && hls) smoothStall(v);
     });
-    v.addEventListener('ended', () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1, 'end'); showUI(); clearTimeout(uiTimer); });
+    v.addEventListener('ended', () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1, 'end'); showUI(); clearTimeout(uiTimer); if (it.vod) upNext(it); });
     let firstPlay = true;
     v.addEventListener('playing', () => {
       if (isOld(v)) return;
@@ -3568,6 +3576,7 @@
   function showStartFail(it) {
     $('pl-box').textContent = '';
     setPlayerMsg('The stream didn’t start: ' + (lastReason || 'unknown error') + '. Select ▶ to try again, or “Old player”.');
+    if (!it.vod) liveNow(it).then((on) => { if (on === false && current === it && !twp) { setPlayerMsg('Offline now: ' + it.name + ' ended the stream. ⟲ opens its replay, Back goes to the menu.'); $('q-now').textContent = 'Stream ended'; $('rew-btn').hidden = false; } });
     setLoading(false);
     $('q-now').textContent = 'Stream not started';
     const dir = !!relayCode() && !it.forceDirect; // relay set up: offer direct play (only ever by your choice)
@@ -3577,7 +3586,7 @@
   }
   setInterval(() => {
     const it = playingIt;
-    if (!it || !twp || reloading || view !== 'player' || current !== it) return;
+    if (!it || !twp || reloading || view !== 'player' || current !== it || it.ended) return;
     const v = curVideo(); if (!v || v.ended) return;
     const now = Date.now();
     if (link.down) return; // no connection on the phone: the connection guard holds and resumes
@@ -3604,7 +3613,7 @@
       if (!it.forceDirect) findRelay(true).then((r) => { if (r && !relay.guard && current === it && !it.viaRelay && !reloading) { relayFailUntil = 0; toast('Mac relay is back: switching to 600×338', 2500); reloadStream('switching to your Mac relay'); } });
     }
     const stuck = (stallSince && now - stallSince > 25000) || (now - lastProgress > 30000);
-    if (stuck && now - lastReload > 20000) { linkThen('stuck', () => reloadStream('reconnecting')); lastReload = now; return; }
+    if (stuck && now - lastReload > 20000) { linkThen('stuck', () => (it.vod ? reloadStream('reconnecting') : endedOr(it, () => reloadStream('reconnecting')))); lastReload = now; return; }
     // 2) drifting behind live
     if (!it.vod) {
       const lat = liveLatency();
@@ -3805,6 +3814,7 @@
   }
   function showActualQuality() {
     if (!twp || !current) return;
+    if (current.ended) { $('q-now').textContent = 'Stream ended'; return; } // QoL 12-23 (3)
     let g = ''; try { g = twp.getQuality(); } catch (e) { /* ignore */ }
     const q = qualities().find((x) => x.group === g);
     let state = '';
@@ -3980,7 +3990,7 @@
       toast('Volume ' + Math.round(v * (boosted ? 200 : 100)) + '%', 1200);
     } catch (e) { /* ignore */ }
   }
-  $('play-btn').addEventListener('click', () => { if (!twp && retryIt && current === retryIt) { const it = retryIt; retryIt = null; setPlayerMsg(''); $('q-btn').dataset.mode = ''; current = null; startPlayer(it); return; } if (!twp) return; try { if (twp.isPaused()) { userPaused = false; twp.setMuted(false); twp.play(); } else { userPaused = true; twp.pause(); } } catch (e) { /* ignore */ } });
+  $('play-btn').addEventListener('click', () => { if (!twp && retryIt && current === retryIt) { const it = retryIt; retryIt = null; setPlayerMsg(''); $('q-btn').dataset.mode = ''; current = null; startPlayer(it); return; } if (!twp) return; try { if (twp.isPaused()) { userPaused = false; twp.setMuted(false); twp.play(); liveResume(); } else { userPaused = true; pausedAt = Date.now(); twp.pause(); } } catch (e) { /* ignore */ } });
   $('rew-btn').addEventListener('click', () => { if (current && !current.vod) liveRewind(); else seekStep(-1); });
   $('fwd-btn').addEventListener('click', () => seekStep(1));
   $('p-bar').addEventListener('click', () => commitSeek());
@@ -4087,6 +4097,142 @@
       }
     } catch (e) { /* offline: keep this copy */ }
   })();
+
+
+  // ================= Quality of life (12-23, owner: 10 different ones) =================
+  // 1. The player's live line: viewers, game and how long the stream has been live, kept current while you watch
+  //    (refreshed every 2 min; before, it showed the numbers of the moment you opened it, and no uptime).
+  function liveSub(it) {
+    const sub = $('p-sub'); sub.textContent = '';
+    sub.appendChild(el('span', 'lv', 'LIVE'));
+    const up = it.started ? uptime(it.started) : '';
+    sub.appendChild(document.createTextNode(' ' + it.name + (it.viewers != null ? ' · ' + compact(it.viewers) + ' viewers' : '') + (up ? ' · live for ' + up : '') + (it.game ? ' · ' + it.game : '')));
+  }
+  // Is this channel live right now? true / false, or null when it can't be told (signed out, no answer).
+  async function liveNow(it) {
+    try {
+      if (it.pf === 'kk') { delete kickCache[it.login]; const d = await kickInfo(it.login); return d.known ? !!d.live : null; }
+      if (!auth || !twReady()) return null;
+      const d = await helix('streams', it.id ? { user_id: it.id } : { user_login: it.login });
+      return !!(d.data && d.data.length);
+    } catch (e) { return null; }
+  }
+  // 4. Went-live alerts: a favorite (or, on the menu, a followed channel) that goes live while StreamLens is open is
+  //    announced with a toast ('Live now: name · game'). The first look only learns who is live (no burst at opening).
+  let liveKnown = null;
+  function liveToast(fresh) { if (fresh.length) toast('Live now: ' + fresh.slice(0, 2).map((x) => x.name + (x.game ? ' · ' + x.game : '')).join(', ') + (fresh.length > 2 ? ' +' + (fresh.length - 2) : ''), 5000); }
+  function liveAlerts(list) {
+    const keys = new Set(list.map((x) => x.pf + ':' + (x.id || x.login)));
+    if (liveKnown) {
+      const fresh = list.filter((x) => !liveKnown.has(x.pf + ':' + (x.id || x.login)) && !(current && (current.id || current.login) === (x.id || x.login)));
+      liveToast(fresh);
+    }
+    liveKnown = keys;
+  }
+  // the 2-min refresh while a live stream plays: its own numbers (1) + Twitch favorites going live (4), one request
+  setInterval(async () => {
+    const it = current;
+    if (view !== 'player' || !it || it.vod || document.hidden) return;
+    try {
+      if (it.pf === 'kk') {
+        delete kickCache[it.login]; const d = await kickInfo(it.login);
+        if (d.live && current === it) { Object.assign(it, { viewers: d.viewers, title: d.title || it.title, game: d.game || it.game, started: d.started || it.started }); liveSub(it); $('p-title').textContent = it.title || it.name; }
+        return;
+      }
+      if (!auth || !twReady()) return;
+      const favIds = twFavs().map((f) => f.id).filter(Boolean);
+      const ids = [...new Set([it.id, ...favIds].filter(Boolean))].slice(0, 100);
+      const d = await helix('streams', ids.length ? { user_id: ids, first: 100 } : { user_login: it.login });
+      if (current !== it) return;
+      const rows = (d.data || []).map(streamToItem), me = rows.find((x) => x.id === it.id || x.login === it.login);
+      if (me) { Object.assign(it, { viewers: me.viewers, title: me.title || it.title, game: me.game || it.game, started: me.started || it.started }); liveSub(it); $('p-title').textContent = it.title || it.name; }
+      // favorites only here (the menu also sees followed channels); what the menu learnt about the others is kept
+      const favSet = new Set(favIds), fresh = rows.filter((x) => favSet.has(x.id) && x.id !== it.id && liveKnown && !liveKnown.has('tw:' + x.id));
+      liveToast(fresh);
+      if (liveKnown) rows.forEach((x) => liveKnown.add('tw:' + x.id));
+    } catch (e) { /* offline or signed out: next time */ }
+  }, 120000);
+  // 2. The time in the player's top bar ('Time 14:32', the glasses show no clock over a full-screen app)
+  function clockTick() {
+    const c = $('p-clock'); if (!c || view !== 'player' || document.hidden) return;
+    const d = new Date(), t = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    if (c.dataset.t !== t) { c.dataset.t = t; c.innerHTML = 'Time<b>' + t + '</b>'; }
+  }
+  setInterval(clockTick, 5000); document.addEventListener('visibilitychange', clockTick);
+  // 3. Stream ended: when a live stream stops and the channel is offline, say so and stop reconnecting (before: it
+  //    restarted every ~30 s on a stream that no longer existed, spinner forever). ⟲ opens the replay of that broadcast.
+  function endedOr(it, otherwise) {
+    liveNow(it).then((on) => {
+      if (current !== it) return;
+      if (on !== false) { otherwise(); return; } // still live, or can't tell: the usual reconnect
+      it.ended = true;
+      try { if (hls) hls.stopLoad(); } catch (e) { /* ignore */ }
+      setLoading(false); $('q-now').textContent = 'Stream ended';
+      setPlayerMsg('Offline now: ' + it.name + ' ended the stream. ⟲ opens its replay, Back goes to the menu.');
+      fbError(['streamEnded', 0, '', 0, 0]);
+      showUI(); clearTimeout(uiTimer); focusEl(visible($('rew-btn')) ? $('rew-btn') : $('back-btn'));
+    });
+  }
+  // 5. 'Back to: name' at the top of the menu for 3 min after leaving a stream (a Back pressed by mistake is one
+  //    pinch away from the same stream). A live stream reopens live; a video at the spot you left.
+  let lastLeft = null;
+  function noteLeft() {
+    const it = current;
+    lastLeft = it && twp && !it.ended ? { it, t: Date.now() } : null; // only a stream that was playing
+  }
+  function backToBtn() {
+    const box = $('home-feed'), old = $('back-to'); if (old) old.remove();
+    if (!lastLeft || Date.now() - lastLeft.t > 180000) { lastLeft = null; return; }
+    const it = lastLeft.it, b = el('button', 'big-btn tw'); b.type = 'button'; b.id = 'back-to';
+    b.innerHTML = ICON[it.vod ? 'play' : 'tv'] || '';
+    b.appendChild(el('span', null, 'Back to: ' + it.name + (it.vod ? ' (video)' : ' (live)')));
+    b.addEventListener('click', () => { const x = lastLeft && lastLeft.it; lastLeft = null; b.remove(); if (x) { delete x.ended; startPlayer(x); } });
+    box.prepend(b);
+    setTimeout(() => { if ($('back-to') === b && (!lastLeft || Date.now() - lastLeft.t > 180000)) b.remove(); }, 181000);
+  }
+  // 6. Continue watching says how much is left ('Left: 38 min')
+  function fmtLeft(s) { const m = Math.round(s / 60); return m >= 60 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') : m + ' min'; }
+  // 7. Auto stop (Accounts > Player): the stream stops after 30/60/90 min without any press, with a 1-min warning
+  //    (a stream left running on the glasses drains their battery and keeps the Mac encoding). Off by default.
+  const AUTO_STOP = [0, 30, 60, 90];
+  const autoStopLabel = () => (+store.get('autoStop', 0) ? store.get('autoStop', 0) + ' min without a press' : 'off');
+  let lastPress = Date.now(), stopWarned = false;
+  for (const t of ['keydown', 'pointerdown', 'touchstart']) window.addEventListener(t, () => { lastPress = Date.now(); stopWarned = false; }, { capture: true, passive: true });
+  setInterval(() => {
+    const m = +store.get('autoStop', 0); if (!m || view !== 'player' || !current) { lastPress = view === 'player' ? lastPress : Date.now(); return; }
+    const idle = Date.now() - lastPress, lim = m * 60000;
+    if (idle > lim) { stopWarned = false; lastPress = Date.now(); toast('Auto stop: stopped after ' + m + ' min without a press', 5000); history.back(); }
+    else if (idle > lim - 60000 && !stopWarned) { stopWarned = true; toast('Auto stop in 1 min: press anything to keep watching', 8000); }
+  }, 5000);
+  // 8. Live: Play after a pause of more than 20 s jumps to the live point (the Mac keeps only the last ~40 s, so
+  //    resuming behind it meant a stop and a restart)
+  let pausedAt = 0;
+  function liveResume() {
+    const it = current, v = curVideo(), gap = pausedAt ? Date.now() - pausedAt : 0; pausedAt = 0;
+    if (!it || it.vod || !v || gap < 20000) return;
+    goLive(v); toast('Back to live', 1500);
+  }
+  // 9. The menu reloads by itself when the connection comes back (it kept 'No internet connection' until the next
+  //    2-min refresh)
+  window.addEventListener('online', () => { if (view === 'home') setTimeout(loadHome, 1500); });
+  // 10. Up next: when a past broadcast ends, the channel's next one (the following broadcast) starts after 10 s;
+  //     any press cancels. Twitch and Kick.
+  async function upNext(it) {
+    let items = [];
+    try { items = it.pf === 'tw' ? (await twVodsPage(it.id || (await twUserByLogin(it.login) || {}).id, 'archive')).items : (await kickVodsPage(it.login, it.name)).items; } catch (e) { return; }
+    if (current !== it) return;
+    const t0 = tparse(it.created), next = items.filter((x) => x.vid !== it.vid && tparse(x.created) > t0).sort((a, b) => tparse(a.created) - tparse(b.created))[0];
+    if (!next) return;
+    Object.assign(next, { avatar: it.avatar });
+    let n = 10; const press = lastPress;
+    const tick = () => {
+      if (current !== it || view !== 'player') return;
+      if (lastPress !== press) { setPlayerMsg(''); toast('Up next cancelled', 1500); return; }
+      if (n <= 0) { setPlayerMsg(''); startPlayer(next); return; }
+      setPlayerMsg('Up next in ' + n + ' s: ' + (next.title || 'next broadcast') + ' · press anything to stay'); n--; setTimeout(tick, 1000);
+    };
+    tick();
+  }
 
   // ================= start =================
   setTimeout(() => { if (CFG.advancedPlayer) loadTwitchJS().catch(() => {}); else loadHls().catch(() => {}); }, 1200); // ready before the first stream is opened

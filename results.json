@@ -97,7 +97,7 @@
   ],
   "live": [
     {
-      "text": "App 12-23 a",
+      "text": "App 12-23 b",
       "state": "live"
     },
     {
@@ -110,6 +110,15 @@
     }
   ],
   "wins": [
+    {
+      "date": "2026-12-23",
+      "text": "10 QoL extras",
+      "result": "measuring",
+      "state": "Live",
+      "part": "App",
+      "v": "12-23 b",
+      "measured": false
+    },
     {
       "date": "2026-12-23",
       "text": "Leaner relay",
@@ -153,15 +162,6 @@
       "state": "Live",
       "part": "App",
       "v": "12-22 d",
-      "measured": false
-    },
-    {
-      "date": "2026-12-22",
-      "text": "Prep same level",
-      "result": "measuring",
-      "state": "Live",
-      "part": "App",
-      "v": "12-22 c",
       "measured": false
     }
   ],
