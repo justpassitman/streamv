@@ -97,7 +97,7 @@
  ],
  "live": [
   {
-   "text": "App 12-23 c",
+   "text": "App 12-23 d",
    "state": "live"
   },
   {
@@ -114,7 +114,7 @@
    "date": "2026-12-23",
    "text": "10 QoL round 3",
    "result": "measuring",
-   "state": "Testing",
+   "state": "Live",
    "part": "App",
    "v": "12-23 d",
    "measured": false
