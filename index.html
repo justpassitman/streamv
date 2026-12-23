@@ -2118,7 +2118,7 @@
   }
 
   function setupPlayerUI(it) {
-    current = it;
+    current = it; delete it.ended; // a new play of an item that ended before (same card object): not ended
     // Direct player (default): the Twitch/Kick player page itself, no remote control. Fastest start on the glasses.
     const vod = !!it.vod, kick = it.pf === 'kk' || !CFG.advancedPlayer;
     const av = $('p-avatar'); av.className = 'avatar'; av.textContent = '';
@@ -2230,7 +2230,7 @@
   // Wraps the <video> so the existing controls (play/pause, volume, seek, resume, status) work unchanged.
   function videoAdapter(v) {
     return {
-      isPaused: () => v.paused, play: () => { const p = v.play(); if (p && p.catch) p.catch(onPlayBlocked); }, pause: () => v.pause(),
+      isPaused: () => v.paused, play: () => { const p = v.play(); if (p && p.catch) p.catch((e) => { if (e && e.name === 'NotAllowedError') onPlayBlocked(); }); } /* an AbortError (play cut by a pause, a restart or a reload) is not a refusal: it muted the new stream */, pause: () => v.pause(),
       getCurrentTime: () => v.currentTime || 0, getDuration: () => (isFinite(v.duration) ? v.duration : 0), seek: (t) => { v.currentTime = t; },
       setVolume: (x) => boostVol.set(v, x), getVolume: () => boostVol.get(v), setMuted: (m) => { v.muted = muteLock || !!m; }, getMuted: () => v.muted,
       getQualities: () => (hls ? hls.levels.map((l, i) => ({ name: (l.height ? l.height + 'p' : 'Source') + (l.frameRate > 40 ? '60' : ''), group: String(i) })) : []),
@@ -2248,7 +2248,7 @@
       setQuality: (g) => { if (g === 'auto') p.setAutoQualityMode(true); }
     };
   }
-  // Best quality for the 600×600 screen: let IVS adapt, but never above 720p (sharp on the screen, light on the connection).
+  // Best quality for the 600×600 screen: let IVS adapt, but never above 480p (sharp on the screen, light on the connection).
   function capIvsQuality(p) {
     try {
       // The video area on the lens is about 600x340: 360p matches it, 480p is the most worth sending
@@ -2450,7 +2450,7 @@
   setInterval(() => {
     const it = current;
     if (autoAu && autoAu.it !== it) { autoAu = null; setAudioBtn(); }
-    if (!it || !it.viaRelay || it.vod || view !== 'player' || reloading || !hls || smooth.switching) return;
+    if (!it || !it.viaRelay || it.vod || view !== 'player' || reloading || !hls || smooth.switching || link.down) return; // no connection: reloadStream refuses, autoAu would be set on a video stream
     const now = Date.now();
     if (!autoAu) {
       if (autoAuNo === it || now - autoAuBack < 60000 || store.get('audioOnly', false) || smooth.pos !== 0 || net.samples < 3 || predictRatio(0) <= 1.3) return;
@@ -2587,7 +2587,7 @@
       if (c === 'r' || (tier === 0 && ahead < full / 2)) c = 'r';
       else if (c === 'g' && (tier < 2 || net.ratio > 0.75)) c = 'o';
     }
-    dot.className = c;
+    if (dot.className !== c) dot.className = c;
   }
   setInterval(netTick, 1000);
   function linkSummary() {
@@ -2668,7 +2668,7 @@
   setInterval(loadTick, 250);
   var rp = { eta: null, at: 0, busy: false, phase: "" };
   setInterval(async () => {
-    if ($('spinner').hidden || !current || !current.viaRelay || !relay.ok || rp.busy || view !== 'player') return;
+    if ($('spinner').hidden || !current || !current.viaRelay || !relay.ok || rp.busy || view !== 'player' || document.hidden) return; // display off: nobody reads it (Mac network, battery)
     if (dl.prog && dl.prog.first) return; // bytes are arriving: measured directly
     let lvl = -1; try { lvl = hls ? (hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel) : -1; } catch (e) { /* ignore */ }
     const tier = audioOnly() ? 'au' : tierName(current, lvl >= 0 ? lvl : current.preTier >= 0 ? current.preTier : relayTierIndex()) || 'hi';
@@ -2896,7 +2896,7 @@
   // home header chip: the relay's state at a glance (no network of its own: it reads what the lookups found)
   function relayChip() {
     const c = $('relay-chip'); if (!c) return;
-    c.className = !relayCode() || relay.off ? '' : relay.ok ? 'g' : (wakeP || relay.resting) ? 'o' : 'r';
+    const k = !relayCode() || relay.off ? '' : relay.ok ? 'g' : (wakeP || relay.resting) ? 'o' : 'r'; if (c.className !== k) c.className = k;
   }
   // ===== Relay menu: state, a test on a random live channel, soft / hard restart =====
   $('relay-chip').addEventListener('click', () => { if (view !== 'relay') { renderRelay(); go('relay'); } });
@@ -2954,7 +2954,7 @@
     try { const r = await fetchT(rel + '/restart?k=' + code + (hard ? '&hard=1' : ''), {}, 8000); toast(await r.text(), 2500); } catch (e) { toast('No answer from the relay', 2500); }
     relayFailUntil = 0; relayFailWait = 0;
     if (hard) { relay.ok = false; renderRelay('Hard restart: waiting for the relay to come back…'); await sleep(15000); lastWake = 0; await relayWake(); }
-    renderRelay(hard ? 'Hard restart done' : 'Soft restart done');
+    if (view === 'relay') renderRelay(hard ? 'Hard restart done' : 'Soft restart done'); // left meanwhile: no hidden rebuild + 3 requests
   }
   // one live channel through the relay at the lowest level: time to the first playlist and the first piece
   async function relayTest() {
@@ -3240,7 +3240,7 @@
       url = it.pf === 'kk' && it.vod && it.src
         ? proxy + '/p?u=' + encodeURIComponent(it.src) + (segQ ? '&seg=1' : '') // Kick video: its playlist address comes with the list
         : proxy + (it.pf === 'kk' ? (it.vod ? '/kick/vod/' + encodeURIComponent(it.vid) : '/kick/' + encodeURIComponent(it.login)) : it.vod ? '/twitch/vod/' + encodeURIComponent(it.vid) : '/twitch/live/' + encodeURIComponent(it.login)) +
-            '.m3u8?' + (segQ ? 'seg=1&' : '') + (it.pf === 'kk' && it.vod ? 'ch=' + encodeURIComponent(it.login) : ''); // retries send the video itself through the proxy too // retries send the video itself through the proxy too
+            '.m3u8?' + (segQ ? 'seg=1&' : '') + (it.pf === 'kk' && it.vod ? 'ch=' + encodeURIComponent(it.login) : ''); // retries send the video itself through the proxy too
       let r;
       // Kick videos: the proxy may retry Kick and look in the channel's list (several seconds): wait up to 20 s
       try { r = await fetchT(url, {}, it.pf === 'kk' && it.vod ? 20000 : 10000); } catch (e) { lastReason = 'proxy did not answer in time'; throw e; }
@@ -3270,7 +3270,7 @@
       // Videos need longer (12-15: the Mac looks the video up, then encodes from the resume spot; resumes 2 h in
       // missed 25 s and fell back to direct every time)
       const limit = it.viaRelay ? (it.vod ? 45000 : 25000) : 30000;
-      setTimeout(() => { if (!started) { lastReason = it.viaRelay ? 'Mac relay too slow, playing direct' : 'no video after 30 seconds'; rej(new Error('timeout')); } }, limit);
+      setTimeout(() => { if (!started) { if (current === it) lastReason = it.viaRelay ? 'Mac relay too slow, playing direct' : 'no video after 30 seconds'; rej(new Error('timeout')); } }, limit); // a stream left meanwhile must not write the next one's failure reason
     });
     failed.catch(() => {}); // an early throw below leaves it unwatched: no false 'promise: timeout' jserror later
     const ok = new Promise((res) => v.addEventListener('playing', () => { started = true; res(); }, { once: true }));
@@ -3284,6 +3284,7 @@
         engine = 'ivs';
       }
     } catch (e) { ivs = null; engine = 'hls'; }
+    ramp.on = false; // the IVS ramp of an earlier attempt must not drive hls levels (its levels have no index: hls.currentLevel = undefined)
     if (engine === 'ivs') {
       const PE = IVSPlayer.PlayerEventType, PS = IVSPlayer.PlayerState;
       ivs.attachHTMLVideoElement(v);
@@ -3315,7 +3316,7 @@
                         startPosition: it.vod && !it.startNearEnd && getPos(it.vid) > 5 ? getPos(it.vid) : -1 });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           const L = hls.levels.map((l, i) => ({ i, h: l.height || 0, b: l.averageBitrate || l.bitrate || 0 })).filter((l) => l.h).sort((a, b) => (a.h - b.h) || (a.b - b.b));
-          if (audioMode || !L.length) return;
+          if (audioMode || !L.length) { smooth.order = []; smooth.pos = 0; return; } // the picker leaves a sound-only list alone (a video's stale order asked for levels it doesn't have)
           // the owner never wants 160p: direct streams start and stay at 360p or more when the stream offers it
           const tall = L.filter((l) => l.h <= TOP_H && l.h >= TUNE.minHeight);
           const use = it.viaRelay || !tall.length ? L.filter((l) => l.h <= TOP_H) : tall;
