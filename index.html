@@ -182,8 +182,12 @@
   #p-clock b{color:#fff;font-weight:600;margin-left:5px}
   /* QoL round 5 · area 1 */
   /* @qol5-css-1 */
-  /* QoL round 5 · area 2 */
-  /* @qol5-css-2 */
+  /* QoL round 5 · area 2: search (✕ beside a recent search, next-letter hints, ★ in results) */
+  .sugline2{flex:none;display:flex;gap:6px}
+  .sugline2 .sug:first-child{flex:1;min-width:0}
+  .sug.sugx2{width:42px;padding:0;justify-content:center;color:#adadb8}
+  .key.nx2{color:var(--y);text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:3px}
+  .row .mk2{color:var(--y);margin-left:8px}
   /* QoL round 5 · area 3 */
   /* @qol5-css-3 */
   /* QoL round 5 · area 4 */
@@ -1714,6 +1718,7 @@
     }));
   }
   function pressKey(k) {
+    if (qolKey2(k)) return; // QoL 5 area 2 (3)
     let v = qInput.value;
     switch (k) {
       case 'BKSP': v = v.slice(0, -1); break;
@@ -1733,7 +1738,7 @@
 
   let sugTimer = null, sugReq = 0;
   function refreshSuggest() {
-    clearTimeout(sugTimer);
+    clearTimeout(sugTimer); qolHints2(); // QoL 5 area 2 (4)
     const q = qInput.value.trim();
     if (!q) { renderSuggest(store.get('recents', []).slice(0, 5).map((s) => ({ recent: s })), true); return; }
     const mine = mySuggest(q); // QoL 12-23 d (5): your channels at once, before Twitch answers
@@ -1767,6 +1772,7 @@
       }
       box.appendChild(b);
     });
+    qolSug2(box, list); // QoL 5 area 2 (1, 2)
     if (had) focusEl(box.querySelector('button') || keyEl('a'));
   }
   function remember(q) {
@@ -1791,7 +1797,7 @@
     if (lastQuery !== q) return;
     await twAvatars(tw.map((c) => c.id));
     box.textContent = '';
-    const liveFirst = tw.slice().sort((a, b) => Number(b.live) - Number(a.live));
+    const liveFirst = qolSort2(tw, q); // QoL 5 area 2 (6): exact name first, then live
     section(box, 'Twitch', liveFirst.length || null);
     if (liveFirst.length) liveFirst.forEach((c) => box.appendChild(channelRow(c, c.live ? '' : 'Offline', openChannel)));
     else if (err) notice(box, null, explain(err));
@@ -1802,6 +1808,7 @@
       section(box, 'Kick');
       box.appendChild(channelRow(kickItem(slug), isKickFav(slug) ? '★' : '', openChannel));
     }
+    qolResults2(box, q, liveFirst); // QoL 5 area 2 (6-10)
     if (view === 'results') defaultFocus();
   }
   $('results-back').addEventListener('click', () => history.back());
@@ -4548,7 +4555,145 @@
   // ===== QoL round 5 · area 1: Home menu (agent 1) =====
   // @qol5-js-1
   // ===== QoL round 5 · area 2: Search and keyboard (agent 2) =====
-  // @qol5-js-2
+  //  1. Recent searches: a ✕ beside each one removes it (a typo stayed in the list of 10 before).
+  //  2. A recent search that names one of your channels live now shows LIVE + its game; a pinch opens that channel.
+  //  3. Undo Clear: Delete on the empty box right after Clear brings the text back.
+  //  4. Next-letter hints: the keys that continue a channel name you know (followed, favorites, recent searches,
+  //     the suggestions on screen) are lit, so fewer swipes find the next letter.
+  //  5. Layout key on the keyboard: AZERTY (as before) / QWERTY, remembered.
+  //  6. Results: the channel named exactly what you typed comes first (Twitch's order puts it anywhere), then live ones.
+  //  7. Results: live channels show their viewers and how long they have been live (one helix 'streams' request).
+  //  8. Results: your favorites (★) and the channels you follow ('Following') are marked.
+  //  9. Results: 'More results' loads 20 more Twitch channels (up to 100).
+  // 10. Results: matching Twitch categories; one lists its live channels (most viewers first, 'Popular in' language),
+  //     a pinch plays one; Back returns to the search results.
+  const lc2 = (s) => String(s || '').toLowerCase();
+  const chMatch2 = (c, q) => lc2(c.login) === q || lc2(c.name) === q;
+  let sugNames2 = [], undo2 = '', resSeq2 = 0, catMode2 = null;
+  function qolSug2(box, list) { // 1, 2 (end of renderSuggest)
+    sugNames2 = list.filter((s) => s.login).flatMap((s) => [s.login, s.name]);
+    Array.from(box.querySelectorAll('.sug')).forEach((b, i) => {
+      const s = list[i]; if (!s || !s.recent) return;
+      const on = liveOrder.find((c) => chMatch2(c, lc2(s.recent)));
+      if (on) {
+        const nb = b.cloneNode(true); b.replaceWith(nb); b = nb;
+        nb.querySelector('.nm').textContent = s.recent + (on.game ? ' · ' + on.game : ''); nb.appendChild(el('span', 'lv', 'LIVE'));
+        nb.addEventListener('click', () => openChannel(Object.assign({}, on)));
+      }
+      const line = el('div', 'sugline2'), x = el('button', 'sug sugx2', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + s.recent);
+      b.replaceWith(line); line.append(b, x);
+      x.addEventListener('click', () => {
+        store.set('recents', store.get('recents', []).filter((r) => r !== s.recent));
+        refreshSuggest(); toast('Removed: ' + s.recent, 1500);
+        const xs = box.querySelectorAll('.sugx2'); focusEl(xs[Math.min(i, xs.length - 1)] || keyEl('a'));
+      });
+    });
+    qolHints2();
+  }
+  function qolKey2(k) { // 3 (start of pressKey): true = handled here
+    const v = qInput.value;
+    if (k === 'CLEAR' && v) { undo2 = v; toast('Cleared: Delete brings it back', 2000); return false; }
+    if (k === 'BKSP' && !v && undo2) { qInput.value = undo2; undo2 = ''; setMsg(''); refreshSuggest(); toast('Back: ' + qInput.value, 1500); return true; }
+    if (k !== 'HW' && k !== 'GO') undo2 = '';
+    return false;
+  }
+  function qolHints2() { // 4 (start of refreshSuggest, and after suggestions arrive)
+    const p = lc2(qInput.value).replace(/^\s+/, ''), nx = new Set();
+    if (p) knownCh.concat(liveOrder).flatMap((c) => [c.login, c.name]).concat(store.get('recents', []), sugNames2).forEach((n) => { n = lc2(n); if (n.length > p.length && n.startsWith(p)) nx.add(n[p.length]); });
+    $('keyboard').querySelectorAll('.key').forEach((b) => b.classList.toggle('nx2', nx.has(b.dataset.k === 'SPACE' ? ' ' : b.dataset.k)));
+    qInput.scrollLeft = qInput.scrollWidth; // a long name: the end you are typing stays in view
+  }
+  const KB2 = { azerty: 'azertyuiopqsdfghjklmwxcvbn_-.', qwerty: 'qwertyuiopasdfghjkl_zxcvbnm-.' }; // keys 11-39 (rows 2-4)
+  function setLayout2(name) { // 5
+    Array.from($('keyboard').children).slice(10, 39).forEach((b, i) => { b.dataset.k = b.textContent = KB2[name][i]; });
+    const lk = keyEl('LAY'); lk.textContent = name === 'qwerty' ? 'QW' : 'AZ'; lk.setAttribute('aria-label', 'Keyboard: ' + name.toUpperCase());
+    store.set('kbLayout', name);
+  }
+  setTimeout(() => { // after buildKeyboard (start of the app): letter keys type their current label, the layout key sits after space
+    Array.from($('keyboard').children).slice(10, 39).forEach((b) => { const n = b.cloneNode(true); n.addEventListener('click', () => pressKey(n.dataset.k)); b.replaceWith(n); });
+    const sp = keyEl('SPACE'), lay = el('button', 'key fn'); lay.type = 'button'; lay.dataset.k = 'LAY'; sp.style.gridColumn = 'span 3'; sp.after(lay);
+    lay.addEventListener('click', () => { const n = store.get('kbLayout') === 'qwerty' ? 'azerty' : 'qwerty'; setLayout2(n); toast('Keyboard: ' + n.toUpperCase(), 1500); qolHints2(); });
+    setLayout2(store.get('kbLayout') === 'qwerty' ? 'qwerty' : 'azerty');
+  }, 0);
+  function qolSort2(tw, q) { // 6
+    const ql = lc2(q).replace(/\s+/g, ''), ex = (c) => Number(chMatch2(c, ql));
+    return tw.slice().sort((a, b) => (ex(b) - ex(a)) || (Number(b.live) - Number(a.live)));
+  }
+  function markRow2([b, c]) { // 8
+    if (c.pf !== 'tw' || !c.id) return;
+    if (isTwFav(c.id)) b.querySelector('.name').appendChild(el('span', 'mk2', '★'));
+    else if (follows2(c)) { const t2 = b.querySelector('.t2'); t2.textContent = 'Following · ' + t2.textContent; }
+  }
+  const liveT2 = (b, c) => { b.querySelector('.t2').textContent = (follows2(c) ? 'Following · ' : '') + ['Live: ' + uptime(c.started), c.title || c.game].filter(Boolean).join(' · '); };
+  const follows2 = (c) => !isTwFav(c.id) && knownCh.some((x) => x.pf === 'tw' && x.id === c.id);
+  async function liveRows2(pairs, my) { // 7
+    const live = pairs.filter((p) => p[1].live && p[1].id);
+    if (!live.length) return;
+    let d; try { d = await helix('streams', { user_id: live.map((p) => p[1].id).slice(0, 100), first: 100 }); } catch (e) { return; }
+    if (my !== resSeq2) return;
+    const by = new Map((d.data || []).map((s) => [s.user_id, s]));
+    live.forEach(([b, c]) => {
+      const s = by.get(c.id); if (!s) return;
+      Object.assign(c, { viewers: s.viewer_count, started: s.started_at, title: s.title || c.title, game: s.game_name || c.game });
+      const side = b.querySelector('.side') || b.appendChild(el('div', 'side')); side.textContent = compact(s.viewer_count) + ' viewers';
+      liveT2(b, c);
+    });
+  }
+  function moreBtn2(box, q, list, last) { // 9
+    const btn = bigButton(box, 'grey', 'More results', null, async () => {
+      if (btn.disabled) return; btn.disabled = true; btn.lastChild.textContent = 'Loading…';
+      const n = Math.min(100, list.length + 20), my = resSeq2;
+      let more = []; try { more = await twSearch(q, n); } catch (e) { toast(explain(e), 2500); }
+      if (my !== resSeq2) return;
+      const have = new Set(list.map((c) => c.id)), add = qolSort2(more.filter((c) => !have.has(c.id)), q);
+      await twAvatars(add.map((c) => c.id));
+      if (my !== resSeq2) return;
+      const pairs = add.map((c) => { const r = channelRow(c, c.live ? '' : 'Offline', openChannel); btn.before(r); list.push(c); return [r, c]; });
+      pairs.forEach(markRow2); liveRows2(pairs, my);
+      const cnt = box.querySelector('.section .count'); if (cnt) cnt.textContent = String(list.length);
+      btn.disabled = false; btn.lastChild.textContent = 'More results';
+      if (!add.length) toast('More results: none', 1500);
+      if (!add.length || more.length < n || n >= 100) { const f = pairs[0] ? pairs[0][0] : btn.previousElementSibling; btn.remove(); if (view === 'results' && f) focusEl(f); return; }
+      if (view === 'results') focusEl(pairs[0][0]);
+    });
+    last.after(btn);
+  }
+  async function catSection2(box, q, my) { // 10
+    if (!twReady() || !auth) return;
+    let cats = []; try { cats = (await helix('search/categories', { query: q, first: 4 })).data || []; } catch (e) { return; }
+    if (my !== resSeq2 || !cats.length) return;
+    section(box, 'Categories', cats.length);
+    cats.forEach((g) => {
+      const r = channelRow({ pf: 'tw', name: g.name, avatar: String(g.box_art_url || '').replace(/\d+x\d+(\.\w+)$/, '104x144$1') }, 'Live channels', () => openCat2(g, q));
+      r.querySelector('.t2').textContent = 'Category'; box.appendChild(r);
+    });
+  }
+  async function openCat2(g, q) {
+    const box = $('results-feed'), my = ++resSeq2, p = { game_id: g.id, first: 30 }, lang = popLang(); if (lang) p.language = lang;
+    catMode2 = q;
+    $('results-query').innerHTML = ICON.search; $('results-query').appendChild(el('span', null, 'Category: ' + g.name));
+    skeletons(box, 1);
+    let list = [], err = null; try { list = ((await helix('streams', p)).data || []).map(streamToItem); } catch (e) { err = e; }
+    await twAvatars(list.map((c) => c.id));
+    if (my !== resSeq2) return;
+    box.textContent = '';
+    bigButton(box, 'grey', 'Back to results: ' + q, 'back', closeCat2);
+    section(box, 'Live in ' + g.name, list.length || null, true);
+    if (err) notice(box, null, explain(err)); else if (!list.length) notice(box, null, 'No live channel in this category right now.');
+    list.forEach((it) => { const r = channelRow(it, compact(it.viewers) + ' viewers', () => startPlayer(Object.assign({}, it))); markRow2([r, it]); liveT2(r, it); box.appendChild(r); });
+    if (view === 'results') focusEl(box.querySelector('.row') || box.querySelector('button'));
+  }
+  function closeCat2() { if (catMode2 === null) return; const q = catMode2; catMode2 = null; runSearch(q); }
+  window.addEventListener('keydown', (e) => { // Back in a category's list: the search results again (not the keyboard)
+    if ((e.key === 'Escape' || e.key === 'Backspace') && view === 'results' && catMode2 !== null) { e.preventDefault(); e.stopImmediatePropagation(); closeCat2(); }
+  }, true);
+  function qolResults2(box, q, list) { // 6-10 (end of runSearch)
+    const my = ++resSeq2; catMode2 = null;
+    const pairs = Array.from(box.querySelectorAll('.row')).slice(0, list.length).map((b, i) => [b, list[i]]);
+    pairs.forEach(markRow2); liveRows2(pairs, my);
+    if (list.length >= 20 && pairs.length) moreBtn2(box, q, list, pairs[pairs.length - 1][0]);
+    catSection2(box, q, my);
+  }
   // ===== QoL round 5 · area 3: Player controls and on-screen info (agent 3) =====
   // @qol5-js-3
   // ===== QoL round 5 · area 4: Live watching (agent 4) =====
