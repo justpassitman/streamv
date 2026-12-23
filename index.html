@@ -204,7 +204,9 @@
   /* QoL round 5 · area 8 */
   /* @qol5-css-8 */
   /* QoL round 5 · area 9 */
-  /* @qol5-css-9 */
+  /* @qol5-css-9: what went wrong and what to do (start failures on 2 lines, relay screen plain-words lines) */
+  #player-msg{white-space:pre-line}
+  #relay-feed .q9-line{padding:4px 14px;font-size:15px;line-height:1.4;color:#c3c9d8;white-space:normal}
   /* QoL round 5 · area 10 */
   /* @qol5-css-10 */
   .ui-mid{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;justify-content:center;align-items:center;gap:44px;pointer-events:none}
@@ -998,6 +1000,7 @@
     return d;
   }
   function explain(e) {
+    const q9 = qol9Explain(e); if (q9) return q9; // QoL round 5 area 9
     if (e.reason === 'network') return 'No internet connection.';
     if (e.reason === 'noclient') return 'Add your Twitch Client ID to config.js (see README).';
     if (e.reason === 'signedout') return 'Sign in with Twitch to see your channels.';
@@ -2863,6 +2866,7 @@
     const box = $('relay-feed'); box.textContent = '';
     const code = relayCode();
     if (!code) { notice(box, 'No Mac relay set up', 'Open StreamLens once with ?relay=<code> (the code the Mac installer shows).'); return; }
+    qol9RelayTop(box); // QoL round 5 area 9
     const out = el('div'); out.id = 'relay-out'; out.textContent = msg || 'Asking your Mac…';
     bigButton(box, 'tw', 'Test on a random live channel', null, relayTest);
     bigButton(box, '', 'Soft restart (stop encoders, clear the network guard)', null, () => relayRestart(false));
@@ -3676,6 +3680,7 @@
     $('q-btn').hidden = false; $('q-btn').textContent = dir ? 'Play direct' : 'Old player'; $('q-btn').dataset.mode = dir ? 'direct' : 'old';
     $('play-btn').innerHTML = ICON.play; retryIt = it;
     showUI(); clearTimeout(uiTimer); focusEl($('play-btn'));
+    qol9StartFail(it); // QoL round 5 area 9
   }
   setInterval(() => {
     const it = playingIt;
@@ -4986,7 +4991,105 @@
   // ===== QoL round 5 · area 8: Navigation, focus and readability on the glasses (agent 8) =====
   // @qol5-js-8
   // ===== QoL round 5 · area 9: Connection, Mac relay status and error messages (agent 9) =====
-  // @qol5-js-9
+  // @qol5-js-9: connection, Mac relay status and error messages. No request of its own to the Mac: everything reads
+  // what the app's existing lookups found; the only network check is the existing tiny StreamLens /ping (linkUp).
+  // (1) R chip: landing on it says the relay's state in words (the colour alone said little on the glasses)
+  $('relay-chip').addEventListener('focus', () => { if (Date.now() - lastNavInput < 1500) toast(relaySummary() + ' · select: details', 2500); });
+  // (2) in the menus, the relay going away (green -> red) or coming back says so once (read from the chip's own state)
+  const q9c = { cls: '', wasG: false, lost: false };
+  setInterval(() => {
+    const c = $('relay-chip'), s = c ? c.className : ''; if (s === q9c.cls) return; q9c.cls = s;
+    if (s === 'g') { q9c.wasG = true; if (q9c.lost && view !== 'player' && !document.hidden) toast('Mac relay: connected again', 2500); q9c.lost = false; return; }
+    if (s === 'r' && q9c.wasG) { q9c.wasG = false; q9c.lost = true; if (view !== 'player' && !document.hidden) toast('Mac relay: not reachable now · your Mac may be asleep or offline', 3500); }
+  }, 2000);
+  // (3) relay screen: the state in plain words with what to do (updates by itself every 2 s from the app's state),
+  // a 'Wake your Mac now' button when it isn't connected, (5) the last start in words with its slowest step and
+  // (4) 'Use the relay again now' while streams skip it after a failed start
+  const Q9_STEP = { found: 'finding the relay', lookup: 'looking for the relay', woke: 'waking your Mac', 'wake-failed': 'waking your Mac (no answer)', 'mac:source': 'Mac getting the stream', 'mac:encoder starting': 'Mac starting the encoder', 'mac:encoding': 'Mac encoding', 'mac:starting': 'Mac starting', picture: 'first picture', left: 'you left' };
+  function q9RelayState() {
+    const hm = (t) => new Date(t).toTimeString().slice(0, 5);
+    if (navigator.onLine === false) return ['Phone: no internet connection', 'Your Mac can’t be reached until the phone is back online. Nothing to do on the Mac.'];
+    if (relay.off) return ['Mac relay: switched off', 'Streams play direct until the relay is switched back to auto.'];
+    if (wakeP || (relay.resting && !relay.ok)) return ['Mac relay: waking up', 'Your Mac is starting its relay. This line updates by itself.'];
+    if (relay.ok) return ['Mac relay: connected', (relay.via === 'hub' ? 'Through the StreamLens server.' : 'Through the tunnel.') + (Date.now() < relayFailUntil ? ' Streams skip it until ' + hm(relayFailUntil) + ' after a failed start.' : ' New streams use it.')];
+    return ['Mac relay: not reachable', 'What to do: check that the Mac is awake and online (its menu bar icon), then “Wake your Mac now” or a hard restart. A stream can still play with “Play direct”.'];
+  }
+  function q9LastStart() {
+    const ls = store.get('lastStart', null); if (!ls || !ls.steps || !ls.steps.length) return '';
+    let slow = null, prev = 0;
+    for (const [k, ms] of ls.steps) { if (!slow || ms - prev > slow[1]) slow = [k, ms - prev]; prev = Math.max(prev, ms); }
+    const end = ls.steps[ls.steps.length - 1][1] / 1000, how = (ls.relay ? 'through your Mac' : 'direct') + (ls.vod ? ', video' : ', live');
+    return (ls.fail ? 'Last start: failed' + (end >= 0.5 ? ' after ' + end.toFixed(1) + ' s' : '') + ' (' + how + ') · ' + ls.fail : 'Last start: picture in ' + end.toFixed(1) + ' s (' + how + ')')
+      + (slow && slow[1] >= 500 ? ' · Slowest step: ' + (Q9_STEP[slow[0]] || slow[0]) + ' ' + (slow[1] / 1000).toFixed(1) + ' s' : '');
+  }
+  let q9Timer = 0;
+  function qol9RelayTop(box) {
+    const n = notice(box, '', ''), last = q9LastStart();
+    const paint = () => { const [t, x] = q9RelayState(); if (n.dataset.s === t + x) return; n.dataset.s = t + x; n.textContent = ''; n.appendChild(el('b', null, t)); n.appendChild(document.createTextNode(x)); };
+    paint(); clearInterval(q9Timer);
+    q9Timer = setInterval(() => { if (view !== 'relay' || !n.isConnected) { clearInterval(q9Timer); return; } paint(); }, 2000);
+    if (last) box.appendChild(el('div', 'q9-line', last));
+    if (!relay.ok && !relay.off) bigButton(box, 'tw', 'Wake your Mac now', null, () => { lastWake = 0; renderRelay('Waking your Mac…'); relayWake().then(() => { relayChip(); if (view === 'relay') renderRelay(relay.ok ? 'Your Mac answered: relay ready' : 'Your Mac did not answer the wake'); }); });
+    if (Date.now() < relayFailUntil) bigButton(box, '', 'Use the relay again now (skipped after a failed start)', null, () => { relayFailUntil = 0; relayFailWait = 0; toast('Mac relay: used again from the next stream', 2500); renderRelay(); });
+  }
+  // (6) a failed start says what to do for its cause, and (7) a failure that came from the phone having no internet
+  // says so (it read 'Twitch blocked the request' or 'Mac relay not reachable' before), then (8) starts the stream by
+  // itself once the connection is back (same backoff as the connection guard: 2 s -> 15 s, plus the 'online' event)
+  const Q9_ADVICE = [
+    [/Mac relay/, 'What to do: check that your Mac is awake and online (menu: R → details), or select “Play direct”.'],
+    [/refused/, 'What to do: this stream may be restricted (subscribers, region or age): pick another one, or “Play direct” / “Old player”.'],
+    [/offline on Kick/, 'What to do: the channel is not live now: Back to the menu.'],
+    [/blocked/, 'What to do: select ▶ to try again, or “Old player” (the platform’s own player).'],
+    [/proxy|no video after|could not load/, 'What to do: the connection may be weak: select ▶ to try again in a moment.'],
+    [/./, 'What to do: select ▶ to try again in a moment (the cause above comes from the server).']
+  ];
+  // the phone is online if the StreamLens /ping OR Twitch answers at all (a StreamLens server outage alone is not 'no internet')
+  const q9Online = async () => (await linkUp()) || (navigator.onLine !== false && await fetchT('https://gql.twitch.tv/gql', { mode: 'no-cors', cache: 'no-store' }, 4000).then(() => true, () => false));
+  async function qol9StartFail(it) {
+    const base = $('player-msg').textContent, why = lastReason || '';
+    const off = navigator.onLine === false || (!/refused|offline on Kick/.test(why) && !(await q9Online()));
+    if (current !== it || twp || retryIt !== it || view !== 'player') return;
+    if (off) { setPlayerMsg('The stream didn’t start: no internet connection on the phone (not Twitch, not your Mac).\nIt starts by itself when the connection is back.'); $('q-now').textContent = 'Waiting for the connection'; q9WaitLink(it); return; }
+    const a = Q9_ADVICE.find(([re]) => re.test(why));
+    if (a && $('player-msg').textContent === base) setPlayerMsg(base + '\n' + a[1]);
+  }
+  let q9Wait = null;
+  function q9WaitLink(it) {
+    if (q9Wait) clearTimeout(q9Wait.t);
+    const w = q9Wait = { it, ms: 2000, t: 0 };
+    w.step = async () => {
+      clearTimeout(w.t);
+      if (q9Wait !== w) return;
+      if (current !== it || retryIt !== it || twp || view !== 'player') { q9Wait = null; return; }
+      if (await q9Online()) {
+        if (q9Wait !== w || current !== it || retryIt !== it || twp || view !== 'player') return;
+        q9Wait = null; toast('Connection back · starting the stream', 2500); $('play-btn').click(); return;
+      }
+      if (q9Wait === w) { w.ms = Math.min(15000, w.ms * 2); w.t = setTimeout(w.step, w.ms); }
+    };
+    w.t = setTimeout(w.step, w.ms);
+  }
+  window.addEventListener('online', () => { if (q9Wait) q9Wait.step(); });
+  // (9) no connection / paused by the phone: the message counts how long it has been waiting
+  setInterval(() => {
+    const m = $('player-msg'), since = link.down ? link.since : link.held;
+    if (view !== 'player' || document.hidden || !since || m.hidden) return;
+    const base = m.textContent.replace(/ · Waiting: [\d:]+$/, '');
+    if (/^(No connection on the phone|Paused by the phone)/.test(base)) setPlayerMsg(base + ' · Waiting: ' + fmtTime((Date.now() - since) / 1000));
+  }, 1000);
+  // (10) menu errors: clearer causes (phone offline vs Twitch slow, Twitch down, sign-in refused), and a 'Try again
+  // now' button under the menu's 'Could not load Twitch' (it only retried every 2 min or when the phone came back online)
+  function qol9Explain(e) {
+    if (e.reason === 'network') return navigator.onLine === false ? 'No internet connection on the phone.' : 'No answer from Twitch in time: the connection is weak, or Twitch is slow.';
+    if (e.status >= 500) return 'Twitch is having trouble (error ' + e.status + '). Try again in a minute.';
+    if (e.status === 401 || e.status === 403) return 'Twitch refused the request (error ' + e.status + '): sign out and in again in Accounts.';
+    return '';
+  }
+  notice = ((orig) => function (box, title, text) {
+    const n = orig(box, title, text);
+    if (title === 'Could not load Twitch' && box === $('home-feed')) bigButton(box, 'tw', 'Try again now', null, () => { toast('Loading Twitch…', 1500); loadHome(); });
+    return n;
+  })(notice);
   // ===== QoL round 5 · area 10: Sound, battery, display-off and notices (agent 10) =====
   // @qol5-js-10
 
