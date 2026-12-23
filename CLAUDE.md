@@ -22,6 +22,14 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
    never revert a commit you didn't make unless the owner asks.
    A rebase conflict in CHANGES.md: keep every entry (newest first); in other files, keep the other session's change
    and re-apply yours on top.
+1b. Run `node tools/check.js` before every push (after the pull) and fix all it lists; GitHub runs it again after each push
+   (.github/workflows/check.yml, a red mark on the commit = fix it). It compiles everything, checks the version / time /
+   CHANGES / results.json / tuning.json rules below, and holds a ratchet (owner's order 2026-12-23, after the review that
+   unified the 12-19..12-22 changes): copy-pasted long lines and patterns that have a shared helper may only go down.
+   Reuse the helpers instead of copying code. App: curVideo(), loadRatio(bits, bps, dur), relayHas(version), memoKey(it),
+   relayInfo(health), fbReset(), RELAY_TIERS / TIER_IN_URL / tierName / relayQ. Relay: speedMeter(s, slot, encOf, minMs)
+   for encoder speed, NET_ERR, capKbps / capOn, LIVE_LEVELS / VOD_LEVELS, guardGate(), async run() (never a synchronous
+   child process: it blocks every stream). A new shared helper goes into the check's SHARED list with the pattern it replaces.
 2. Read `CHANGES.md` (newest at top) to see what other sessions changed and why. Don't undo a
    change listed there unless the owner asks; if you think it's wrong, say so in your reply instead.
 3. After every change you push, add one entry at the top of `CHANGES.md`:

@@ -1,0 +1,15 @@
+# StreamLens check (tools/check.js) after every push: compiles everything, checks the CLAUDE.md rules and the ratchet
+# against the commit before the push. A red mark on a commit = run `node tools/check.js` and fix what it lists.
+name: check
+on: push
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/check.js "${{ github.event.before }}"

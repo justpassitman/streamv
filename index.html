@@ -795,10 +795,11 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-22 h';
-  const APP_TIME = '21:20'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-23 a';
+  const APP_TIME = '05:31'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
+  const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
   const qInput = $('q');
 
   // ================= icons =================
@@ -2211,7 +2212,7 @@
     const roomy = !bw || !next.b ? buf >= 8 : bw >= next.b * 2;
     if (roomy && buf >= 5) { rampSet(ramp.idx + 1); ramp.good = 0; }
   }
-  setInterval(() => { if (view === 'player' && twp && !reloading) rampTick($('pl-box').querySelector('video')); }, 2000);
+  setInterval(() => { if (view === 'player' && twp && !reloading) rampTick(curVideo()); }, 2000);
 
   // ===== Smooth buffering for the light player =====
   // When the video runs dry it waits until 6 s are loaded before playing again (one short wait instead of
@@ -2246,7 +2247,7 @@
     const t0 = Date.now();
     const done = () => { clearInterval(wait); smooth.holding = false; try { v.playbackRate = 1; } catch (e) { /* ignore */ } if (!v.paused && v.readyState >= 3) setLoading(false); };
     const wait = setInterval(() => {
-      if (!hls || $('pl-box').querySelector('video') !== v) { done(); return; }
+      if (!hls || curVideo() !== v) { done(); return; }
       if (aheadOf(v) >= sec || Date.now() - t0 > 15000) done();
     }, 250);
   }
@@ -2274,8 +2275,11 @@
       // stretch must not make a level look lighter than its average, or the next fast scene would not fit
       rate = Math.max(rate, avg(i) / 1.05);
     } else rate = Math.max(l.bitrate * TUNE.pieceWeight, lvRate[smooth.order[i]] || 0);
-    return ((net.ttfb || 150) / 1000 + (rate * dur) / net.cap) / dur;
+    return loadRatio(rate * dur, net.cap, dur, 150);
   }
+  // how long a piece of `bits` takes to load on a `bps` link, first-byte wait included, in parts of its `dur` s of play
+  // (the one measure behind the level picker and the start checks; > 1 = slower than it plays)
+  function loadRatio(bits, bps, dur, ttfbDef = 450) { return ((net.ttfb || ttfbDef) / 1000 + bits / bps) / dur; }
   function pickLevel(pos, urgent) {
     if (!hls || pos < 0 || pos >= smooth.order.length) return;
     // Live through the Mac relay: each level is its own encoder with its own timeline, so switching inside the
@@ -2318,7 +2322,7 @@
       // 12-19 r: live through the relay, a few heavy pieces (a fast scene at a quality-capped level, up to 1.4x the
       // average) are carried by the buffer: with >= 12 s ahead, pieces up to 1.15x their play time don't change the level
       // (a level change restarts the player); the buffer drains at most ~8 s before it steps down as before
-      const vv = current && current.viaRelay && !current.vod && $('pl-box').querySelector('video');
+      const vv = current && current.viaRelay && !current.vod && curVideo();
       if (!(vv && aheadOf(vv) >= 12 && predictRatio(cur) <= 1.15)) { pickLevel(cur - 1); return; }
     }
     if (cur < smooth.order.length - 1 && now > smooth.capUntil && predictRatio(cur + 1) <= TUNE.upRatio && (hls.levels[smooth.order[cur + 1]].height || 0) <= TUNE.maxHeight) {
@@ -2389,6 +2393,8 @@
   window.addEventListener('error', (e) => { if (e && e.message) reportJsError(e.message, (e.filename || '').replace(/^.*\//, '') + ':' + e.lineno + ':' + e.colno + ' ' + ((e.error && e.error.stack) || '')); });
   window.addEventListener('unhandledrejection', (e) => { const r = e && e.reason; if (r && r.name !== 'AbortError' && r.name !== 'NotAllowedError') reportJsError('promise: ' + (r.message || r), r.stack || ''); });
   const fb = { st: [], res: [0, 0, 999], pieces: [], mac: [], stalls: 0, t0: 0, last: 0, errors: [] };
+  // one reset for the report's per-period data (12-23 review: two copies had to list every new field)
+  function fbReset() { fb.pieces = []; fb.mac = []; fb.stalls = 0; fb.st = []; fb.res = [0, 0, 999]; fb.errors = []; }
   function fbError(e) { if (!fb.t0) fb.t0 = Date.now(); if (fb.errors.length < 40) fb.errors.push(e); }
   function fbPiece(level, bytes, ttfb, total, dur) {
     if (!fb.t0) fb.t0 = Date.now();
@@ -2400,9 +2406,9 @@
   function fbSend() {
     if (fb.pieces.length < 3 && !fb.errors.length) return;
     const body = JSON.stringify({ app: 'streamlens', v: APP_VERSION, tune: TUNE.version, slow: slowLink(), cap: Math.round(net.cap), ttfb: Math.round(net.ttfb), label: 'watching', engine: (current && current.viaRelay ? 'relay-' : '') + (hls ? 'hls' : ivs ? 'ivs' : '?'),
-      audio: !!audioLabel, snd: (() => { try { const v = $('pl-box').querySelector('video'); return { vol: v ? +v.volume.toFixed(2) : null, muted: v ? v.muted : null, paused: v ? v.paused : null, want: wantVol(), lock: muteLock, boost: !!boost.gain, tap: needsSoundTap }; } catch (e) { return null; } })(), secs: Math.round((Date.now() - (fb.last || fb.t0)) / 1000), stalls: fb.stalls, st: fb.st, res: fb.res[0] ? [+(fb.res[1] / fb.res[0]).toFixed(1), +fb.res[2].toFixed(1)] : null, // reserve in s: average, lowest
+      audio: !!audioLabel, snd: (() => { try { const v = curVideo(); return { vol: v ? +v.volume.toFixed(2) : null, muted: v ? v.muted : null, paused: v ? v.paused : null, want: wantVol(), lock: muteLock, boost: !!boost.gain, tap: needsSoundTap }; } catch (e) { return null; } })(), secs: Math.round((Date.now() - (fb.last || fb.t0)) / 1000), stalls: fb.stalls, st: fb.st, res: fb.res[0] ? [+(fb.res[1] / fb.res[0]).toFixed(1), +fb.res[2].toFixed(1)] : null, // reserve in s: average, lowest
       bw: Math.round(net.bw), best: Math.round(net.best), gs: gsInfo(), av1: !!(current && current.av1), pf: current ? current.pf : '', vod: !!(current && current.vod), errors: fb.errors, pieces: fb.pieces, cols: ['height', 'bytes', 'ttfbMs', 'totalMs', 'durS'], mac: fb.mac.length ? fb.mac : undefined /* Mac->server per piece: kb/s, ms, KB */ });
-    fb.pieces = []; fb.mac = []; fb.stalls = 0; fb.st = []; fb.res = [0, 0, 999]; fb.errors = []; fb.last = Date.now();
+    fbReset(); fb.last = Date.now();
     try { fetch(FEEDBACK_URL, { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'text/plain' } }).catch(() => {}); } catch (e) { /* ignore */ }
   }
   function netTick() {
@@ -2416,7 +2422,7 @@
     if (net.samples < 2 || !L.length) { dot.className = ''; return; }
     const now = Date.now();
     net.stalls = net.stalls.filter((t) => now - t < 60000);
-    const v = $('pl-box').querySelector('video');
+    const v = curVideo();
     let ahead = 0;
     try { ahead = hls && v ? aheadOf(v) : ivs ? ivs.getBufferDuration() : 0; } catch (e) { /* ignore */ }
     if (hls && v && !v.paused && playT0 && now - playT0 > 15000) { fb.res[0]++; fb.res[1] += ahead; fb.res[2] = Math.min(fb.res[2], ahead); }
@@ -2435,7 +2441,7 @@
     if (viaR) {
       // relay: green = the best level for the glasses (600x338 30 fps) with a full reserve and downloads well ahead
       // (room to spare on an outside link); orange = a lighter level or a reserve not full yet; red = cuts likely
-      let tier = -1; try { const lv = hls && hls.levels[hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel]; const m = lv && String(lv.uri || (Array.isArray(lv.url) ? lv.url[0] : lv.url) || '').match(/\/a?(lo|hi|max|top|ultra)n?\//); if (m) tier = RELAY_TIERS.indexOf(m[1]); } catch (e) { /* ignore */ }
+      let tier = -1; try { const lv = hls && hls.levels[hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel]; const m = lv && String(lv.uri || (Array.isArray(lv.url) ? lv.url[0] : lv.url) || '').match(TIER_IN_URL); if (m) tier = RELAY_TIERS.indexOf(m[1]); } catch (e) { /* ignore */ }
       if (tier < 0) tier = relayTierIndex();
       if (c === 'r' || (tier === 0 && ahead < full / 2)) c = 'r';
       else if (c === 'g' && (tier < 2 || net.ratio > 0.75)) c = 'o';
@@ -2472,7 +2478,7 @@
     const m = $('load-msg');
     if ($('spinner').hidden || view !== 'player') { m.hidden = true; return; }
     if (document.hidden) return; // display off: nothing to show, skip the 4-a-second work (battery)
-    const v = $('pl-box').querySelector('video');
+    const v = curVideo();
     const now = performance.now();
     const pr = dl.prog;
     const speed = net.cap || tm.speed;                       // bits per second
@@ -2539,7 +2545,7 @@
 
   function onPlayBlocked() {
     // The glasses refused sound: play muted and ask for one press of Vol+.
-    const v = $('pl-box').querySelector('video'); if (!v) return;
+    const v = curVideo(); if (!v) return;
     if (ivs) { try { ivs.setMuted(true); ivs.play(); } catch (e) { /* ignore */ } } else { v.muted = true; v.play().catch(() => {}); }
     needsSoundTap = true;
     toast('Select Vol+ for sound', 3500); showUI(); focusEl($('vup-btn'));
@@ -2689,6 +2695,8 @@
     relayLookup = relayLookupRun(code).finally(() => { relayLookup = null; });
     return relayLookup;
   }
+  // what a relay /health answer says about the Mac (one place for both lookup paths)
+  function relayInfo(hj) { relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.vt = hj.vt || ''; relay.av1 = !!hj.av1; relay.guard = +hj.guard || 0; }
   async function relayLookupRun(code) {
     let ok = false, lookupUrl = ''; // relay.ok changes only once the answer is in (it is read meanwhile)
     const t0 = relay.t; // a wake answered meanwhile ('ready hub', see relayWake) is newer: a 'no' from this look must not undo it
@@ -2697,7 +2705,7 @@
     try {
       const hb = 'https://streamlens.sy91es.workers.dev/hub/' + code;
       const h = await fetchT(hb + '/health?k=' + code, {}, 4000);
-      if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.vt = hj.vt || ''; relay.av1 = !!hj.av1; relay.guard = +hj.guard || 0; if (!hj.paused) { relay.url = hb; relay.via = 'hub'; relay.enc = hj.enc || ''; relay.ok = true; return hb; } }
+      if (h.ok) { const hj = await h.json(); relayInfo(hj); if (!hj.paused) { relay.url = hb; relay.via = 'hub'; relay.enc = hj.enc || ''; relay.ok = true; return hb; } }
     } catch (e) { /* older relay or Mac not connected: the tunnel below */ }
     try {
       const r = await fetchT('https://streamlens.sy91es.workers.dev/relay?code=' + code, {}, 5000);
@@ -2706,7 +2714,7 @@
       if (j && j.url && !relay.off) {
         lookupUrl = j.url;
         const h = await fetchT(j.url + '/health?k=' + code, {}, 5000);
-        if (h.ok) { const hj = await h.json(); relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.vt = hj.vt || ''; relay.av1 = !!hj.av1; relay.guard = +hj.guard || 0; relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; relay.via = 'tunnel'; ok = true; relay.enc = hj.enc || ''; } }
+        if (h.ok) { const hj = await h.json(); relayInfo(hj); relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; relay.via = 'tunnel'; ok = true; relay.enc = hj.enc || ''; } }
       }
     } catch (e) { if (lookupUrl) { relay.failN = relay.failUrl === lookupUrl ? (relay.failN || 0) + 1 : 1; relay.failUrl = lookupUrl; if (relay.failN >= 2) relay.deadUrl = lookupUrl; } /* two misses in a row (one slow answer through the tunnel is not a dead address):  registered address unreachable from here: the next wake asks the Mac for a new one (it only does so if it is awake with that address) */ }
     if (ok || relay.t === t0) relay.ok = ok;
@@ -2854,15 +2862,16 @@
   // below the link (12-18: starts at lo/hi with the link at 0.63-0.67 Mb/s, reports 514-527), so every reopen climbed
   // lo -> hi -> max again: 2 min of a poorer picture and 2 extra restarts. Now: the level this live stream last played
   // at (10 min memory), else the remembered relay link speed measured like the limits it is compared with.
+  const memoKey = (it) => it.pf + '/' + String(it.login || '').toLowerCase(); // a live channel, as the level memory keys it
   function relayTierMemo(it) {
     const m = store.get('relayTierMemo', null);
-    return m && it && !it.vod && m.k === it.pf + '/' + String(it.login || '').toLowerCase() && Date.now() - m.t < 600000 && m.pos >= 0 && m.pos <= 4 ? m.pos : -1; // 12-19 o: top/ultra remembered too (was <= 2: a stream at top restarted at the link-speed guess)
+    return m && it && !it.vod && m.k === memoKey(it) && Date.now() - m.t < 600000 && m.pos >= 0 && m.pos <= 4 ? m.pos : -1; // 12-19 o: top/ultra remembered too (was <= 2: a stream at top restarted at the link-speed guess)
   }
   // 12-22 d: the memory also keeps what this stream's pieces really weighed at that level ('rate', bits/s, from its
   // pieces), kept while the level stays the same, so the next start can check that weight against the link
   function relayTierRemember(it, pos, rate) {
     if (!it || it.vod || !it.login) return;
-    const k = it.pf + '/' + String(it.login).toLowerCase(), m = store.get('relayTierMemo', null);
+    const k = memoKey(it), m = store.get('relayTierMemo', null);
     const keep = m && m.k === k && m.pos === pos && m.rate > 0 ? m.rate : 0;
     store.set('relayTierMemo', { k, pos, t: Date.now(), rate: rate > 0 ? Math.round(keep ? keep * 0.6 + rate * 0.4 : rate) : keep || undefined });
   }
@@ -2897,17 +2906,18 @@
   function relayStartFitsGuess(it, pos) {
     const L = +store.get('relayStartLink', 0) || 0, kb = (store.get('relayTierKB', {}) || {})[relayTierKey(it, pos)] || 0;
     if (!L || !kb) return true;
-    return ((net.ttfb || 450) / 1000 + kb * 8000 / L) / 4 <= TUNE.downRatio;
+    return loadRatio(kb * 8000, L, 4) <= TUNE.downRatio;
   }
   function relayStartFits(it, pos) {
     const m = store.get('relayTierMemo', null), L = net.cap || net.capRelay || 0;
-    if (!m || !it || m.k !== it.pf + '/' + String(it.login || '').toLowerCase() || m.pos !== pos || !(m.rate > 0) || !L) return true;
-    return ((net.ttfb || 450) / 1000 + m.rate * 4 / L) / 4 <= TUNE.downRatio;
+    if (!m || !it || m.k !== memoKey(it) || m.pos !== pos || !(m.rate > 0) || !L) return true;
+    return loadRatio(m.rate * 4, L, 4) <= TUNE.downRatio;
   }
   // 'top' (12-19 h, relay 2026-12-19 d on): max's 600x338 30 fps with 1.6x the data, live only, asked for only when the
   // link through the Mac measures >= relayTopMbps; an older relay has no top, so it is never asked for one
-  const relayTop = () => String(relay.v || '') >= '2026-12-19 d';
-  const relayUltra = () => String(relay.v || '') >= '2026-12-19 g'; // 'ultra' (12-19 k): 400 kb/s video from relay 12-19 n (was 450), live only
+  const relayHas = (v) => String(relay.v || '') >= v; // the Mac's relay is this version or newer
+  const relayTop = () => relayHas('2026-12-19 d');
+  const relayUltra = () => relayHas('2026-12-19 g'); // 'ultra' (12-19 k): 400 kb/s video from relay 12-19 n (was 450), live only
   // 12-22 c: the stream asked about is passed in. The card prepared on the home screen (relayPrewarm) was sized with
   // 'current', which is empty there, so the remembered level of THAT channel was ignored: a channel last played at
   // ultra was prepared at the link-speed guess, then opened at ultra, and the Mac threw the prepared encoder away and
@@ -2924,6 +2934,7 @@
     return g;
   }
   const RELAY_TIERS = ['lo', 'hi', 'max', 'top', 'ultra'];
+  const TIER_IN_URL = new RegExp('/a?(' + RELAY_TIERS.join('|') + ')n?/'); // a relay level in a list's address (a = AV1, n = no Mac sharpening)
   // AV1 live through the relay (12-19 i): the same levels in ~20% less data for the same picture. Only when the Mac
   // passed its AV1 test (relay /health av1), these glasses decode AV1 in hardware (av1Caps), it is a live stream, and
   // no AV1 decoding error happened in the last 24 h (then HEVC, by itself).
@@ -2960,7 +2971,7 @@
   }
   // the Mac leaves out its own sharpening when these glasses sharpen the picture themselves and have done so well
   // (gsProven, relay 2026-12-19 f on): 'n' levels, no data spent on sharpening
-  const nsUsable = () => gsProven() && String(relay.v || '') >= '2026-12-19 f';
+  const nsUsable = () => gsProven() && relayHas('2026-12-19 f');
   const tierName = (it, i) => (it && it.av1 ? 'a' : '') + RELAY_TIERS[i] + (it && it.ns ? 'n' : '');
   const relayQ = (it) => (it && it.av1 ? '&c=av1' : '') + (it && it.ns ? '&ns=1' : '');
   let lastWarm = '', warmDone = null; // warmDone (12-22 c): the last live card prepared on the Mac, its level and time, for the start report
@@ -3195,8 +3206,9 @@
             // age ms), sent with the report next to the pieces' own speed at the glasses: Mac upload vs glasses link
             if (it.viaRelay && fb.mac.length < 60) { const nd = d.networkDetails; let h = null; try { h = nd && (nd.macUp !== undefined ? nd.macUp : nd.getResponseHeader ? nd.getResponseHeader('X-Mac-Up') : nd.headers && nd.headers.get('X-Mac-Up')); } catch (e) { /* not exposed */ } const a = String(h || '').split(',').map(Number); if (a.length === 4 && a.every((x) => x >= 0) && a[3] < 30000) fb.mac.push(a.slice(0, 3)); }
             learn('pieceKB', (st.loaded || 0) / 1000, 0.2); if (ld.first) learn('ttfb', (ld.first - ld.start) / 1000, 0.2); if (net.cap) learn('speed', net.cap, 0.1);
-            if (d.frag.duration > 0.5 && (st.loaded || st.total)) { const r = (st.loaded || st.total) * 8 / d.frag.duration; lvRate[d.frag.level] = lvRate[d.frag.level] ? lvRate[d.frag.level] * 0.6 + r * 0.4 : r; if (it.viaRelay && !it.vod && current === it && !audioMode && d.frag.duration >= 3.5) relayTierRemember(it, smooth.pos, r); }
-            if (it.viaRelay && !it.vod && current === it && !audioMode && d.frag.duration >= 3.5) relayStartLearn(it, st.loaded || st.total || 0, ld.first ? ld.end - ld.first : 0);
+            const relayPiece = it.viaRelay && !it.vod && current === it && !audioMode && d.frag.duration >= 3.5; // a full live piece from the Mac
+            if (d.frag.duration > 0.5 && (st.loaded || st.total)) { const r = (st.loaded || st.total) * 8 / d.frag.duration; lvRate[d.frag.level] = lvRate[d.frag.level] ? lvRate[d.frag.level] * 0.6 + r * 0.4 : r; if (relayPiece) relayTierRemember(it, smooth.pos, r); }
+            if (relayPiece) relayStartLearn(it, st.loaded || st.total || 0, ld.first ? ld.end - ld.first : 0);
             fbPiece(d.frag.level, st.loaded || st.total || 0, (ld.first || 0) - (ld.start || 0), (ld.end || 0) - (ld.start || 0), d.frag.duration || 0);
           } catch (e) { /* ignore */ }
         });
@@ -3374,7 +3386,7 @@
   // back after a gap: nothing counts as a failure, and a live stream jumps to the live point in place
   function afterGap(secs) {
     const now = Date.now(); lastProgress = now; stallSince = 0; autoResumes = []; relayProbeAt = now; relayFixAt = now; netFails = [];
-    const it = playingIt, v = $('pl-box').querySelector('video');
+    const it = playingIt, v = curVideo();
     if (!it || !v) return;
     if (!it.vod && secs > 6) goLive(v);
     try { twp.play(); } catch (e) { /* ignore */ }
@@ -3425,7 +3437,7 @@
   // plays and loads on; at once if its reserve runs low, after 15 s at the latest
   async function levelReady(it, u) {
     let done = false; const t0 = Date.now();
-    const low = () => { const v = $('pl-box').querySelector('video'); return !v || aheadOf(v) < 5; };
+    const low = () => { const v = curVideo(); return !v || aheadOf(v) < 5; };
     (async () => {
       while (!done) {
         try { const r = await fetchT(u, {}, 10000); if (r.ok && ((await r.text()).match(/\.m4s/g) || []).length >= 3) done = true; } catch (e) { /* asked again */ }
@@ -3443,11 +3455,11 @@
     reloading = true; lastReload = Date.now(); stallSince = 0; relay.t = 0;
     const gen = ++reloadGen;
     fbSend(); // pieces so far belong to the engine that played them (relay <-> direct switches mixed them before)
-    if (it.vod) { try { const v = $('pl-box').querySelector('video'); if (v && v.currentTime > 5) savePos(it.vid, v.currentTime, seekDur()); } catch (e) { /* ignore */ } }
+    if (it.vod) { try { const v = curVideo(); if (v && v.currentTime > 5) savePos(it.vid, v.currentTime, seekDur()); } catch (e) { /* ignore */ } }
     const vol = (() => { try { return twp.getVolume(); } catch (e) { return null; } })();
     handEnd(); swapGap = -1; reloadWhy = why; smooth.switching = 0;
     { // keep the old picture and sound while the new player gets ready
-      const v = $('pl-box').querySelector('video');
+      const v = curVideo();
       if (hls && v && !it.vod && !audioOnly() && !v.paused && !smooth.holding && !/HEVC/.test(why) && aheadOf(v) > 1) {
         try { hls.stopLoad(); handover = { v, h: hls, dry: 0 }; hls = null; } catch (e) { handover = null; }
       }
@@ -3566,7 +3578,7 @@
   setInterval(() => {
     const it = playingIt;
     if (!it || !twp || reloading || view !== 'player' || current !== it) return;
-    const v = $('pl-box').querySelector('video'); if (!v || v.ended) return;
+    const v = curVideo(); if (!v || v.ended) return;
     const now = Date.now();
     if (link.down) return; // no connection on the phone: the connection guard holds and resumes
     // 1) unwanted pause
@@ -3811,7 +3823,7 @@
 
   function destroyPlayer() {
     reloadGen++; reloading = false; handEnd(); reloadWhy = ''; smooth.switching = 0; playT0 = 0; pfClear();
-    fbSend(); fb.pieces = []; fb.mac = []; fb.stalls = 0; fb.st = []; fb.res = [0, 0, 999]; fb.errors = []; fb.t0 = 0; fb.last = 0; // a short stream's data never spills into the next one's report
+    fbSend(); fbReset(); fb.t0 = 0; fb.last = 0; // a short stream's data never spills into the next one's report
     for (const k in lvRate) delete lvRate[k]; relayTierPref = -1; relaySwitchAt = 0;
     net.aheadHist = []; net.stalls = []; net.bw = 0; net.cap = 0; net.ttfb = 0; net.ratio = 0; net.samples = 0; $('net-dot').hidden = true;
     playingIt = null; stallSince = 0; ramp.on = false; smooth.holding = false; smooth.capUntil = 0; smooth.top = -1;
@@ -3819,7 +3831,7 @@
     try { if (twp) twp.pause(); } catch (e) { /* ignore */ }
     if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } hls = null; }
     if (ivs) { try { ivs.delete(); } catch (e) { /* ignore */ } ivs = null; }
-    const vv = $('pl-box').querySelector('video'); if (vv) { try { vv.removeAttribute('src'); vv.load(); } catch (e) { /* ignore */ } }
+    const vv = curVideo(); if (vv) { try { vv.removeAttribute('src'); vv.load(); } catch (e) { /* ignore */ } }
     twp = null;
     setLoading(false);
     $('pl-box').textContent = '';
@@ -3861,7 +3873,7 @@
   const SEEK_STEPS = [10, 30, 60, 120, 300, 600, 900];
   const sk = { dir: 0, idx: 0, t: 0, target: null, timer: null };
   let seekAt = 0;
-  function seekDur() { let d = 0; try { d = twp.getDuration(); } catch (e) { /* ignore */ } if (!isFinite(d) || !d) { const v = $('pl-box').querySelector('video'); try { d = v.seekable.end(v.seekable.length - 1); } catch (e) { d = current.seconds || 0; } } return d || current.seconds || 0; }
+  function seekDur() { let d = 0; try { d = twp.getDuration(); } catch (e) { /* ignore */ } if (!isFinite(d) || !d) { const v = curVideo(); try { d = v.seekable.end(v.seekable.length - 1); } catch (e) { d = current.seconds || 0; } } return d || current.seconds || 0; }
   function fmtStep(s) { return s < 60 ? s + ' s' : (s / 60) + ' min'; }
   function seekStep(dir) {
     if (!twp || !current || !current.vod) return;
@@ -3885,7 +3897,7 @@
     const t = sk.target; sk.target = null;
     seekAt = Date.now(); stallSince = 0; load.stage = 'Loading the new spot';
     // stop a running reserve-hold first, then jump
-    const v = $('pl-box').querySelector('video'); if (v && smooth.holding) { try { v.playbackRate = 1; } catch (e) { /* ignore */ } }
+    const v = curVideo(); if (v && smooth.holding) { try { v.playbackRate = 1; } catch (e) { /* ignore */ } }
     try { twp.seek(t); } catch (e) { /* ignore */ }
     if (current && current.vod) savePos(current.vid, t, seekDur(), 'user');
     try { if (v && v.paused && !userPaused) twp.play(); } catch (e) { /* ignore */ }
@@ -3912,7 +3924,7 @@
   // ===== Mute: stays muted whatever happens (new stream, Vol+, restarts) until you press it again =====
   let muteLock = !!store.get('muteLock', false);
   function applyMute() {
-    const v = $('pl-box').querySelector('video');
+    const v = curVideo();
     if (v) v.muted = muteLock;
     if (handover) handover.v.muted = muteLock;
     try { if (twp) twp.setMuted(muteLock); } catch (e) { /* ignore */ }
@@ -3939,7 +3951,7 @@
   let streamVol = START_VOL;
   function wantVol() { return Math.max(0.05, Math.min(1, streamVol)); } // never 0: silence is the mute button
   function applyVolLock() {
-    const v = $('pl-box').querySelector('video');
+    const v = curVideo();
     if (v && !boost.gain && Math.abs(v.volume - wantVol()) > 0.004) v.volume = wantVol();
     try { if (twp && !boost.gain && Math.abs(twp.getVolume() - wantVol()) > 0.004) twp.setVolume(wantVol()); } catch (e) { /* ignore */ }
   }
@@ -3954,7 +3966,7 @@
     if (needsSoundTap) { needsSoundTap = false; try { if (boost.ctx) boost.ctx.resume(); twp.setMuted(false); twp.play(); } catch (e) { /* ignore */ } toast('Sound on', 1200); return; }
     try {
       twp.setMuted(false);
-      const vid = $('pl-box').querySelector('video');
+      const vid = curVideo();
       // Vol+ at 100%: switch this stream to the booster (up to 200%)
       if (d > 0 && !boost.gain && vid && vid.volume >= 0.99) {
         setupBoost(vid, true);

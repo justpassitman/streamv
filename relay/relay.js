@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-22 b';
-const VERSION_TIME = '18:20'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-23 a';
+const VERSION_TIME = '05:31'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -72,11 +72,14 @@ const ENCODER = CONF.encoder || pickEncoder();
 // encodes faster (3.5x vs 2.5x real time). Live only. Used only when (1) this Mac's ffmpeg passed a 1 s local test
 // encode with these exact settings (no network; once, at start; /health 'av1') and (2) the glasses decode AV1 in
 // hardware (the app checks); the app asks with ?c=av1. Videos keep HEVC.
-for (const n of ['lo', 'hi', 'max', 'top', 'ultra']) TIERS['a' + n] = { ...TIERS[n], av1: true };
+const LIVE_LEVELS = ['lo', 'hi', 'max', 'top', 'ultra'], VOD_LEVELS = ['lo', 'hi', 'max']; // lowest first (videos: no top/ultra, their encoder is the bottleneck)
+for (const n of LIVE_LEVELS) TIERS['a' + n] = { ...TIERS[n], av1: true };
 // 'n' levels (12-19 f): the same without this Mac's sharpening, for glasses that sharpen the picture themselves (app
 // 12-19 j, a GPU filter on the glasses: no data). Sharpening before encoding spends bits on the detail it amplifies;
 // without it those bits go to real detail. The app asks for them (?ns=1) only once its own sharpening has run well.
 for (const n of Object.keys(TIERS)) if (!TIERS[n].audio) TIERS[n + 'n'] = { ...TIERS[n], ns: true };
+// quality-capped AV1 (top/ultra): on when this Mac proved it keeps the cap; the cap is 1.4x the level's video rate
+const capKbps = (t) => Math.round(t.vb * 1.4), capOn = (t) => !!(t.av1 && t.crf && av1Cap === true && CONF.av1Crf !== false);
 let av1Ok = false, av1Cap = null; // av1Cap: this Mac's SVT-AV1 keeps a quality-capped encode under its cap (null = not checked yet)
 function av1CapTest() {
   // 3 s of hard (noisy, moving) picture at top's capped settings: the option must be understood (no 'Error parsing
@@ -88,8 +91,8 @@ function av1CapTest() {
     p.stderr.on('data', (d) => { err += d; });
     p.on('exit', (c) => {
       let kb = 0; try { kb = fs.statSync(f).size * 8 / 3 / 1000; fs.rmSync(f, { force: true }); } catch (e) { /* none */ }
-      av1Cap = c === 0 && !/Error parsing option|Unrecognized|not found/i.test(err) && kb > 0 && kb <= t.vb * 1.4 * 1.25;
-      log('AV1 quality cap test:', av1Cap ? 'ok' : 'not kept, fixed rate stays', '(' + Math.round(kb) + ' kb/s for a ' + Math.round(t.vb * 1.4) + ' cap' + (err.split('\n').filter((l) => l.trim() && !/^Svt\[info\]/.test(l)).join(' ').slice(-160)) + ')');
+      av1Cap = c === 0 && !/Error parsing option|Unrecognized|not found/i.test(err) && kb > 0 && kb <= capKbps(t) * 1.25;
+      log('AV1 quality cap test:', av1Cap ? 'ok' : 'not kept, fixed rate stays', '(' + Math.round(kb) + ' kb/s for a ' + capKbps(t) + ' cap' + (err.split('\n').filter((l) => l.trim() && !/^Svt\[info\]/.test(l)).join(' ').slice(-160)) + ')');
     });
     p.on('error', () => { av1Cap = false; });
   } catch (e) { av1Cap = false; }
@@ -149,7 +152,7 @@ function videoArgs(t, gopSec, live, preset, capTest) {
     // measured live (bigCheck) and gets preset 11 for that stream ('big-source-step').
     const pr = live ? (preset === 'veryfast' ? '11' : '9') : '8';
     // quality-capped (see TIERS top/ultra): only once this Mac's encoder proved it keeps the cap (av1Cap, checked at start)
-    if (live && t.crf && (capTest || (av1Cap === true && CONF.av1Crf !== false))) return [...common, '-c:v', 'libsvtav1', '-preset', pr, '-crf', String(t.crf), '-g', gop, '-svtav1-params', `rc=0:tune=0:lookahead=30:enable-tf=0:mbr=${Math.round(t.vb * 1.4)}`];
+    if (live && t.crf && (capTest || capOn(t))) return [...common, '-c:v', 'libsvtav1', '-preset', pr, '-crf', String(t.crf), '-g', gop, '-svtav1-params', `rc=0:tune=0:lookahead=30:enable-tf=0:mbr=${capKbps(t)}`];
     return [...common, '-c:v', 'libsvtav1', '-preset', pr, '-b:v', t.vb + 'k', '-g', gop, '-svtav1-params', `rc=1:tune=0:lookahead=${live ? 30 : 60}${live ? ':enable-tf=0' : ''}`];
   }
   if (ENCODER === 'libx265') {
@@ -490,22 +493,28 @@ async function sampleTick(s) {
   s.sampling = true; s.sampled = i;
   try {
     const dir = path.join(WORK, 'sample'); fs.mkdirSync(dir, { recursive: true });
-    const both = path.join(dir, 'piece.mp4'), enc = path.join(dir, 'enc.png'), ref = path.join(dir, 'ref.png');
+    const both = path.join(dir, 'piece.mp4'), ref = path.join(dir, 'ref.png');
     fs.writeFileSync(both, Buffer.concat([fs.readFileSync(path.join(s.dir, 'init.mp4')), fs.readFileSync(piece)]));
     fs.copyFileSync(path.join(s.dir, 'ref_' + i + '.png'), ref);
     const bytes = fs.statSync(piece).size, at = Math.round(SAMPLE_AT * s.tier.fps / 30);
     // the piece starts with an open-GOP keyframe whose leading frames are dropped when it is decoded alone, so the
     // frame index can shift by a few: compare the reference with frames at-8..at+8 and keep the best match
-    const lo = Math.max(0, at - 8), slog = path.join(dir, 'ssim.log'); fs.rmSync(slog, { force: true });
-    let r = await run(['-loglevel', 'error', '-i', both, '-loop', '1', '-i', ref, '-lavfi', `[0:v:0]select='between(n\\,${lo}\\,${at + 8})',setpts=N/TB/30[e];[1:v]setpts=N/TB/30[r];[e][r]ssim=stats_file=${slog.replace(/[\\:']/g, '\\$&')}:shortest=1`, '-f', 'null', '-']);
-    const rows = (() => { try { return fs.readFileSync(slog, 'utf8').trim().split('\n'); } catch (e) { return []; } })()
-      .map((l) => ({ n: +((l.match(/n:(\d+)/) || [])[1] || 0), all: +((l.match(/All:([\d.]+)/) || [])[1] || 0) }));
+    // one pass (12-23 review: was three ffmpeg runs): SSIM and PSNR of each candidate frame against the reference, and
+    // the candidates themselves as pictures (c_1.png = the frame of stats line n:1), so the best match needs no second decode.
+    // PSNR in RGB, as before (the old pass compared two PNGs), so its numbers stay comparable with older samples
+    const lo = Math.max(0, at - 8), slog = path.join(dir, 'ssim.log'), plog = path.join(dir, 'psnr.log'), qf = (f) => f.replace(/[\\:']/g, '\\$&');
+    for (const f of fs.readdirSync(dir)) if (/^(ssim|psnr)\.log$|^c_\d+\.png$/.test(f)) fs.rmSync(path.join(dir, f), { force: true });
+    const r = await run(['-loglevel', 'error', '-i', both, '-loop', '1', '-i', ref, '-filter_complex',
+      `[0:v:0]select='between(n\\,${lo}\\,${at + 8})',setpts=N/TB/30,split=3[e1][e2][e3];[1:v]setpts=N/TB/30,split[r1][r2];[e1][r1]ssim=stats_file=${qf(slog)}:shortest=1[o1];[e2]format=rgb24[e4];[r2]format=rgb24[r4];[e4][r4]psnr=stats_file=${qf(plog)}:shortest=1[o2]`,
+      '-map', '[o1]', '-f', 'null', '-', '-map', '[o2]', '-f', 'null', '-', '-map', '[e3]', '-fps_mode', 'passthrough', '-start_number', '1', path.join(dir, 'c_%d.png')]);
+    const stat = (f, re) => (() => { try { return fs.readFileSync(f, 'utf8').trim().split('\n'); } catch (e) { return []; } })()
+      .map((l) => ({ n: +((l.match(/n:(\d+)/) || [])[1] || 0), v: (l.match(re) || [])[1] }));
+    const rows = stat(slog, /All:([\d.]+)/).map((x) => ({ n: x.n, all: +x.v || 0 }));
     if (!rows.length) throw new Error('compare: ' + r.err.slice(-200));
-    const best = rows.reduce((a, b) => (b.all > a.all ? b : a));
-    r = await run(['-loglevel', 'error', '-y', '-i', both, '-map', '0:v:0', '-vf', `select='eq(n\\,${lo + best.n - 1})'`, '-frames:v', '1', enc]);
-    if (r.c !== 0 || !fs.existsSync(enc)) throw new Error('decode: ' + r.err.slice(-200));
-    r = await run(['-loglevel', 'info', '-i', enc, '-i', ref, '-lavfi', '[0:v][1:v]psnr', '-f', 'null', '-']);
-    const ssim = best.all, psnr = +((r.err.match(/average:([\d.]+|inf)/) || [])[1] || 0);
+    const best = rows.reduce((a, b) => (b.all > a.all ? b : a)), enc = path.join(dir, 'c_' + best.n + '.png');
+    if (!fs.existsSync(enc)) throw new Error('decode: ' + r.err.slice(-200));
+    const pv = (stat(plog, /psnr_avg:([\d.]+|inf)/).find((x) => x.n === best.n) || {}).v;
+    const ssim = best.all, psnr = +pv || 0;
     const jpg = async (f) => { const o = f.replace('.png', '.jpg'); for (const q of ['2', '4', '7']) { await run(['-loglevel', 'error', '-y', '-i', f, '-q:v', q, o]); const b = fs.readFileSync(o); if (b.length < 150000) return b.toString('base64'); } return ''; }; // 12-19 m: was q 4 and < 45 KB, so detailed frames came without pictures
     const encJ = await jpg(enc), refJ = await jpg(ref);
     s.sampleAt = Date.now();
@@ -534,12 +543,27 @@ setInterval(() => {
 // otherwise the download is starving it -> this stream's source one rung lower. Restart right away (the glasses'
 // next request starts it; hls.js retries meanwhile). Each step is reported ('big-source-step').
 function stepDown(s, why, cause, extra) {
-  const p = prefOf(s.key), from = { h: s.srcInfo && s.srcInfo.h, preset: p.preset || 'fast' };
+  const p = prefOf(s.key), from = { h: s.srcInfo && s.srcInfo.h, preset: p.preset || 'normal' };
   if (cause === 'cpu' && p.preset !== 'veryfast') p.preset = 'veryfast';
   else p.capH = (s.srcInfo && s.srcInfo.h > 720) ? 720 : 480;
   p.downAt = Date.now(); p.stops = [];
   log('big source: ' + why + ' (' + cause + '): ' + (cause === 'cpu' && p.capH === from.h ? 'preset ' + from.preset + ' -> ' + p.preset : 'source ' + from.h + 'p -> ' + p.capH + 'p max') + ' for this stream');
-  report('big-source-step', { key: s.key, why: String(why).slice(0, 200), cause, from, to: { capH: p.capH, preset: p.preset || 'fast' }, src: s.srcInfo, upSec: Math.round((Date.now() - s.started) / 1000), ...extra });
+  report('big-source-step', { key: s.key, why: String(why).slice(0, 200), cause, from, to: { capH: p.capH, preset: p.preset || 'normal' }, src: s.srcInfo, upSec: Math.round((Date.now() - s.started) / 1000), ...extra });
+}
+// One speed meter for the encoders (12-23 review): seconds of output made and CPU seconds ffmpeg used over a window
+// of at least minMs. Reads the output and runs 'ps' (synchronous) only when a window starts or ends: before, both checks
+// below ran 'ps' on every call (every 3-4 s per encoder, blocking the relay while it served pieces) and threw it away
+// until their window (8 / 20 s) was over. Returns null until a window is complete; a new encoder starts a new window
+// (and drops what the caller kept in the slot, like bigCheck's count of slow windows).
+function speedMeter(s, slot, encOf, minMs) {
+  const now = Date.now(), m = s[slot];
+  if (m && m.ff === s.ff && now - m.at < minMs) return null;
+  const enc = encOf(), cpu = cpuSecOf(s.ff.pid);
+  const same = m && m.ff === s.ff;
+  s[slot] = { ...(same ? m : {}), ff: s.ff, at: now, enc, cpu };
+  if (!same) return null;
+  const wall = (now - m.at) / 1000;
+  return { wall, enc, speed: (enc - m.enc) / wall, cores: (cpu - m.cpu) / wall };
 }
 function livePieces(s) { // highest piece number written so far (+1), from the files themselves
   let n = 0; try { for (const f of fs.readdirSync(s.dir)) { const m = /^s(\d+)\.m4s$/.exec(f); if (m && +m[1] + 1 > n) n = +m[1] + 1; } } catch (e) { /* gone */ }
@@ -550,12 +574,11 @@ function bigCheck(s) {
   // 12-19 m: speed = pieces really written (s<N>.m4s) x 4 s, over >= 20 s windows. Relay l read ffmpeg's progress
   // out_time, which with the quality-sample output only moves when a sample frame is written (every 40 s): it read
   // '0.00x' while pieces kept coming (reports 611/615), restarted a healthy encoder twice and stepped 1080 -> 480.
-  const now = Date.now(), enc = livePieces(s) * SEG, cpu = cpuSecOf(s.ff.pid), m = s.bigMark;
-  if (!m) { s.bigMark = { at: now, enc, cpu, slow: 0 }; return; }
-  if (now - m.at < 20000) return;
-  const wall = (now - m.at) / 1000, speed = (enc - m.enc) / wall, cores = (cpu - m.cpu) / wall;
-  s.bigMark = { at: now, enc, cpu, slow: speed < 0.75 ? m.slow + 1 : 0, minSp: Math.min(speed, m.slow ? m.minSp : 9) };
-  if (s.bigMark.slow < 2) return;
+  const w = speedMeter(s, 'bigMark', () => livePieces(s) * SEG, 20000);
+  if (!w) return;
+  const now = Date.now(), { speed, cores } = w, b = s.bigMark;
+  b.minSp = Math.min(speed, b.slow ? b.minSp : 9); b.slow = speed < 0.75 ? (b.slow || 0) + 1 : 0;
+  if (b.slow < 2) return;
   const load = os.loadavg()[0], ncpu = os.cpus().length;
   const cause = cores >= 2.5 || load >= ncpu * 0.85 ? 'cpu' : 'download';
   // 12-19 n: an outage is not a capacity limit. Report 624 (15:17:50 Paris): the 1080p encoder ran fine for 63 s, then
@@ -563,7 +586,7 @@ function bigCheck(s) {
   // a near-stop (< 0.4x) with an idle CPU restarts on the SAME source the first time; a second one within 3 min (or a
   // steady 0.4-0.75x, which is a source too big for the download) steps down as before.
   const p = prefOf(s.key);
-  if (cause === 'download' && s.bigMark.minSp < 0.4 && !(p.blipAt && now - p.blipAt < 180000)) {
+  if (cause === 'download' && b.minSp < 0.4 && !(p.blipAt && now - p.blipAt < 180000)) {
     p.blipAt = now;
     log('big source: encoder at ' + speed.toFixed(2) + 'x with the CPU idle (network outage?): restart on the same ' + s.srcInfo.h + 'p source');
     report('big-source-retry', { key: s.key, speed: +speed.toFixed(2), ffCores: +cores.toFixed(2), src: s.srcInfo, upSec: Math.round((now - s.started) / 1000) });
@@ -600,6 +623,7 @@ const guard = { fails: 0, until: 0, wait: 30000, starts: [] };
 // 12-19 i (owner: "auto recovery, not a blind timer"): a pause ends early when the glasses ask again, 10 s or more
 // after it began, and this Mac reaches the StreamLens server (one tiny /ping, at most every 10 s): the next start
 // tries the source once; if it fails again the pause comes back, doubled (at most 2 min, was 10).
+async function guardGate() { await guardRecover(); guardCheck(); } // before a start: lift a pause early if online, then check it
 async function guardRecover() {
   const now = Date.now();
   if (now >= guard.until || now - guard.from < 10000 || now - (guard.probe || 0) < 10000) return;
@@ -657,6 +681,8 @@ function guardOk() { if (guard.fails || guard.wait > 30000) { guard.fails = 0; g
 // Twitch pieces are 2 s; Kick's vary (1 s or 2 s and more): counted from its list (one small request, 1.5 s limit).
 // Same source, still one at a time: only the first seconds download more. A shorter list starts at its first piece.
 const LIVE_BACK = 20;
+// an encoder error that comes from the source download (network), not from the encoder itself
+const NET_ERR = /http|tcp|tls|ssl|connection|timed? ?out|input\/output|i\/o error|server returned|resolve|network|end of file/i;
 async function liveBack(pf, src) {
   if (pf !== 'kk') return LIVE_BACK / 2;
   try {
@@ -680,7 +706,7 @@ async function liveSession(pf, id, tierName) {
       // a big source whose encoder stopped: its download failing, or a second stop within 3 min -> one rung lower
       if (s.srcInfo && s.srcInfo.h > 480) {
         const p = prefOf(key); p.stops = p.stops.filter((t) => Date.now() - t < 180000).concat(Date.now());
-        const net = /http|tcp|tls|ssl|connection|timed? ?out|input\/output|i\/o error|server returned|resolve|network|end of file/i.test(err);
+        const net = NET_ERR.test(err);
         // 12-19 n: one stop (even a download error: the owner's VPN cut at 15:17 looked like one) restarts on the same
         // source; only a second stop within 3 min steps down
         if (p.stops.length >= 2) stepDown(s, 'encoder stopped twice in 3 min: ' + (err || s.exited), net ? 'download' : 'stops');
@@ -688,12 +714,11 @@ async function liveSession(pf, id, tierName) {
       if (Date.now() - lastStopReport > 60000) { lastStopReport = Date.now(); report('encoder-stop', { key, code: s.exited, err: err.slice(-300), upSec: Math.round((Date.now() - s.started) / 1000), samples: !!s.smp, log: logTail(30) }); }
       log('live encoder stopped (' + s.exited + '): ' + (err || 'no message') + (s.smp ? ' (quality samples now off)' : ''));
       // only a source download failing is network trouble; an encoder that stopped for another reason just restarts
-      if (/http|tcp|tls|ssl|connection|timed? ?out|input\/output|i\/o error|server returned|resolve|network|end of file/i.test(err)) await guardFail('encoder stopped: ' + err);
+      if (NET_ERR.test(err)) await guardFail('encoder stopped: ' + err);
     }
   }
   refusedCheck('live', pf, id);
-  await guardRecover();
-  guardCheck();
+  await guardGate();
   // switching streams: stop every other stream right away, videos too (12-18 13:04-13:05: a prewarmed Twitch video
   // kept encoding while a Kick live started, two sources + two encoders, the live took 19 s and fell back to direct);
   // never more than 2 encoders (level switch)
@@ -726,7 +751,7 @@ async function liveSession(pf, id, tierName) {
   // one keyframe per 4 s piece (was every 2 s: a second, costly full picture in each piece for no benefit; videos
   // already used 4 s). Same data, the saved bits go to detail: SSIM/PSNR up in every local trial at the lo/hi rates.
   s.src = src; s.srcInfo = srcInfo; s.tier = tier; s.tierName = tierName;
-  s.rc = tier.av1 && tier.crf && av1Cap === true && CONF.av1Crf !== false ? 'crf' + tier.crf + '/cap' + Math.round(tier.vb * 1.4) : 'rate';
+  s.rc = capOn(tier) ? 'crf' + tier.crf + '/cap' + capKbps(tier) : 'rate';
   const smp = !tier.audio && CONF.samples !== false && ENCODER === 'libx265' && !sampleBroken; s.smp = smp;
   s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-live_start_index', String(-back), '-i', src, ...(smp ? sampleMapArgs(tier, pref.preset) : mapArgs(tier, SEG, true, pref.preset || undefined)), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
     ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist']),
@@ -763,13 +788,10 @@ function cpuSecOf(pid) { // CPU seconds used so far by one process (ps prints [[
 }
 function vodSpeedCheck(s, k) {
   if (!s.ff || ENCODER !== 'libx265' || s.tier.audio || Date.now() - s.spawnedAt < 15000) return false;
-  const now = Date.now(), pr = progressOf(s), cpu = cpuSecOf(s.ff.pid), m = s.mark;
-  if (!m || m.ff !== s.ff) { s.mark = { ff: s.ff, at: now, enc: pr.enc, cpu }; return false; }
-  const wall = (now - m.at) / 1000;
-  if (wall < 8) return false;
-  const speed = +((pr.enc - m.enc) / wall).toFixed(2), cores = +((cpu - m.cpu) / wall).toFixed(2);
-  s.mark = { ff: s.ff, at: now, enc: pr.enc, cpu };
-  if (!(pr.enc > 0) || speed >= 1.1) return false;
+  const w = speedMeter(s, 'mark', () => progressOf(s).enc, 8000);
+  if (!w) return false;
+  const now = Date.now(), wall = w.wall, speed = +w.speed.toFixed(2), cores = +w.cores.toFixed(2);
+  if (!(w.enc > 0) || speed >= 1.1) return false;
   const load = os.loadavg()[0], ncpu = os.cpus().length;
   const cause = cores >= 0.9 || load >= ncpu * 0.8 || isNaN(cores) ? 'cpu' : 'source';
   const i = VOD_PRESETS.indexOf(s.preset);
@@ -790,8 +812,7 @@ async function vodSession(pf, id, tierName) {
   let s = sessions.get(key);
   if (s) { s.used = Date.now(); return s; }
   refusedCheck('vod', pf, id);
-  await guardRecover();
-  guardCheck();
+  await guardGate();
   for (const o of [...sessions.values()]) if (!o.key.startsWith(`vod/${pf}/${id}/`)) stopSession(o);
   const tier = TIERS[tierName];
   s = { key, kind: 'vod', tier, preset: Date.now() - vodSlow.at < 30 * 60000 ? vodSlow.preset : VOD_PRESETS[0], dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now(), from: -1, wanted: vodStartAt.get(`${pf}/${id}`.toLowerCase()) || 0 };
@@ -908,7 +929,7 @@ function send(res, code, body, type) {
 }
 function master(kind, pf, id, av1, ns) {
   const a = av1 && av1Ok && kind === 'live' ? 'a' : '', z = ns ? 'n' : '';
-  const tiers = (kind === 'live' ? ['lo', 'hi', 'max', 'top', 'ultra'] : ['lo', 'hi', 'max']).map((n) => a + n + z); // lowest first; videos: no top (their encoder is the bottleneck)
+  const tiers = (kind === 'live' ? LIVE_LEVELS : VOD_LEVELS).map((n) => a + n + z);
   return '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n' + tiers.map((n) => {
     const t = TIERS[n], w = t.w;
     return `#EXT-X-STREAM-INF:BANDWIDTH=${Math.round((t.max + t.ab) * 1080)},AVERAGE-BANDWIDTH=${Math.round((t.vb + t.ab) * 1050)},RESOLUTION=${w}x${t.h},FRAME-RATE=${t.fps},CODECS="${t.av1 ? 'av01.0.04M.08,opus' : CODECS}"\n${n}/index.m3u8?k=${CODE}`;

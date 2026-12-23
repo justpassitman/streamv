@@ -111,6 +111,15 @@
   ],
   "wins": [
     {
+      "date": "2026-12-23",
+      "text": "Leaner relay",
+      "result": "measuring",
+      "state": "Live",
+      "part": "Relay",
+      "v": "12-23 a",
+      "measured": false
+    },
+    {
       "date": "2026-12-22",
       "text": "Lighter 1st pic",
       "result": "measuring",
@@ -153,15 +162,6 @@
       "state": "Live",
       "part": "App",
       "v": "12-22 c",
-      "measured": false
-    },
-    {
-      "date": "2026-12-22",
-      "text": "No unasked prep",
-      "result": "measuring",
-      "state": "Live",
-      "part": "Relay",
-      "v": "12-22 b",
       "measured": false
     }
   ],
