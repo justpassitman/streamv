@@ -185,7 +185,14 @@
   /* QoL round 5 · area 2 */
   /* @qol5-css-2 */
   /* QoL round 5 · area 3 */
-  /* @qol5-css-3 */
+  #qa3-tip{text-align:center;font-size:15px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--y);padding:0 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .time-row{gap:10px}.time-row #t-cur,.time-row #t-dur{flex:none;white-space:nowrap}
+  #q-now{min-width:0;flex:1;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #qa3-buf{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.35);border-radius:2px;pointer-events:none}
+  .qa3-mk{position:absolute;top:-3px;bottom:-3px;width:3px;margin-left:-1px;background:var(--y);pointer-events:none}
+  #qa3-prev{margin:0 auto 8px;background-repeat:no-repeat;background-color:#111}
+  #qa3-pop{font-size:16px;color:#c3c9d8;font-weight:600;margin-top:2px}
+  #qa3-pop:empty{display:none}
   /* QoL round 5 · area 4 */
   /* @qol5-css-4 */
   /* QoL round 5 · area 5 */
@@ -3899,6 +3906,7 @@
     let state = '';
     try { state = twp.isPaused() ? 'paused' : 'playing'; } catch (e) { state = 'loading'; }
     $('q-now').textContent = state !== 'playing' ? 'Player: ' + (twEvent || state) : audioLabel ? audioLabel : (current.viaRelay ? 'Mac relay · ' : '') + (q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : 'Playing') + (net.samples >= 2 ? ' · ' + (net.bw / 1e6).toFixed(1) + ' Mb/s' : '') + dataLabel();
+    qa3Paused(); // QoL round 5 area 3 (8)
   }
   $('q-btn').addEventListener('click', () => {
     if ($('q-btn').dataset.mode === 'direct' && retryIt) { const it = retryIt; retryIt = null; $('q-btn').dataset.mode = ''; setPlayerMsg(''); it.forceDirect = true; current = null; startPlayer(it); return; }
@@ -3946,6 +3954,7 @@
     $('t-cur').textContent = fmtTime(cur); $('t-dur').textContent = fmtTime(dur);
     const pct = dur ? Math.min(100, (cur / dur) * 100) : 0;
     $('p-fill').style.width = pct + '%'; $('p-dot').style.left = pct + '%';
+    qa3Time(cur, dur); // QoL round 5 area 3 (4, 9)
   }
   function seek(d) {
     if (!twp || !current || !current.vod) return;
@@ -3976,6 +3985,7 @@
     $('seek-t').textContent = fmtTime(sk.target) + (dur ? ' / ' + fmtTime(dur) : '');
     $('seek-d').textContent = (dir > 0 ? '+' : '−') + fmtStep(step) + (sk.idx < SEEK_STEPS.length - 1 ? '  ·  keep going for bigger jumps' : '');
     $('seek-pop').hidden = false;
+    qa3Seek(dur); // QoL round 5 area 3 (5, 6, 7, 10)
     updateProgress(sk.target, dur);
     clearTimeout(sk.timer); sk.timer = setTimeout(commitSeek, 900);
     holdUI(8000);
@@ -4546,7 +4556,141 @@
   // ===== QoL round 5 · area 2: Search and keyboard (agent 2) =====
   // @qol5-js-2
   // ===== QoL round 5 · area 3: Player controls and on-screen info (agent 3) =====
-  // @qol5-js-3
+  // 1. The focused player button says what it is, above the buttons row ('Turn video back on', 'Replay speed: 1.5×').
+  // 2. The buttons row wraps around: right on the last button goes to the first, left on the first to the last.
+  // 3. A video's seek bar shows how much is loaded ahead (lighter bar after the purple one).
+  // 4. A video's time row: 'Now / length' on the left, 'Left: 1:11:42' on the right.
+  // 5. Twitch videos: chapters (the category changes Twitch keeps) are marked on the seek bar, the seek preview names
+  //    the chapter you land in, the top line names the chapter you are watching ('· Chapter: Elden Ring').
+  // 6. Twitch videos: the seek preview shows a picture of the spot you will land on (Twitch's own seek previews).
+  // 7. Back within 6 s of a jump undoes it (returns to where you were); Back again leaves as before.
+  // 8. Paused: 'Paused for 2 min' where the quality line was, and on a live stream paused over 20 s '· Play goes back to live'.
+  // 9. A replay opened from live: 'Behind live: 12:03' where a video shows its time left.
+  // 10. The seek preview says when that moment aired ('Aired: Sat 22:15'), from the broadcast's start time.
+  const qa3 = { it: null, chap: null, sb: null, sbLoad: null, from: null, last: 0, toastAt: 0, pauseT: 0, tipT: null };
+  const qa3Vod = () => !!(current && current.vod && twp);
+  // 1
+  const tip = el('div'); tip.id = 'qa3-tip'; tip.hidden = true; $('ui').querySelector('.ui-bottom').prepend(tip);
+  function qa3TipText(b) {
+    const lab = b.getAttribute('aria-label') || '', txt = b.textContent.trim();
+    return b.id === 'q-btn' || b.id === 'speed-btn' ? lab + ': ' + txt : lab; // the others' names already follow their state
+  }
+  $('screen-player').addEventListener('focusin', (e) => {
+    const b = e.target; if (!b.matches || !b.matches('.ctl, .round, #p-bar')) return;
+    tip.textContent = qa3TipText(b); tip.hidden = !tip.textContent;
+    clearTimeout(qa3.tipT); qa3.tipT = setTimeout(() => { tip.hidden = true; }, 2500);
+  });
+  // 2 + 7 (window capture: before the app's own key handler)
+  window.addEventListener('keydown', (e) => {
+    if (view !== 'player' || !current) return;
+    const k = e.key, a = document.activeElement;
+    if ((k === 'ArrowLeft' || k === 'ArrowRight') && !uiHidden && a && a.parentElement && a.parentElement.classList.contains('ctl-row')) {
+      const row = [...a.parentElement.children].filter(visible), i = row.indexOf(a);
+      const to = k === 'ArrowRight' && i === row.length - 1 ? row[0] : k === 'ArrowLeft' && i === 0 ? row[row.length - 1] : null;
+      if (to && to !== a) { e.preventDefault(); e.stopPropagation(); showUI(); focusEl(to); }
+      return;
+    }
+    if ((k === 'Escape' || k === 'Backspace') && qa3Vod() && qa3.from != null && (sk.target != null || Date.now() - seekAt < 6000)) {
+      let now = 0; try { now = sk.target != null ? sk.target : twp.getCurrentTime(); } catch (x) { return; }
+      if (Math.abs(now - qa3.from) < 5) return;
+      e.preventDefault(); e.stopPropagation();
+      const back = qa3.from; qa3.from = null; sk.target = back; commitSeek();
+      toast('Jump undone: back at ' + fmtTime(back) + ' · Back again leaves', 2500);
+    }
+  }, true);
+  // 4 + 9 (called by updateProgress)
+  function qa3Time(cur, dur) {
+    if (!current || !current.vod) return;
+    $('t-cur').textContent = fmtTime(cur) + (dur ? ' / ' + fmtTime(dur) : '');
+    $('t-dur').textContent = !dur ? '' : current.fromLive ? 'Behind live: ' + fmtTime(dur - cur) : 'Left: ' + fmtTime(dur - cur);
+  }
+  // 5 + 6: one GQL request per Twitch video (two queries in a batch, so one failing never loses the other)
+  async function qa3Gql(it) {
+    const id = JSON.stringify(String(it.vid)), qs = [
+      'query{video(id:' + id + '){seekPreviewsURL}}',
+      'query{video(id:' + id + '){moments(first:50,momentRequestType:VIDEO_CHAPTER_MARKERS){edges{node{positionMilliseconds durationMilliseconds description details{...on GameChangeMomentDetails{game{displayName}}}}}}}}'];
+    let j = null;
+    try { const r = await fetchT('https://gql.twitch.tv/gql', { method: 'POST', headers: { 'Client-ID': TW_WEB_CLIENT }, body: JSON.stringify(qs.map((query) => ({ query }))) }, 8000); if (r.ok) j = await r.json(); } catch (e) { return; }
+    if (current !== it || !Array.isArray(j)) return;
+    const v0 = (j[0] && j[0].data && j[0].data.video) || {}, v1 = (j[1] && j[1].data && j[1].data.video) || {};
+    qa3.sb = v0.seekPreviewsURL ? { url: v0.seekPreviewsURL } : null;
+    qa3.chap = ((v1.moments && v1.moments.edges) || []).map((x) => x.node || {}).map((n) => ({ at: (+n.positionMilliseconds || 0) / 1000, len: (+n.durationMilliseconds || 0) / 1000,
+      name: (n.details && n.details.game && n.details.game.displayName) || n.description || '' })).filter((c) => c.name).sort((a, b) => a.at - b.at);
+    if (qa3.chap.length < 2) qa3.chap = null; // one chapter = the whole video: nothing to mark
+    qa3Marks();
+  }
+  function qa3Marks() {
+    $('p-bar').querySelectorAll('.qa3-mk').forEach((m) => m.remove());
+    const dur = qa3Vod() ? seekDur() : 0; if (!qa3.chap || !dur) return;
+    qa3.chap.slice(1).forEach((c) => { if (c.at < dur) { const m = el('div', 'qa3-mk'); m.style.left = (c.at / dur * 100) + '%'; $('p-bar').appendChild(m); } });
+  }
+  const qa3ChapAt = (t) => (qa3.chap ? qa3.chap.filter((c) => c.at <= t + 0.5).pop() || qa3.chap[0] : null);
+  // 6: Twitch's storyboard (a JSON list of picture sheets); loaded at the first jump in a video, only if it has one
+  function qa3Board() {
+    const it = current;
+    if (!qa3.sb || qa3.sb.info || qa3.sbLoad) return qa3.sbLoad;
+    qa3.sbLoad = fetchT(qa3.sb.url, {}, 6000).then((r) => r.json()).then((L) => {
+      if (current !== it || !Array.isArray(L) || !L.length) return;
+      const b = L.find((x) => x.quality === 'high') || L[0];
+      if (b && b.images && b.images.length && b.width && b.height && b.cols) qa3.sb.info = b;
+    }).catch(() => {}).then(() => { qa3.sbLoad = null; });
+    return qa3.sbLoad;
+  }
+  function qa3Pic(t, dur) {
+    const box = $('qa3-prev'), b = qa3.sb && qa3.sb.info;
+    if (!b) { box.hidden = true; return; }
+    const count = +b.count || b.images.length * b.cols * (b.rows || 1), step = +b.interval || (dur / count) || 1;
+    const i = Math.max(0, Math.min(count - 1, Math.floor(t / step))), per = b.cols * (b.rows || 1), img = b.images[Math.floor(i / per)];
+    if (!img) { box.hidden = true; return; }
+    const j = i % per, base = qa3.sb.url.replace(/[^/]*$/, '');
+    Object.assign(box.style, { width: b.width + 'px', height: b.height + 'px', backgroundImage: 'url("' + (/^https?:/.test(img) ? img : base + img) + '")',
+      backgroundPosition: -(j % b.cols) * b.width + 'px ' + -Math.floor(j / b.cols) * b.height + 'px' });
+    box.hidden = false;
+  }
+  // 10
+  function qa3Aired(t) {
+    const s = tparse(current && current.created); if (!isFinite(s)) return '';
+    const d = new Date(s + t * 1000), today = new Date().toDateString() === d.toDateString();
+    return 'Aired: ' + (today ? 'Today' : d.toLocaleDateString('en-GB', { weekday: 'short' })) + ' ' + hhmm(d);
+  }
+  // seek preview (called by seekStep): picture (6), chapter (5) and air time (10); remembers the spot before the jumps (7)
+  const pop = $('seek-pop'), prev = el('div'); prev.id = 'qa3-prev'; prev.hidden = true; pop.prepend(prev);
+  const popLine = el('div'); popLine.id = 'qa3-pop'; pop.appendChild(popLine);
+  function qa3Seek(dur) {
+    const now = Date.now(), t = sk.target;
+    if (now - qa3.last > 2500 || qa3.from == null) { try { qa3.from = twp.getCurrentTime(); } catch (e) { qa3.from = null; } }
+    qa3.last = now;
+    const c = qa3ChapAt(t);
+    popLine.textContent = [c ? 'Chapter: ' + c.name : '', qa3Aired(t)].filter(Boolean).join(' · ');
+    qa3Pic(t, dur);
+    if (qa3.sb && !qa3.sb.info) { const it = current; Promise.resolve(qa3Board()).then(() => { if (current === it && sk.target != null) qa3Pic(sk.target, dur); }); }
+  }
+  // 8 (called by showActualQuality)
+  function qa3Paused() {
+    if (!twp || !current || current.ended || !userPaused || isPlaying()) { qa3.pauseT = 0; return; }
+    if (!qa3.pauseT) qa3.pauseT = pausedAt || Date.now();
+    const s = (Date.now() - qa3.pauseT) / 1000;
+    $('q-now').textContent = 'Paused for ' + (s < 60 ? Math.floor(s) + ' s' : fmtLeft(s)) + (!current.vod && s > 20 ? ' · Play goes back to live' : '');
+  }
+  // new stream (5, 6, 7), loaded-ahead bar (3), current chapter on the top line (5), undo hint (7)
+  const buf = el('div'); buf.id = 'qa3-buf'; $('p-bar').prepend(buf);
+  let qa3SeekSeen = 0;
+  setInterval(() => {
+    if (view !== 'player' || document.hidden) return;
+    const it = current;
+    if (it !== qa3.it) {
+      qa3.it = it; qa3.chap = null; qa3.sb = null; qa3.sbLoad = null; qa3.from = null; qa3.pauseT = 0; qa3Marks();
+      if (it && it.vod && it.pf === 'tw' && it.vid) qa3Gql(it);
+    }
+    if (!qa3Vod()) { buf.style.width = '0'; return; }
+    const v = curVideo(), dur = seekDur();
+    let end = 0; try { const t = v.currentTime; for (let i = 0; v && i < v.buffered.length; i++) if (v.buffered.start(i) <= t + 1 && v.buffered.end(i) >= t) end = v.buffered.end(i); } catch (e) { /* no video */ }
+    buf.style.width = dur && end ? Math.min(100, end / dur * 100) + '%' : '0';
+    if (qa3.chap && !$('p-bar').querySelector('.qa3-mk')) qa3Marks();
+    let cs = $('qa3-chsub'); const c = qa3.chap && qa3ChapAt(twp.getCurrentTime());
+    if (c) { if (!cs) { cs = el('span'); cs.id = 'qa3-chsub'; $('p-sub').appendChild(cs); } if (cs.textContent !== ' · Chapter: ' + c.name) cs.textContent = ' · Chapter: ' + c.name; } else if (cs) cs.remove();
+    if (seekAt && seekAt !== qa3SeekSeen) { qa3SeekSeen = seekAt; if (qa3.from != null && Math.abs(twp.getCurrentTime() - qa3.from) >= 60) toast('Jumped: Back within 6 s returns to ' + fmtTime(qa3.from), 2500); }
+  }, 1000);
   // ===== QoL round 5 · area 4: Live watching (agent 4) =====
   // @qol5-js-4
   // ===== QoL round 5 · area 5: Past broadcasts and videos (agent 5) =====
