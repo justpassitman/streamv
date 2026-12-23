@@ -3609,6 +3609,7 @@
     fbSend(); // pieces so far belong to the engine that played them (relay <-> direct switches mixed them before)
     if (it.vod) { try { const v = curVideo(); if (v && v.currentTime > 5) savePos(it.vid, v.currentTime, seekDur()); } catch (e) { /* ignore */ } }
     const vol = (() => { try { return twp.getVolume(); } catch (e) { return null; } })();
+    const boostWas = boost.gain ? boost.gain.gain.value : 0; // a boosted stream (Vol+ past 100%) stays boosted through the restart
     handEnd(); swapGap = -1; reloadWhy = why; smooth.switching = 0;
     { // keep the old picture and sound while the new player gets ready
       const v = curVideo();
@@ -3635,7 +3636,12 @@
     }
     if (gen !== reloadGen) return;
     handEnd();
-    try { if (twp && vol != null) twp.setVolume(boost.gain ? vol : wantVol()); } catch (e) { /* ignore */ }
+    try {
+      const nv = curVideo();
+      // each restart makes a new video whose booster starts off (a 120-200% boost fell back to 100% at every quality change or reconnect)
+      if (boostWas && twp && nv) { setupBoost(nv, true); if (boost.gain) boost.gain.gain.value = boostWas; }
+      else if (twp && vol != null) twp.setVolume(boost.gain ? vol : wantVol());
+    } catch (e) { /* ignore */ }
     reloading = false;
     if (!twp && current === it && view === 'player') showStartFail(it); // all attempts failed: say so, Play retries
   }
