@@ -3548,9 +3548,9 @@
   // live: once a fresh playlist is in, jump to the live point (no restart: the player and the Mac stay as they are)
   function goLive(v) {
     if (!hls) return;
-    let done = false;
+    let done = false; const h = hls;
     const jump = () => {
-      if (done || !hls) return; done = true;
+      if (done || hls !== h) return; done = true;
       try { const p = hls.liveSyncPosition; if (isFinite(p) && p > v.currentTime + 4) { seekAt = Date.now(); v.currentTime = p; } } catch (e) { /* ignore */ }
     };
     try { hls.once(Hls.Events.LEVEL_UPDATED, jump); } catch (e) { /* ignore */ }
@@ -3739,7 +3739,7 @@
         if (!link.held) { link.held = now; setPlayerMsg('Paused by the phone (call?) · resumes by itself'); fbError(['heldPause', 0, '', 0, 0]); }
         try { twp.play(); } catch (e) { /* ignore */ }
       }
-      else if (now - lastReload > 30000) linkThen('pause', () => reloadStream('restarting'));
+      else if (now - lastReload > 30000) { lastReload = now; linkThen('pause', () => reloadStream('restarting')); } // once: the next 2-s tick must not ask again while the ping runs
       return;
     }
     if (link.held) { const secs = Math.round((now - link.held) / 1000); link.held = 0; setPlayerMsg(''); fbError(['heldBack', 0, '', 0, secs]); afterGap(secs); return; }
@@ -3923,7 +3923,8 @@
   function turnSoundOn() {
     if (!twp) return;
     const p = twp;
-    try { p.setVolume(wantVol()); p.setMuted(false); } catch (e) { return; }
+    try { p.setVolume(wantVol()); p.setMuted(muteLock); } catch (e) { return; }
+    if (muteLock) return; // the mute button is on: stay silent, no 'select the volume button' prompt
     setTimeout(() => {
       if (p !== twp) return;
       let paused = false, muted = false;
@@ -3979,6 +3980,7 @@
     for (const k in lvRate) delete lvRate[k]; relayTierPref = -1; relaySwitchAt = 0;
     net.aheadHist = []; net.stalls = []; net.bw = 0; net.cap = 0; net.ttfb = 0; net.ratio = 0; net.samples = 0; $('net-dot').hidden = true;
     playingIt = null; stallSince = 0; ramp.on = false; smooth.holding = false; smooth.capUntil = 0; smooth.top = -1;
+    link.down = false; link.held = 0; clearTimeout(link.timer); pausedAt = 0; sndChk.fixed = null; sndChk.gaveUp = null; // the connection guard, a phone pause and the sound check belong to the stream left
     if (twp && current && current.vod) { try { savePos(current.vid, twp.getCurrentTime(), twp.getDuration()); } catch (e) { /* ignore */ } }
     try { if (twp) twp.pause(); } catch (e) { /* ignore */ }
     if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } hls = null; }
@@ -4122,11 +4124,11 @@
   //    the sound', a new decoder), reported as 'noAudio';
   //  - sound decoded: the app knows the sound leaves it, so Vol+ at 100% says where to look (the glasses' own volume, or
   //    the phone still holding the glasses' audio) instead of silently doing nothing.
-  const sndChk = { v: null, mark: null, ok: false, none: 0, fixed: null };
+  const sndChk = { v: null, mark: null, ok: false, none: 0, fixed: null, gaveUp: null };
   function audioDec(v) { const n = v && v.webkitAudioDecodedByteCount; return typeof n === 'number' ? n : -1; }
   setInterval(() => {
     const v = curVideo(), it = current;
-    if (!v || !it || view !== 'player' || !twp || v.paused || v.readyState < 3 || smooth.holding || link.down || it.ended || reloading) { sndChk.mark = null; return; }
+    if (!v || !it || sndChk.gaveUp === it || view !== 'player' || !twp || v.paused || v.readyState < 3 || smooth.holding || link.down || it.ended || reloading) { sndChk.mark = null; return; }
     if (sndChk.v !== v) { sndChk.v = v; sndChk.mark = null; sndChk.ok = false; sndChk.none = 0; }
     const d = audioDec(v); if (d < 0) return; // this browser doesn't say
     if (!sndChk.mark) { sndChk.mark = [d, v.currentTime]; return; }
@@ -4137,7 +4139,7 @@
     sndChk.none = 0;
     fbError(['noAudio', 0, it.viaRelay ? 'relay' : 'direct', sndChk.fixed === it ? 1 : 0, Math.round(v.currentTime)]);
     if (sndChk.fixed !== it) { sndChk.fixed = it; toast('No sound reached the player: restarting it', 2500); reloadStream('restoring the sound'); }
-    else setPlayerMsg('Sound: none in this stream, even after a restart (the source may be silent) · Back and reopen to try again');
+    else { sndChk.gaveUp = it; setPlayerMsg('Sound: none in this stream, even after a restart (the source may be silent) · Back and reopen to try again'); }
   }, 2000);
   function volume(d) {
     if (!twp) return; d = qol10VolStep(d); // QoL round 5 · area 10 (5)
@@ -4247,8 +4249,8 @@
         artwork: it.thumb ? [{ src: it.thumb, sizes: '640x360', type: 'image/jpeg' }] : []
       });
       const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch (e) { /* unsupported */ } };
-      h('play', () => { userPaused = false; try { twp && twp.play(); } catch (e) { /* ignore */ } });
-      h('pause', () => { userPaused = true; wasPlaying = false; try { twp && twp.pause(); } catch (e) { /* ignore */ } });
+      h('play', () => { userPaused = false; try { if (twp) { twp.play(); liveResume(); } } catch (e) { /* ignore */ } });
+      h('pause', () => { userPaused = true; wasPlaying = false; pausedAt = Date.now(); try { twp && twp.pause(); } catch (e) { /* ignore */ } });
       h('seekbackward', () => seek(-10));
       h('seekforward', () => seek(10));
     } catch (e) { /* ignore */ }
@@ -4307,7 +4309,7 @@
     try {
       if (it.pf === 'kk') {
         delete kickCache[it.login]; const d = await kickInfo(it.login);
-        if (d.live && current === it) { gameChange(it, d.game); Object.assign(it, { viewers: d.viewers, title: d.title || it.title, game: d.game || it.game, started: d.started || it.started }); liveSub(it); $('p-title').textContent = it.title || it.name; }
+        if (d.live && current === it) { gameChange(it, d.game, d.title); Object.assign(it, { viewers: d.viewers, title: d.title || it.title, game: d.game || it.game, started: d.started || it.started }); liveSub(it); $('p-title').textContent = it.title || it.name; }
         return;
       }
       if (!auth || !twReady()) return;
@@ -4316,7 +4318,7 @@
       const d = await helix('streams', ids.length ? { user_id: ids, first: 100 } : { user_login: it.login });
       if (current !== it) return;
       const rows = (d.data || []).map(streamToItem), me = rows.find((x) => x.id === it.id || x.login === it.login);
-      if (me) { gameChange(it, me.game); Object.assign(it, { viewers: me.viewers, title: me.title || it.title, game: me.game || it.game, started: me.started || it.started }); liveSub(it); $('p-title').textContent = it.title || it.name; }
+      if (me) { gameChange(it, me.game, me.title); Object.assign(it, { viewers: me.viewers, title: me.title || it.title, game: me.game || it.game, started: me.started || it.started }); liveSub(it); $('p-title').textContent = it.title || it.name; }
       // favorites only here (the menu also sees followed channels); what the menu learnt about the others is kept
       const favSet = new Set(favIds), fresh = rows.filter((x) => favSet.has(x.id) && x.id !== it.id && liveKnown && !liveKnown.has('tw:' + x.id));
       liveToast(fresh);
@@ -4395,7 +4397,8 @@
   //     any press cancels. Twitch and Kick.
   async function upNext(it) {
     const next = await nextBroadcast(it);
-    if (!next && current === it) vodLatestEnd(it); // QoL round 5 area 5 (10)
+    if (next === null && current === it) vodLatestEnd(it); // QoL round 5 area 5 (10)
+    else if (next === undefined && current === it) setPlayerMsg('The end · the next broadcast could not be looked up (no answer) · Back goes to the menu'); // a failed lookup is not 'no later broadcast'
     if (!next || current !== it) return;
     countdown(it, (n) => 'Up next in ' + n + ' s: ' + (next.title || 'next broadcast') + ' · press anything to stay', () => startPlayer(next), () => toast('Up next cancelled', 1500));
   }
@@ -4497,7 +4500,7 @@
     if (td.textContent !== t) td.textContent = t;
   }
   // 10. The streamer switches game/category while you watch: 'Category changed: Elden Ring' (from the 2-min refresh).
-  function gameChange(it, g) { if (g && it.game && g !== it.game) toast('Category changed: ' + g, 3500); }
+  function gameChange(it, g, t) { if (g && it.game && g !== it.game && !(t && it.title && t !== it.title)) toast('Category changed: ' + g, 3500); } // a new title too: lwSeen's 'Title changed: … · Category: …' says both
 
   // ================= Quality of life, round 3 (12-23 d, owner: 10 more, all different from rounds b and c) =========
   const chId = (x) => (x ? x.pf + ':' + (x.login || x.id) : '');
@@ -4596,7 +4599,7 @@
   // 10. ⏭ on a video: the channel's next broadcast (the following one), any time, not only at the end.
   async function nextBroadcast(it) {
     let items = [];
-    try { items = it.pf === 'tw' ? (await twVodsPage(it.id || (await twUserByLogin(it.login) || {}).id, 'archive')).items : (await kickVodsPage(it.login, it.name)).items; } catch (e) { return null; }
+    try { items = it.pf === 'tw' ? (await twVodsPage(it.id || (await twUserByLogin(it.login) || {}).id, 'archive')).items : (await kickVodsPage(it.login, it.name)).items; } catch (e) { return undefined; } // undefined: no answer (null: there is none)
     if (current !== it) return null;
     const t0 = tparse(it.created), next = items.filter((x) => x.vid !== it.vid && tparse(x.created) > t0).sort((a, b) => tparse(a.created) - tparse(b.created))[0];
     if (next) Object.assign(next, { avatar: it.avatar });
@@ -4606,7 +4609,7 @@
     toast('Next broadcast: looking…', 1500);
     const nx = await nextBroadcast(it);
     if (current !== it) return;
-    if (!nx) { toast('Next broadcast: none after this one', 2500); return; }
+    if (!nx) { toast(nx === undefined ? 'Next broadcast: no answer, try again' : 'Next broadcast: none after this one', 2500); return; }
     toast('Next broadcast: ' + (nx.title || nx.name), 2000); startPlayer(nx);
   }
 
