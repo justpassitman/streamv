@@ -244,7 +244,7 @@ async function runLab(ch, secs, set) {
   const dir = path.join(WORK, 'lab'); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
   ch = ch || await topLiveChannel();
   log('lab: recording', secs, 's of', ch);
-  const src = await sourceVariant('live', 'tw', ch, { h: 338, fps: 30 });
+  const src = (await sourceVariant('live', 'tw', ch, { h: 338, fps: 30 })).u;
   const rec = await runFf(['-loglevel', 'error', '-i', src, '-t', String(secs), '-map', '0:v:0', '-c', 'copy', path.join(dir, 'src.ts')]);
   if (rec.code !== 0 || !fs.existsSync(path.join(dir, 'src.ts'))) throw new Error('recording failed: ' + rec.err.slice(-200));
   const filters = execFileSync('ffmpeg', ['-hide_banner', '-filters'], { encoding: 'utf8' });
@@ -379,6 +379,8 @@ async function sourceList(kind, pf, id) {
   }
   return { m, mu };
 }
+// returns the chosen source { u, h, bw } (12-23 reset: was the URL plus a module-level 'lastSrc', which an audio-only
+// pick never set, so a sound-only stream inherited the previous stream's 1080p source info and its big-source checks)
 function pickVariant(m, mu, tier) {
   const L = m.split('\n').map((s) => s.trim()); const v = [];
   for (let i = 0; i < L.length; i++) {
@@ -387,10 +389,10 @@ function pickVariant(m, mu, tier) {
     const bw = +((L[i].match(/[^-]BANDWIDTH=(\d+)/) || [])[1] || 0);
     if (u && !u.startsWith('#')) v.push({ h, bw, u: new URL(u, mu).href });
   }
-  if (tier.audio) { const a = v.find((x) => !x.h); if (a) return a.u; } // audio-only source if offered
+  if (tier.audio) { const a = v.find((x) => !x.h); if (a) return a; } // audio-only source if offered
   if (!v.some((x) => x.h)) throw new Error('no video in source');
   v.sort((a, b) => (a.h - b.h) || (a.bw - b.bw));
-  if (tier.audio) return v.find((x) => x.h).u; // otherwise the smallest video, its sound is the same
+  if (tier.audio) return v.find((x) => x.h); // otherwise the smallest video, its sound is the same
   // The SMALLEST source that covers the lens: 360p (~0.7-1 Mb/s download) for every level, 480p (~1.5 Mb/s) for
   // the 30 fps one. 12-11: the 30 fps level pulled Twitch's 720p60 (~6 Mb/s) while another level still ran; with
   // Chrome streams on the Mac at the same time the home line saturated and everything on the Mac dropped.
@@ -412,16 +414,15 @@ function pickVariant(m, mu, tier) {
   // preset instead and keeps the source. A new stream starts at the best again.
   if (tier.big && CONF.bigSource !== false && (tier.capH || 1080) > 480) {
     const big = v.filter((x) => x.h && x.h > 480 && x.h <= (tier.capH || 1080) && (!x.bw || x.bw <= (+CONF.bigMaxBw || 9000000)));
-    if (big.length) { const b = big[big.length - 1]; lastSrc = { h: b.h, bw: b.bw }; return b.u; }
+    if (big.length) return big[big.length - 1];
   }
   const need = tier.fps >= 30 ? 450 : tier.h;
   const ok = v.filter((x) => !x.bw || x.bw <= 2500000); const pool = ok.length ? ok : v.slice(0, 1);
   const x = pool.find((x) => x.h >= need) || pool.find((x) => x.h >= tier.h) || pool[pool.length - 1];
-  lastSrc = { h: x.h, bw: x.bw }; return x.u;
+  return x;
 }
-let lastSrc = null;
 const streamPref = new Map(); // live stream -> { capH, preset, at, stops: [] } (measured adjustments, kept 20 min)
-function prefOf(key) { const k = key.split('/').slice(0, 3).join('/').toLowerCase(); for (const [x, v] of streamPref) if (Date.now() - v.at > 1200000) streamPref.delete(x); let v = streamPref.get(k); if (!v) { v = { capH: 1080, preset: '', at: Date.now(), stops: [] }; streamPref.set(k, v); } v.at = Date.now(); return v; } // the source the last pickVariant chose (height, Twitch's bandwidth), for the quality samples
+function prefOf(key) { const k = key.split('/').slice(0, 3).join('/').toLowerCase(); for (const [x, v] of streamPref) if (Date.now() - v.at > 1200000) streamPref.delete(x); let v = streamPref.get(k); if (!v) { v = { capH: 1080, preset: '', at: Date.now(), stops: [] }; streamPref.set(k, v); } v.at = Date.now(); return v; }
 async function mediaDuration(u) {
   const m = await text(u); let d = 0;
   m.split('\n').forEach((l) => { if (l.startsWith('#EXTINF:')) d += parseFloat(l.slice(8)) || 0; });
@@ -451,12 +452,36 @@ function keepAwake() {
   if (on && !caff && process.platform === 'darwin') { caff = spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }); }
   if (!on && caff) { caff.kill(); caff = null; }
 }
-function stopSession(s) {
-  if (s.ff) { try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ } s.ff = null; }
-  sessions.delete(s.key);
+// stop a session's encoder (end, restart at another spot, or parked ahead of the viewer); its CPU reading goes too:
+// the pid can be reused by the next encoder, which would start its first speed window from this one's CPU time
+function stopEncoder(s) {
+  if (!s.ff) return;
+  cpuRead.delete(s.ff.pid);
+  try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ }
+  s.ff = null;
+}
+// ONE end for every session (12-23 reset, owner: "one reset of all per-stream state"): every stop path comes here,
+// with its reason. Clears what lived outside the session object for this stream, and marks the session ended so the
+// work still running for it (a source lookup, a quality sample, a request waiting for a piece) stops instead of
+// restarting an encoder nobody can stop, or reporting a sample of a stream that is gone. Idempotent; it only removes
+// the session from the map if the map still holds THIS session (a late call on an old one must not drop its successor).
+// Kept across sessions on purpose (measured memory, not leaks): streamPref (per live stream, 20 min: source
+// ceiling/preset steps, stops within 3 min, outage blip), vodSlow (video preset, 30 min), TIMES (start-up times),
+// guard (network circuit breaker and encoder-start budget), refused (platform refusals, 1-5 min), srcCache (source
+// lists, 2 min), srcHint/chHint (addresses the glasses sent), sampleBroken (until restart), lastWarmStart /
+// lastStopReport / lastServeReport (rate limits).
+function endSession(s, why) {
+  if (s.ended) return;
+  s.ended = why || 'stopped';
+  stopEncoder(s);
+  if (sessions.get(s.key) === s) sessions.delete(s.key);
+  // a video's start spot is for the session that starts at it: dropped once no session of that video is left
+  // (it was kept for ever; set again by every master playlist request)
+  const vid = s.key.split('/').slice(1, 3).join('/').toLowerCase();
+  if (s.kind === 'vod' && ![...sessions.keys()].some((k) => k.toLowerCase().startsWith('vod/' + vid + '/')) && (vodStartAt.get(vid) || {}).t <= s.started) vodStartAt.delete(vid);
   if (!sessions.size && pendingUpdate) { pendingUpdate = false; setTimeout(updateWhenIdle, 2000); }
   fs.rm(s.dir, { recursive: true, force: true }, () => {});
-  log('stop', s.key); keepAwake();
+  log('stop', s.key, '(' + s.ended + ')'); keepAwake();
 }
 // ---------- Quality samples of the real stream (12-19 h, owner: "do you capture some part of the actual pushed stream
 // to see if your actions improved the quality?") ----------
@@ -484,7 +509,7 @@ function run(args, timeout) {
 async function sampleTick(s) {
   // one sample at a time on this Mac (12-23 review: during a level switch two live encoders could compare at once in
   // the same sample folder, mixing up each other's pictures and numbers)
-  if (sampleBusy || s.sampling || s.kind !== 'live' || !s.tier || s.tier.audio) return;
+  if (sampleBusy || s.sampling || s.ended || s.kind !== 'live' || !s.tier || s.tier.audio) return;
   let refs; try { refs = fs.readdirSync(s.dir).filter((f) => /^ref_\d+\.png$/.test(f)).map((f) => +f.slice(4, -4)).sort((a, b) => a - b); } catch (e) { return; }
   if (!refs.length) return;
   // 12-19 o: first sample as soon as a picture is ready (~24 s in, was ~48 s), then every 2 min (was 5): the owner zaps
@@ -522,6 +547,7 @@ async function sampleTick(s) {
     const ssim = best.all, psnr = +pv || 0;
     const jpg = async (f) => { const o = f.replace('.png', '.jpg'); for (const q of ['2', '4', '7']) { await run(['-loglevel', 'error', '-y', '-i', f, '-q:v', q, o]); const b = fs.readFileSync(o); if (b.length < 150000) return b.toString('base64'); } return ''; }; // 12-19 m: was q 4 and < 45 KB, so detailed frames came without pictures
     const encJ = await jpg(enc), refJ = await jpg(ref);
+    if (s.ended) throw new Error('stream ended while comparing'); // no sample of a stream that is gone
     s.sampleAt = Date.now();
     report('sample', { key: s.key, tier: s.tierName, piece: k, at: Math.round((Date.now() - s.started) / 1000), ssim, psnr,
       kbps: Math.round(bytes * 8 / SEG / 1000), bytes, rc: s.rc, src: s.srcInfo, w: s.tier.w, h: s.tier.h, fps: s.tier.fps, vb: s.tier.vb, jpg: encJ, ref: refJ });
@@ -538,7 +564,7 @@ setInterval(() => {
     const idle = now - s.used;
     // videos too (12-15): a level the player left kept encoding ahead for 45 s, two sources on the Mac's network
     const replaced = [...sessions.values()].some((o) => o !== s && o.kind === s.kind && o.key.slice(0, o.key.lastIndexOf('/')) === s.key.slice(0, s.key.lastIndexOf('/')) && o.used > s.used);
-    if (idle > 45000 || (replaced && idle > 12000)) stopSession(s);
+    if (idle > 45000 || (replaced && idle > 12000)) endSession(s, replaced && idle <= 45000 ? 'level left' : 'unused');
     else bigCheck(s);
   }
 }, 3000);
@@ -596,17 +622,17 @@ function bigCheck(s) {
     p.blipAt = now;
     log('big source: encoder at ' + speed.toFixed(2) + 'x with the CPU idle (network outage?): restart on the same ' + s.srcInfo.h + 'p source');
     report('big-source-retry', { key: s.key, speed: +speed.toFixed(2), ffCores: +cores.toFixed(2), src: s.srcInfo, upSec: Math.round((now - s.started) / 1000) });
-    stopSession(s); return;
+    endSession(s, 'big source retry'); return;
   }
   stepDown(s, 'encoder at ' + speed.toFixed(2) + 'x real time', cause, { speed: +speed.toFixed(2), ffCores: +cores.toFixed(2), load1: +load.toFixed(2), cores: ncpu });
-  stopSession(s);
+  endSession(s, 'big source step');
 }
 
 
 function ffmpeg(args, s) {
   const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
   p.stderr.on('data', (d) => { s.err = String(d).slice(-300); });
-  p.on('exit', (c) => { if (s.ff === p) { s.ff = null; s.exited = c; } });
+  p.on('exit', (c) => { cpuRead.delete(p.pid); if (s.ff === p) { s.ff = null; s.exited = c; } });
   return p;
 }
 const audioMap = ['-map', '0:v:0', '-map', '0:a:0?'];
@@ -649,7 +675,7 @@ async function guardFail(why) {
   if (/(?<!:)\b4\d\d\b/.test(String(why)) && !/\b5\d\d\b.*fetch failed/.test(String(why))) return;
   guard.fails++;
   if (guard.fails < 2 && (await online())) return;
-  for (const s of [...sessions.values()]) stopSession(s);
+  for (const s of [...sessions.values()]) endSession(s, 'network guard');
   guard.until = Date.now() + guard.wait; guard.from = Date.now();
   log('network guard: sources failing (' + String(why).slice(0, 80) + '): all downloads stopped for ' + Math.round(guard.wait / 1000) + ' s');
   report('guard', { why: String(why).slice(0, 200), pauseSec: Math.round(guard.wait / 1000) });
@@ -700,7 +726,7 @@ async function liveBack(pf, src) {
   } catch (e) { return 3; }
 }
 // a start whose session was stopped or replaced while its source was looked up must not start an encoder
-function stillWanted(key, s) { if (sessions.get(key) !== s) throw new Error('stream replaced while starting'); }
+function stillWanted(key, s) { if (s.ended || sessions.get(key) !== s) throw new Error('stream replaced while starting'); }
 async function liveSession(pf, id, tierName) {
   const key = `live/${pf}/${id}/${tierName}`;
   let s = sessions.get(key);
@@ -708,7 +734,7 @@ async function liveSession(pf, id, tierName) {
   // Twitch/Kick lookup from this Mac and one more encoder start counted)
   if (s && (s.ff || s.phase === 'source' || Date.now() - s.started < 5000)) { s.used = Date.now(); return s; }
   if (s) {
-    stopSession(s);
+    endSession(s, s.exited !== undefined ? 'encoder stopped' : 'restart');
     if (s.exited !== undefined) {
       // 12-19 i: say why (14:37: a live encoder stopped ~1 min in, no reason recorded). Encoders with the quality
       // sample output: samples off until the relay restarts, in case that output is what stopped it.
@@ -733,9 +759,9 @@ async function liveSession(pf, id, tierName) {
   // switching streams: stop every other stream right away, videos too (12-18 13:04-13:05: a prewarmed Twitch video
   // kept encoding while a Kick live started, two sources + two encoders, the live took 19 s and fell back to direct);
   // never more than 2 encoders (level switch)
-  for (const o of [...sessions.values()]) if (!o.key.startsWith(`live/${pf}/${id}/`)) stopSession(o);
+  for (const o of [...sessions.values()]) if (!o.key.startsWith(`live/${pf}/${id}/`)) endSession(o, 'other stream');
   const live = [...sessions.values()].filter((o) => o.kind === 'live').sort((a, b) => a.used - b.used);
-  while (live.length >= 2) stopSession(live.shift());
+  while (live.length >= 2) endSession(live.shift(), 'third level');
   const tier = TIERS[tierName];
   s = { key, kind: 'live', dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now() };
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
@@ -753,8 +779,10 @@ async function liveSession(pf, id, tierName) {
     log('big source: trying better again for ' + key + ': ' + JSON.stringify(from) + ' -> ' + pref.capH + 'p ' + (pref.preset || 'normal'));
     report('big-source-up', { key, from, to: { capH: pref.capH, preset: pref.preset || 'normal' } });
   }
-  try { src = await sourceVariant('live', pf, id, { ...tier, capH: pref.capH }); } catch (e) { if (sessions.get(key) === s) stopSession(s); refusedNote('live', pf, id, e); await guardFail(e.message); throw e; }
-  const srcInfo = lastSrc, back = await liveBack(pf, src);
+  try { src = await sourceVariant('live', pf, id, { ...tier, capH: pref.capH }); } catch (e) { endSession(s, 'source failed'); refusedNote('live', pf, id, e); await guardFail(e.message); throw e; }
+  // the source's height and Twitch bandwidth, for the big-source checks and the quality samples (audio: none)
+  const srcInfo = tier.audio ? null : { h: src.h, bw: src.bw }; src = src.u;
+  const back = await liveBack(pf, src);
   // left or replaced while the source was looked up: starting now would leave an encoder nobody can stop
   stillWanted(key, s);
   measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding'; s.spawnedAt = Date.now();
@@ -836,14 +864,14 @@ async function vodSession(pf, id, tierName) {
   if (s) { s.used = Date.now(); if (s.phase === 'source') await s.ready; return s; }
   refusedCheck('vod', pf, id);
   await guardGate();
-  for (const o of [...sessions.values()]) if (!o.key.startsWith(`vod/${pf}/${id}/`)) stopSession(o);
+  for (const o of [...sessions.values()]) if (!o.key.startsWith(`vod/${pf}/${id}/`)) endSession(o, 'other stream');
   const tier = TIERS[tierName];
-  s = { key, kind: 'vod', tier, preset: Date.now() - vodSlow.at < 30 * 60000 ? vodSlow.preset : VOD_PRESETS[0], dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now(), from: -1, wanted: vodStartAt.get(`${pf}/${id}`.toLowerCase()) || 0 };
+  s = { key, kind: 'vod', tier, preset: Date.now() - vodSlow.at < 30 * 60000 ? vodSlow.preset : VOD_PRESETS[0], dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now(), from: -1, wanted: (vodStartAt.get(`${pf}/${id}`.toLowerCase()) || {}).at || 0 };
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
   s.phase = 'source'; const t0 = Date.now();
   s.ready = (async () => {
-    try { s.src = await sourceVariant('vod', pf, id, { ...tier, big: false }); /* videos read at 2.5x: keep the small source */ s.dur = await mediaDuration(s.src); } catch (e) { if (sessions.get(key) === s) stopSession(s); refusedNote('vod', pf, id, e); await guardFail(e.message); throw e; }
+    try { s.src = (await sourceVariant('vod', pf, id, { ...tier, big: false })).u; /* videos read at 2.5x: keep the small source */ s.dur = await mediaDuration(s.src); } catch (e) { endSession(s, 'source failed'); refusedNote('vod', pf, id, e); await guardFail(e.message); throw e; }
     // left or replaced while the source was looked up (another stream started): no encoder for it
     stillWanted(key, s);
     measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding';
@@ -854,7 +882,8 @@ async function vodSession(pf, id, tierName) {
   return s;
 }
 function vodEncodeFrom(s, k) {
-  if (s.ff) { try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ } }
+  if (s.ended) return; // ended while its request waited (another stream, guard, rest): no encoder nobody can stop
+  stopEncoder(s);
   s.from = k; s.exited = undefined; s.spawnedAt = Date.now(); s.firstDone = false; s.parked = false;
   try { fs.unlinkSync(path.join(s.dir, 'progress.txt')); } catch (e) { /* none */ }
   const t0 = k * SEG;
@@ -911,7 +940,7 @@ const restingNow = () => mode === 'off' || (mode === 'auto' && !awake);
 let paused = true;
 function apply(reason) {
   const was = paused; paused = restingNow();
-  if (paused && !was) { for (const s of [...sessions.values()]) stopSession(s); }
+  if (paused && !was) { for (const s of [...sessions.values()]) endSession(s, 'resting'); }
   // going to rest (StreamLens closed): the moment to look for a newer relay, one small request, no timer.
   // Updates arrive without anyone having to open /relay/notify (it still works too).
   if (paused && !was && !NO_TUNNEL) setTimeout(() => checkUpdate(), 2000);
@@ -932,7 +961,7 @@ function control(q) {
     // StreamLens closed: nobody can ask for pieces any more, so work not asked for in the last 5 s (a prewarm, a level
     // left behind) stops now instead of downloading and encoding for up to 45 s more (12-22 11:54 UTC: a prewarm of a
     // 1080p Twitch source started 8 s before the app closed). The relay itself stays awake as before.
-    for (const s of [...sessions.values()]) if (Date.now() - s.used > 5000) stopSession(s);
+    for (const s of [...sessions.values()]) if (Date.now() - s.used > 5000) endSession(s, 'StreamLens closed');
     // owner (12-15): stay online 10 min after StreamLens closes, so reopening it finds the relay ready
     leaveTimer = setTimeout(() => { awake = false; apply('StreamLens closed'); }, Math.min(3600, Math.max(600, +q.get('leave') || 600)) * 1000);
   }
@@ -979,7 +1008,7 @@ async function handle(req, res) {
       log('hard restart asked from the glasses'); send(res, 200, 'restarting');
       noteExit('restart (asked from the glasses)'); setTimeout(() => shutdown(0), 800); return;
     }
-    for (const s of [...sessions.values()]) stopSession(s);
+    for (const s of [...sessions.values()]) endSession(s, 'soft restart');
     guard.fails = 0; guard.until = 0; guard.wait = 30000; guard.starts = []; srcCache.clear(); refused.clear();
     log('soft restart asked from the glasses');
     return send(res, 200, 'soft restart done');
@@ -1014,7 +1043,7 @@ async function handle(req, res) {
   if (leaveTimer && mode === 'auto') { clearTimeout(leaveTimer); leaveTimer = null; awake = true; }
   if (file === 'master.m3u8') {
     const at = parseInt(u.searchParams.get('at'), 10);
-    if (kind === 'vod') vodStartAt.set(`${pf}/${id}`.toLowerCase(), at > 0 && at < 100000 ? at : 0);
+    if (kind === 'vod') vodStartAt.set(`${pf}/${id}`.toLowerCase(), { at: at > 0 && at < 100000 ? at : 0, t: Date.now() });
     return send(res, 200, master(kind, pf, id, u.searchParams.get('c') === 'av1', u.searchParams.get('ns') === '1'), 'application/vnd.apple.mpegurl');
   }
   if (!tierName) return send(res, 404, 'tier missing');
@@ -1033,7 +1062,7 @@ async function handle(req, res) {
       // first time: answer as soon as one piece exists (players give up on slow playlist answers);
       // if it isn't ready within 8 s, say so and the player asks again
       const end = Date.now() + 8000;
-      while (Date.now() < end) { try { const t = fs.readFileSync(f, 'utf8'); if ((t.match(/\.m4s/g) || []).length >= 1) break; } catch (e) { /* not yet */ } if (!s.ff && s.exited !== undefined) break; await sleep(150); }
+      while (Date.now() < end) { try { const t = fs.readFileSync(f, 'utf8'); if ((t.match(/\.m4s/g) || []).length >= 1) break; } catch (e) { /* not yet */ } if (s.ended || (!s.ff && s.exited !== undefined)) break; await sleep(150); }
       if (!s.firstDone && pieceCount(s) >= 1) { s.firstDone = true; measured('first', (Date.now() - s.spawnedAt) / 1000); }
       if (!fs.existsSync(f)) return send(res, 503, 'stream not ready' + (s.err ? ': ' + s.err : ''));
       const body = fs.readFileSync(f, 'utf8').replace(/^(init\.mp4|s\d+\.m4s)$/gm, `$1?k=${CODE}`).replace(/URI="init\.mp4"/, `URI="init.mp4?k=${CODE}"`);
@@ -1056,7 +1085,7 @@ async function handle(req, res) {
     const f = path.join(s.dir, 'init.mp4');
     // the header is complete once the first piece after it exists
     const end = Date.now() + 20000;
-    while (Date.now() < end && !(fs.existsSync(f) && produced(s) >= 0)) await sleep(150);
+    while (Date.now() < end && !s.ended && !(fs.existsSync(f) && produced(s) >= 0)) await sleep(150);
     if (!fs.existsSync(f) || !fs.statSync(f).size) return send(res, 503, 'not ready' + (s.err ? ': ' + s.err : ''));
     return send(res, 200, fs.readFileSync(f), 'video/mp4');
   }
@@ -1072,7 +1101,7 @@ async function handle(req, res) {
   while (Date.now() < end) {
     if (fs.existsSync(f) && (produced(s) >= k || (!s.ff && s.exited === 0))) break;
     if (Date.now() - checked > 4000) { checked = Date.now(); vodSpeedCheck(s, k); }
-    if (!s.ff && s.exited && s.exited !== 0) break;
+    if (s.ended || (!s.ff && s.exited && s.exited !== 0)) break;
     await sleep(150);
   }
   if (!fs.existsSync(f)) return send(res, 503, 'piece not ready' + (s.err ? ': ' + s.err : ''));
@@ -1080,7 +1109,7 @@ async function handle(req, res) {
   vodTrim(s, k);
   // racing too far ahead of the viewer: pause the encoder until it is needed again
   const pr = produced(s);
-  if (s.ff && pr > k + 60) { try { s.ff.kill('SIGKILL'); } catch (e) { /* gone */ } s.ff = null; s.parked = true; }
+  if (s.ff && pr > k + 60) { stopEncoder(s); s.parked = true; }
   // ...and resume it while 20 pieces (80 s) are still ready, right after the last one. Before (12-19 review), it only
   // restarted when the player asked for a missing piece, i.e. with just the player's 40 s reserve left, every ~4 min
   // of a long video: a cold start (source + first piece, ~15 s, more on a busy Mac) right where a pause costs most.
@@ -1416,7 +1445,7 @@ if (!NO_TUNNEL) setTimeout(() => { updateHelpers().catch(() => {}); }, 3000);
 // the menu bar's "Update now" touches this file
 setInterval(() => { const f = path.join(HOME, 'update-now'); if (fs.existsSync(f)) { fs.unlinkSync(f); checkUpdate(true); } }, 3000);
 function shutdown(code) {
-  for (const s of sessions.values()) { try { stopSession(s); } catch (e) { /* ignore */ } }
+  for (const s of [...sessions.values()]) { try { endSession(s, 'shutdown'); } catch (e) { /* ignore */ } }
   try { if (tunnelProc) tunnelProc.kill(); } catch (e) { /* ignore */ }
   try { if (caff) caff.kill(); } catch (e) { /* ignore */ }
   setTimeout(() => process.exit(code), 300);
