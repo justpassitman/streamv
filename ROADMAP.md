@@ -11,7 +11,7 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 | 2 Search and keyboard | 2 | live in app 2026-12-23 i |
 | 3 Player controls and on-screen info | 3 | working |
 | 4 Live watching | 4 | live in app 2026-12-23 n |
-| 5 Past broadcasts and videos | 5 | working |
+| 5 Past broadcasts and videos | 5 | live in app 2026-12-23 p |
 | 6 Favorites and channel pages | 6 | live in app 2026-12-23 j |
 | 7 Accounts and settings | 7 | live in app 2026-12-23 h |
 | 8 Navigation, focus and readability | 8 | live in app 2026-12-23 o |
@@ -116,3 +116,15 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 8. Scrolling names: a name cut with '…' scrolls slowly while focused
 9. Button names: an icon-only button shows its name ('Volume up') for 1.6 s when focused
 10. Accounts > Player 'Text contrast: Normal / High' (default Normal): brighter, bolder grey texts
+
+### Area 5: Past broadcasts and videos (live in app 2026-12-23 p)
+1. Muted parts: 'Muted by Twitch: this part (copyright) · sound back at 1:23:45'
+2. Video info line: 'Name · Streamed: Sun 20 Dec 10:00 (3 days ago) · Views: 1.2K'
+3. Aired time in the seek preview: 'Aired: 21:34' (the real clock time of the spot you jump to)
+4. Chapters: 'Chapter: Elden Ring' in the seek preview and 'Chapter 2/5: Elden Ring' when a new one starts
+5. Time left in channel video lists: 'Left: 38 min · …' on started videos
+6. Watched marks: videos played to the end show WATCHED and a full bar in the lists
+7. Start over: a ⏮ button on videos jumps back to 0:00
+8. Auto Load more: reaching 'Load more' loads the next page by itself
+9. Resume a bit earlier: a video left more than 10 min ago resumes 10 s before the saved spot
+10. End of the latest video: plays the channel live after a countdown if it is live, otherwise 'The end: no later broadcast'
