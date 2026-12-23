@@ -180,6 +180,26 @@
   /* QoL 12-23: the time, top right of the player (left of the R/D chip) */
   #p-clock{margin-left:auto;flex:none;font-size:15px;color:#adadb8;white-space:nowrap;padding-top:2px}
   #p-clock b{color:#fff;font-weight:600;margin-left:5px}
+  /* QoL round 5 · area 1 */
+  /* @qol5-css-1 */
+  /* QoL round 5 · area 2 */
+  /* @qol5-css-2 */
+  /* QoL round 5 · area 3 */
+  /* @qol5-css-3 */
+  /* QoL round 5 · area 4 */
+  /* @qol5-css-4 */
+  /* QoL round 5 · area 5 */
+  /* @qol5-css-5 */
+  /* QoL round 5 · area 6 */
+  /* @qol5-css-6 */
+  /* QoL round 5 · area 7 */
+  /* @qol5-css-7 */
+  /* QoL round 5 · area 8 */
+  /* @qol5-css-8 */
+  /* QoL round 5 · area 9 */
+  /* @qol5-css-9 */
+  /* QoL round 5 · area 10 */
+  /* @qol5-css-10 */
   .ui-mid{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;justify-content:center;align-items:center;gap:44px;pointer-events:none}
   .ui-mid button{pointer-events:auto}
   .round{width:60px;height:60px;border-radius:50%;background:rgba(0,0,0,.55);display:grid;place-items:center;color:#fff}
@@ -4520,6 +4540,27 @@
     if (!nx) { toast('Next broadcast: none after this one', 2500); return; }
     toast('Next broadcast: ' + (nx.title || nx.name), 2000); startPlayer(nx);
   }
+
+  // ===== QoL round 5 · area 1: Home menu (agent 1) =====
+  // @qol5-js-1
+  // ===== QoL round 5 · area 2: Search and keyboard (agent 2) =====
+  // @qol5-js-2
+  // ===== QoL round 5 · area 3: Player controls and on-screen info (agent 3) =====
+  // @qol5-js-3
+  // ===== QoL round 5 · area 4: Live watching (agent 4) =====
+  // @qol5-js-4
+  // ===== QoL round 5 · area 5: Past broadcasts and videos (agent 5) =====
+  // @qol5-js-5
+  // ===== QoL round 5 · area 6: Favorites and channel pages (agent 6) =====
+  // @qol5-js-6
+  // ===== QoL round 5 · area 7: Accounts and settings (agent 7) =====
+  // @qol5-js-7
+  // ===== QoL round 5 · area 8: Navigation, focus and readability on the glasses (agent 8) =====
+  // @qol5-js-8
+  // ===== QoL round 5 · area 9: Connection, Mac relay status and error messages (agent 9) =====
+  // @qol5-js-9
+  // ===== QoL round 5 · area 10: Sound, battery, display-off and notices (agent 10) =====
+  // @qol5-js-10
 
   // ================= start =================
   setTimeout(() => { if (CFG.advancedPlayer) loadTwitchJS().catch(() => {}); else loadHls().catch(() => {}); }, 1200); // ready before the first stream is opened
