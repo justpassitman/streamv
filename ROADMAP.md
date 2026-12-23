@@ -7,7 +7,7 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 
 | Area | Agent | Status |
 |---|---|---|
-| 1 Home menu | 1 | working |
+| 1 Home menu | 1 | live in app 2026-12-23 l |
 | 2 Search and keyboard | 2 | live in app 2026-12-23 i |
 | 3 Player controls and on-screen info | 3 | working |
 | 4 Live watching | 4 | working |
@@ -68,3 +68,15 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 8. Starts by itself when the connection is back after a start failed for lack of internet
 9. Waiting counter: 'No connection on the phone… · Waiting: 0:42'
 10. Clearer menu errors (offline, slow Twitch, Twitch 5xx, sign-in refused) with a 'Try again now' button
+
+### Area 1: Home menu (live in app 2026-12-23 l)
+1. Following order: a chip switches 'Order: A–Z' (default) / 'Order: Last watched', remembered
+2. Instant menu at opening: the last menu (at most 30 min old) shows at once, 'Updated: 4 minutes ago · refreshing…'; a failed load keeps it
+3. Refresh button at the end of the menu: 'Refresh · updated 19:02', keeps your place, 'Menu updated: 3 live'
+4. Top button at the end of the menu: back to the top
+5. Screen back on after more than 2 min: the menu refreshes at once
+6. Continue watching shows the channel: 'TestChan · Left: 35 min · 3 days ago'
+7. Continue watching ✕: remove a video from the list (its spot is kept)
+8. Live now cards: 'NEW' on streams started less than 10 min ago
+9. Live now cards: the stream's title
+10. Following rows: 'Watched: 2 days ago' instead of 'Offline' for channels you watched
