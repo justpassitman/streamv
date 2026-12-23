@@ -46,7 +46,11 @@ async function pushRelayUpdate(env, force, asked) { // asked: /relay/notify (no 
   // each StreamLens close calls this: GitHub and Pages are read at most every 10 min (12-23 t), unless forced
   const chk = await env.DB.prepare("SELECT v FROM meta WHERE k = 'relayCheckAt'").first();
   if (!force && !asked && chk && Date.now() - +chk.v < 600000) return;
-  if ((force || asked) && chk && Date.now() - +chk.v < 60000) return; // anyone can call /relay/notify: at most one push a minute to the Macs (12-23 review)
+  if (force || asked) { // anyone can call /relay/notify: at most one a minute (12-23 review); own key, so a close never blocks it
+    const na = await env.DB.prepare("SELECT v FROM meta WHERE k = 'relayNotifyAt'").first();
+    if (na && Date.now() - +na.v < 60000) return;
+    await note('relayNotifyAt', Date.now());
+  }
   await note('relayCheckAt', Date.now());
   const v = await publishedRelayVersion();
   if (!v) { await note('cronLastError', 'no version'); return; }
