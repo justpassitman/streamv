@@ -12,7 +12,7 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 | 3 Player controls and on-screen info | 3 | working |
 | 4 Live watching | 4 | working |
 | 5 Past broadcasts and videos | 5 | working |
-| 6 Favorites and channel pages | 6 | working |
+| 6 Favorites and channel pages | 6 | live in app 2026-12-23 j |
 | 7 Accounts and settings | 7 | live in app 2026-12-23 h |
 | 8 Navigation, focus and readability | 8 | working |
 | 9 Connection, Mac relay status and errors (app side) | 9 | working |
@@ -44,3 +44,15 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 8. Marks in results: ★ for favorites, 'Following · …' for followed channels
 9. More results: loads 20 more Twitch channels at a time, up to 100
 10. Categories in results: matching Twitch categories; opening one lists its live channels (your 'Popular in' language), pinch to play
+
+### Area 6: Favorites and channel pages (live in app 2026-12-23 j)
+1. Pin to top: pinned favorites come first (Favorites screen and the menu's orbs)
+2. Add back: for 10 min after removing a favorite, 'Add back: name' restores it with one pinch
+3. Instant Favorites: the last list shows at once while it checks who is live
+4. Seen live: offline favorites say 'Seen live: 3 hours ago' (from what the app already saw, no extra request)
+5. Live line on channel pages: 'Live for 2h 10m · game' (Twitch and Kick)
+6. Followers on channel pages: 'Followers: 12K'
+7. About on channel pages: the channel's own description in two lines; renamed favorites updated
+8. Your watch time on channel pages: 'Watched by you: 1 h 07'
+9. Live stream first on a live channel's page (the first pinch no longer lands on the Favorite button)
+10. Suggested favorites: channels you watched 10 min or more, one pinch adds them
