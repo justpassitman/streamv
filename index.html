@@ -1630,6 +1630,7 @@
   // ================= Twitch player buttons (18+ warning, "Start watching") =================
   // Hands the glasses' swipes and pinches to the Twitch player itself so its own buttons can be pressed.
   let touching = false, gateTimer = null;
+  onStreamReset(() => clearTimeout(gateTimer)); // the stream left's 'pinch to start' hint never pops up over the next one
   function startTouch(msg, ms) {
     const f = $('pl-box').querySelector('iframe');
     if (!f || touching) return;
@@ -2028,11 +2029,12 @@
   }
   $('audio-btn').addEventListener('click', () => {
     const on = !audioOnly();
-    if (autoAu) { autoAuNo = autoAu.it; autoAu = null; } // the owner asked for video: no automatic sound-only again on this stream
+    const no = autoAu ? autoAu.it : autoAuNo; autoAu = null; // the owner asked for video: no automatic sound-only again on this stream
     store.set('audioOnly', on);
     setAudioBtn();
     toast(on ? 'Audio only: screen off, sound on' : 'Video back on', 1800);
     if (current && twp) { const it = current; current = null; startPlayer(it).then(() => focusEl($('audio-btn'))); }
+    autoAuNo = no; // set after the restart's reset (startPlayer runs destroyPlayer at once): it stays with this same stream
   });
 
   // ================= ACCOUNT =================
@@ -2085,6 +2087,7 @@
 
   let twEvent = '';
   let current = null, twp = null, twLoaded = null, uiTimer = null, uiHidden = false, tick = 0, qApplied = false;
+  onStreamReset(() => { twEvent = ''; qApplied = false; }); // the player's last event and quality pick belong to the stream left
 
   function loadTwitchJS() {
     if (window.Twitch && window.Twitch.Player) return Promise.resolve();
@@ -2292,6 +2295,7 @@
     return mb > 0 && mb < TUNE.slowLinkMbps;
   }
   const ramp = { on: false, levels: [], idx: 0, good: 0 };
+  onStreamReset(() => Object.assign(ramp, { on: false, levels: [], idx: 0, good: 0, at: 0 }));
   function rampLevels() {
     let L = [];
     if (ivs) L = (ivs.getQualities() || []).filter((q) => q.height).map((q) => ({ h: q.height, f: q.framerate || 0, b: q.bitrate || 0, q }));
@@ -2338,6 +2342,10 @@
   const smooth = { holding: false, top: -1, order: [], capUntil: 0, pos: 0, goodSince: 0, switching: 0 };
   const lvRate = {}; // level -> measured bits per second of its pieces in this stream
   let relayTierPref = -1, relaySwitchAt = 0; // live relay: level chosen by the picker (applied by a clean restart)
+  onStreamReset(() => { // order/pos/goodSince too (12-23 u): the next stream's picker starts from its own level list
+    Object.assign(smooth, { holding: false, top: -1, order: [], capUntil: 0, pos: 0, goodSince: 0, switching: 0 });
+    for (const k in lvRate) delete lvRate[k]; relayTierPref = -1; relaySwitchAt = 0;
+  });
   function aheadOf(v) { try { for (let i = 0; i < v.buffered.length; i++) if (v.buffered.end(i) > v.currentTime) return v.buffered.end(i) - v.currentTime; } catch (e) { /* ignore */ } return 0; }
   function smoothStall(v) {
     if (smooth.holding) return;
@@ -2487,6 +2495,9 @@
   //   orange = playing fine, reserve still filling or downloads only just keeping up
   //   red    = reserve almost empty and shrinking, or it just paused: a pause is likely
   const net = { bw: 0, cap: 0, ttfb: 0, ratio: 0, stalls: [], samples: 0, best: +store.get('linkBest', 0) || 0, typical: +store.get('linkTypical', 0) || 0, capRelay: +store.get('linkCapRelay', 0) || 0, lastSave: 0 };
+  // what this stream measured (best / typical / capRelay are the glasses' link over all streams: kept); fragDur (12-23 u):
+  // a Kick video's 10 s pieces sized the next stream's countdown and level picks until its first piece came
+  onStreamReset(() => Object.assign(net, { aheadHist: [], stalls: [], bw: 0, cap: 0, ttfb: 0, ratio: 0, samples: 0, fragDur: 0 }));
   function netSample(bytes, ms, durS, ttfbMs) {
     if (!bytes || !ms || ms < 20) return;
     if (ttfbMs >= 0 && ms - ttfbMs > 20) {
@@ -2518,6 +2529,7 @@
   // highest quality a given speed can carry without draining the reserve (25% headroom)
   function fitsLevel(L, bw) { let k = -1; L.forEach((l, i) => { if (l.b <= bw * 0.75) k = i; }); return k; }
   let playT0 = 0; // when the current player's picture started
+  onStreamReset(() => { playT0 = 0; });
   // each pause: [s since this player's picture started, load ratio, s behind the live edge]
   function netStall() {
     speedStall(); // QoL 12-23 b (2)
@@ -2543,6 +2555,7 @@
   const fb = { st: [], res: [0, 0, 999], pieces: [], mac: [], stalls: 0, t0: 0, last: 0, errors: [] };
   // one reset for the report's per-period data (12-23 review: two copies had to list every new field)
   function fbReset() { fb.pieces = []; fb.mac = []; fb.stalls = 0; fb.st = []; fb.res = [0, 0, 999]; fb.errors = []; }
+  onStreamReset(() => { fbReset(); fb.t0 = 0; fb.last = 0; }); // destroyPlayer sends the report first: a short stream's data never spills into the next one's
   function fbError(e) { if (!fb.t0) fb.t0 = Date.now(); if (fb.errors.length < 40) fb.errors.push(e); }
   function fbPiece(level, bytes, ttfb, total, dur) {
     if (!fb.t0) fb.t0 = Date.now();
@@ -2675,6 +2688,7 @@
   }
   setInterval(loadTick, 250);
   var rp = { eta: null, at: 0, busy: false, phase: "" };
+  onStreamReset(() => { rp.eta = null; rp.phase = ''; }); // the Mac's progress on the stream left ('busy' is cleared by its own request)
   setInterval(async () => {
     if ($('spinner').hidden || !current || !current.viaRelay || !relay.ok || rp.busy || view !== 'player' || document.hidden) return; // display off: nobody reads it (Mac network, battery)
     if (dl.prog && dl.prog.first) return; // bytes are arriving: measured directly
@@ -2707,6 +2721,9 @@
   let autoAu = null, autoAuNo = null, autoAuBack = 0;
   const audioOnly = () => !!autoAu || !!store.get('audioOnly', false);
   let audioLabel = '';
+  // 12-23 u: autoAu kept the stream left in automatic sound-only, so audioOnly() made the next stream start without
+  // video until a 2 s check noticed. autoAuNo too (the Audio button sets it again after its own restart).
+  onStreamReset(() => { lastReason = ''; autoAu = null; autoAuNo = null; autoAuBack = 0; audioLabel = ''; });
   async function audioVariant(master) {
     const r = await fetchT(master, {}, 10000);
     if (!r.ok) throw new Error('playlist ' + r.status);
@@ -2734,6 +2751,7 @@
   // Light on the glasses: one counter updated per received chunk, the text redrawn 4 times a second while visible.
   const pf = new Map(); // url -> { p: Promise<{ buf, first }>, prog }
   const dl = { prog: null, t0: 0, hist: [] }; // the piece the player is waiting for
+  onStreamReset(() => { dl.hist = []; dl.sn = null; }); // dl.sn: the Mac's progress for a new video asked about the old one's piece (pfClear drops dl.prog)
   function fetchPiece(url, prog, signal) {
     return fetch(url, { credentials: 'omit', signal }).then(async (r) => {
       if (!r.ok) { const e = new Error('HTTP ' + r.status); e.code = r.status; throw e; }
@@ -3171,6 +3189,7 @@
 
   async function fastPlay(it, attempt) {
     let url;
+    const sg = startGen, live = () => current === it && sg === startGen; // still this start (the same item restarted bumps startGen)
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
     load.phase = 'setup'; load.setupStart = performance.now(); 
     // reloading a direct stream while the relay is in its failure wait: stay direct (each relay try cost up to 25 s)
@@ -3264,7 +3283,7 @@
     else if (audioMode) {
       try { const a = await audioVariant(url); url = a.url; pureAudio = a.pure; } catch (e) { /* play the normal stream with the picture hidden */ }
     }
-    if (current !== it) return true;
+    if (!live()) return true;
     loadStage(it.viaRelay ? 'Relay ready · first piece on its way' : 'Loading video');
     const v = document.createElement('video');
     v.muted = muteLock; setTimeout(applyMute, 0);
@@ -3278,7 +3297,7 @@
       // Videos need longer (12-15: the Mac looks the video up, then encodes from the resume spot; resumes 2 h in
       // missed 25 s and fell back to direct every time)
       const limit = it.viaRelay ? (it.vod ? 45000 : 25000) : 30000;
-      setTimeout(() => { if (!started) { if (current === it) lastReason = it.viaRelay ? 'Mac relay too slow, playing direct' : 'no video after 30 seconds'; rej(new Error('timeout')); } }, limit); // a stream left meanwhile must not write the next one's failure reason
+      setTimeout(() => { if (!started) { if (live()) lastReason = it.viaRelay ? 'Mac relay too slow, playing direct' : 'no video after 30 seconds'; rej(new Error('timeout')); } }, limit); // a stream left meanwhile must not write the next one's failure reason
     });
     failed.catch(() => {}); // an early throw below leaves it unwatched: no false 'promise: timeout' jserror later
     const ok = new Promise((res) => v.addEventListener('playing', () => { started = true; res(); }, { once: true }));
@@ -3311,6 +3330,7 @@
       try { ivs.play(); } catch (e) { onPlayBlocked(); }
     } else {
       try { await loadHls(); } catch (e) { if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = url; } else throw e; }
+      if (!live()) return true; // left or restarted while hls.js loaded: never create a player over the new one
       if (window.Hls && window.Hls.isSupported()) {
         // Smooth first: play ~10 s behind live so there is always video in reserve, never speed up to catch up,
         // and only move to a higher quality when the connection is twice as fast as it needs.
@@ -3359,7 +3379,7 @@
             // age ms), sent with the report next to the pieces' own speed at the glasses: Mac upload vs glasses link
             if (it.viaRelay && fb.mac.length < 60) { const nd = d.networkDetails; let h = null; try { h = nd && (nd.macUp !== undefined ? nd.macUp : nd.getResponseHeader ? nd.getResponseHeader('X-Mac-Up') : nd.headers && nd.headers.get('X-Mac-Up')); } catch (e) { /* not exposed */ } const a = String(h || '').split(',').map(Number); if (a.length === 4 && a.every((x) => x >= 0) && a[3] < 30000) fb.mac.push(a.slice(0, 3)); }
             learn('pieceKB', (st.loaded || 0) / 1000, 0.2); if (ld.first) learn('ttfb', (ld.first - ld.start) / 1000, 0.2); if (net.cap) learn('speed', net.cap, 0.1);
-            const relayPiece = it.viaRelay && !it.vod && current === it && !audioMode && d.frag.duration >= 3.5; // a full live piece from the Mac
+            const relayPiece = it.viaRelay && !it.vod && live() && !audioMode && d.frag.duration >= 3.5; // a full live piece from the Mac
             if (d.frag.duration > 0.5 && (st.loaded || st.total)) { const r = (st.loaded || st.total) * 8 / d.frag.duration; lvRate[d.frag.level] = lvRate[d.frag.level] ? lvRate[d.frag.level] * 0.6 + r * 0.4 : r; if (relayPiece) relayTierRemember(it, smooth.pos, r); }
             if (relayPiece) relayStartLearn(it, st.loaded || st.total || 0, ld.first ? ld.end - ld.first : 0);
             fbPiece(d.frag.level, st.loaded || st.total || 0, (ld.first || 0) - (ld.start || 0), (ld.end || 0) - (ld.start || 0), d.frag.duration || 0);
@@ -3399,7 +3419,7 @@
             relayFixAt = Date.now();
             (async () => {
               if (!(await linkUp())) { linkLost('relay'); return; } // the phone is offline, not the Mac
-              lastWake = 0; await relayWake(); if (relay.ok && current === it && !link.down) reloadStream('reconnecting to your Mac');
+              lastWake = 0; await relayWake(); if (relay.ok && live() && !link.down) reloadStream('reconnecting to your Mac');
             })();
           };
           // hub path: a 5xx can be the Mac's encoder being late ('piece not ready', hls.js retries it) or the Mac's
@@ -3423,7 +3443,7 @@
             refusalAsked = true;
             const ru = (d.context && d.context.url) || d.url || '';
             if (ru) fetchT(ru, {}, 15000).then((r) => (r.status === 502 ? r.text() : '')).then((t) => {
-              if (started || current !== it || !/refused|request failed|subscribers only|no address|offline|\b40[1-4]\b/i.test(t)) return;
+              if (started || !live() || !/refused|request failed|subscribers only|no address|offline|\b40[1-4]\b/i.test(t)) return;
               it.refused = true; lastReason = (it.pf === 'kk' ? 'Kick' : 'Twitch') + ' refused this ' + (it.vod ? 'video' : 'stream') + ' (' + t.replace(/\s+/g, ' ').slice(0, 90) + ')';
               v.dispatchEvent(new Event('error'));
             }).catch(() => {});
@@ -3432,7 +3452,7 @@
           if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); } catch (e) { /* ignore */ } }
           else if (started && d.type === Hls.ErrorTypes.NETWORK_ERROR) {
             const act = () => {
-              if (current !== it || link.down) return;
+              if (!live() || link.down) return;
               const now = Date.now(); netFails = netFails.filter((t) => now - t < 30000).concat(now);
               // an expired or refused address (Kick videos get a fresh one per view): get a new one and continue
               // from the same spot; otherwise just retry the download
@@ -3489,6 +3509,7 @@
       lastT = v.currentTime;
     });
     await Promise.race([ok, failed]);
+    if (!live()) return true;
     playingIt = it; userPaused = false; lastProgress = Date.now();
     return true;
   }
@@ -3501,6 +3522,13 @@
   let lastRelayRetry = 0; let relayFixAt = 0; let relayProbeAt = 0; let noProg = [];
   let stallSince = 0, lastProgress = 0, userPaused = false, playingIt = null, reloading = false, lastReload = 0, autoResumes = [];
   let reloadWhy = ''; let reloadGen = 0; // a reload left over from a stream the user has left must never touch the new one
+  // startGen (12-23 u): the same for a start. Restarting the SAME item (Audio button, Back live, resume) left the old start
+  // loop running ('current !== it' never tripped): its 25-45 s timeout destroyed the new working player and began a third.
+  let startGen = 0;
+  onStreamReset(() => { startGen++; });
+  // userPaused / autoResumes / noProg (12-23 u): a pause or resync count of the stream left no longer holds back the next one.
+  // lastReload, lastRelayRetry, relayFixAt, relayProbeAt are kept: they space out restarts and Mac checks across streams.
+  onStreamReset(() => { playingIt = null; stallSince = 0; reloadWhy = ''; userPaused = false; autoResumes = []; noProg = []; });
   function liveLatency() {
     try {
       if (ivs && ivs.getLiveLatency) { const l = ivs.getLiveLatency(); if (isFinite(l) && l > 0) return l; }
@@ -3517,8 +3545,9 @@
   // in place and, on live, jump to the live point. A call that only pauses the video (data still up) is held
   // the same way instead of being 'restarted'.
   const PING_URL = 'https://streamlens.sy91es.workers.dev/ping';
-  const link = { down: false, since: 0, wait: 2000, timer: 0, why: '', held: 0 };
+  const link = { down: false, since: 0, wait: 2000, timer: 0, why: '', held: 0, gen: 0 }; // gen: bumped per stream, a check in flight never acts on the next one
   let linkBackAt = 0;
+  onStreamReset(() => { link.down = false; link.held = 0; link.wait = 2000; link.why = ''; clearTimeout(link.timer); link.gen++; }); // the connection guard belongs to the stream left
   async function linkUp() {
     if (navigator.onLine === false) return false;
     try { const r = await fetchT(PING_URL + '?t=' + Date.now(), { cache: 'no-store' }, 4000); return r.ok; } catch (e) { return false; }
@@ -3533,9 +3562,11 @@
   }
   async function linkCheck() {
     if (!link.down) return;
-    clearTimeout(link.timer);
-    if (await linkUp()) { linkBack(); return; }
-    link.wait = Math.min(15000, link.wait * 2); link.timer = setTimeout(linkCheck, link.wait);
+    clearTimeout(link.timer); const g = link.gen;
+    const up = await linkUp();
+    if (g !== link.gen || !link.down) return; // another stream now, or the timer and the 'online' event both checked
+    if (up) { linkBack(); return; }
+    clearTimeout(link.timer); link.wait = Math.min(15000, link.wait * 2); link.timer = setTimeout(linkCheck, link.wait);
   }
   // back after a gap: nothing counts as a failure, and a live stream jumps to the live point in place
   function afterGap(secs) {
@@ -3567,10 +3598,11 @@
   }
   // a status-0 failure: is it the phone's connection (hold) or really the relay/source (the usual handling)?
   function linkThen(why, otherwise) {
-    if (link.down) return;
-    linkUp().then((ok) => { if (link.down) return; if (!ok) linkLost(why); else if (otherwise) otherwise(); });
+    if (link.down) return; const g = link.gen;
+    linkUp().then((ok) => { if (link.down || g !== link.gen) return; if (!ok) linkLost(why); else if (otherwise) otherwise(); });
   }
   let netFails = [];
+  onStreamReset(() => { netFails = []; });
   window.addEventListener('offline', () => linkLost('offline'));
   window.addEventListener('online', () => { if (link.down) linkCheck(); });
 
@@ -3587,6 +3619,7 @@
     o.v.remove();
   }
   const isOld = (v) => !!(handover && handover.v === v);
+  onStreamReset(() => { swapGap = -1; }); // destroyPlayer ends the handover (handEnd) before the resets
   // before a quality change: ask the Mac for the new level and wait until it holds 3 pieces, while the current level
   // plays and loads on; at once if its reserve runs low, after 15 s at the latest
   async function levelReady(it, u) {
@@ -3706,6 +3739,7 @@
       mark = [dr, tot, Date.now(), v.currentTime];
     }, 2000);
   }
+  onStreamReset(() => { clearInterval(GS.timer); GS.v = null; GS.on = false; }); // the report reads gsInfo() before; gsAttach measures each new video again
   function gsInfo() { return { on: GS.on, off: GS.off, base: GS.base, frames: GS.frames }; }
   // Can these glasses decode AV1 (12-19 h)? AV1 carries the same picture in ~20% less data than the relay's HEVC
   // (measured on two clips at 600x338 30 fps: AV1 at 200 kb/s = HEVC at ~245). Checked once, reported with each
@@ -3796,11 +3830,14 @@
   }
 
   let oldPlayer = null, retryIt = null;
+  // 12-23 u: after a failed start, 'Play direct' / 'Old player' (q-btn) stayed armed: in the next stream it restarted the
+  // failed one or opened the old player instead of changing the quality
+  onStreamReset(() => { oldPlayer = null; retryIt = null; $('q-btn').dataset.mode = ''; });
   async function startPlayer(it) {
     // Start the audio engine during the pinch itself, so the browser lets it play sound.
     try { const AC = window.AudioContext || window.webkitAudioContext; if (AC && !boost.ctx) boost.ctx = new AC(); if (boost.ctx) boost.ctx.resume().catch(() => {}); } catch (e) { /* ignore */ }
-    destroyPlayer();
-    streamVol = START_VOL; // each new stream starts at 20%
+    destroyPlayer(); // also every per-stream reset (streamReset): volume back to 20%, picker, guards, sound check...
+    const sg = startGen, live = () => current === it && sg === startGen;
     setupPlayerUI(it); rememberChannel(it); // QoL 12-23 d (1)
     vodStart(it); // QoL round 5 area 5
     lastFocus.player = null;
@@ -3819,13 +3856,13 @@
       box.appendChild(f);
       // Pinches go into the player right away, so one pinch starts it if the glasses didn't autoplay.
       setTimeout(() => {
-        if (current !== it || view !== 'player') return;
+        if (!live() || view !== 'player') return;
         startTouch('Pinch to start the stream if it doesn’t start by itself', 4500);
-        setTimeout(() => { if (current === it) stopTouch(); }, 15000);
+        setTimeout(() => { if (live()) stopTouch(); }, 15000);
       }, 600);
     }
     function embedFallback() {
-      if (current !== it) return;
+      if (!live()) return;
       if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } hls = null; }
       if (ivs) { try { ivs.delete(); } catch (e) { /* ignore */ } ivs = null; }
       twp = null; box.textContent = '';
@@ -3849,7 +3886,7 @@
       lastReason = ''; it.refused = false; it.srcRetried = false;
       for (let attempt = 1; attempt <= 3; attempt++) {
         try { await fastPlay(it, attempt); if (it.viaRelay) relayFailWait = 0; return; } catch (e) {
-          if (current !== it) return;
+          if (!live()) return;
           if (hls) { try { hls.destroy(); } catch (x) { /* ignore */ } hls = null; }
           if (ivs) { try { ivs.delete(); } catch (x) { /* ignore */ } ivs = null; }
           twp = null;
@@ -3858,7 +3895,7 @@
           if (it.refused && it.pf === 'kk' && !it.vod && !it.srcRetried) {
             it.srcRetried = true;
             const d = await kickFreshSrc(it, true).catch(() => null);
-            if (current !== it) return;
+            if (!live()) return;
             if (d && d.known && !d.live) lastReason = 'the channel is offline on Kick right now';
             else if (d && it.srcNew) { it.refused = false; lastReason = ''; toast('Kick address renewed: starting again', 2500); continue; }
           }
@@ -3869,7 +3906,7 @@
           if (attempt < 3) { $('q-now').textContent = 'Reconnecting… (' + (attempt + 1) + '/3)'; await sleep(it.viaRelay ? 300 : 1500); }
         }
       }
-      if (current !== it) return;
+      if (!live()) return;
       showStartFail(it);
       return;
     }
@@ -3879,7 +3916,7 @@
     }
     setPlayerMsg('Loading…');
     try { await loadTwitchJS(); } catch (e) { setPlayerMsg(e.message); return; }
-    if (current !== it) return;
+    if (!live()) return;
     const host = el('div'); host.id = 'tw-host'; host.style.cssText = 'position:absolute;inset:0';
     box.appendChild(host);
     // Start muted: browsers always allow muted autoplay, so the video starts right away. Sound is switched on just after.
@@ -3935,6 +3972,7 @@
   // Unmute after the muted start. If the browser refuses (it pauses the video), go back to muted playback
   // and ask for one press of the volume button, which counts as permission.
   let needsSoundTap = false;
+  onStreamReset(() => { needsSoundTap = false; }); // 12-23 u: the next stream's first Vol+ was taken as 'sound on' for the one left
   function turnSoundOn() {
     if (!twp) return;
     const p = twp;
@@ -3993,15 +4031,14 @@
   // stream (ramp, smooth, link, sound check, pauses, flags). Every piece of per-stream state registers its reset here,
   // next to where it is declared: onStreamReset(() => { x.a = 0; ... }). destroyPlayer() runs them all, in order.
   function streamReset() { for (const f of streamResets) { try { f(); } catch (e) { /* one bad reset never blocks the others */ } } }
+  // destroyPlayer(), in this order: 1) what reports or saves the stream left (savePos, fbSend; startLeft runs before, in
+  // leavePlayer), as it reads that stream's state; 2) handEnd, which measures its handover into swapGap; 3) streamReset();
+  // 4) the player teardown.
   function destroyPlayer() {
-    streamReset();
-    reloadGen++; reloading = false; handEnd(); reloadWhy = ''; smooth.switching = 0; playT0 = 0; pfClear();
-    fbSend(); fbReset(); fb.t0 = 0; fb.last = 0; // a short stream's data never spills into the next one's report
-    for (const k in lvRate) delete lvRate[k]; relayTierPref = -1; relaySwitchAt = 0;
-    net.aheadHist = []; net.stalls = []; net.bw = 0; net.cap = 0; net.ttfb = 0; net.ratio = 0; net.samples = 0; $('net-dot').hidden = true;
-    playingIt = null; stallSince = 0; ramp.on = false; smooth.holding = false; smooth.capUntil = 0; smooth.top = -1;
-    link.down = false; link.held = 0; clearTimeout(link.timer); pausedAt = 0; sndChk.fixed = null; sndChk.gaveUp = null; // the connection guard, a phone pause and the sound check belong to the stream left
     if (twp && current && current.vod) { try { savePos(current.vid, twp.getCurrentTime(), twp.getDuration()); } catch (e) { /* ignore */ } }
+    fbSend();
+    reloadGen++; reloading = false; handEnd();
+    streamReset(); pfClear(); $('net-dot').hidden = true;
     try { if (twp) twp.pause(); } catch (e) { /* ignore */ }
     if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } hls = null; }
     if (ivs) { try { ivs.delete(); } catch (e) { /* ignore */ } ivs = null; }
@@ -4020,8 +4057,7 @@
   }
   function leavePlayer() {
     startLeft();
-    clearTimeout(sk.timer); sk.target = null; $('seek-pop').hidden = true;
-    clearTimeout(gateTimer); stopTouch();
+    stopTouch();
     clearTimeout(uiTimer); uiHidden = false; $('ui').classList.remove('off');
     destroyPlayer();
     current = null;
@@ -4048,6 +4084,9 @@
   const SEEK_STEPS = [10, 30, 60, 120, 300, 600, 900];
   const sk = { dir: 0, idx: 0, t: 0, target: null, timer: null };
   let seekAt = 0;
+  // a seek preview never lands on the next stream (was only cleared on Back, not on Next); seekAt (12-23 u): a jump
+  // just before leaving made the next stream skip its stall checks for 20 s
+  onStreamReset(() => { clearTimeout(sk.timer); Object.assign(sk, { dir: 0, idx: 0, t: 0, target: null }); seekAt = 0; $('seek-pop').hidden = true; });
   function seekDur() { let d = 0; try { d = twp.getDuration(); } catch (e) { /* ignore */ } if (!isFinite(d) || !d) { const v = curVideo(); try { d = v.seekable.end(v.seekable.length - 1); } catch (e) { d = current.seconds || 0; } } return d || current.seconds || 0; }
   function fmtStep(s) { return s < 60 ? s + ' s' : (s / 60) + ' min'; }
   function seekStep(dir) {
@@ -4125,6 +4164,7 @@
   // Owner: every stream starts at 20%; Vol-/Vol+ change it for that stream only (kept through its restarts).
   const START_VOL = 0.2;
   let streamVol = START_VOL;
+  onStreamReset(() => { streamVol = START_VOL; }); // each new stream starts at 20% (kept through its own restarts)
   function wantVol() { return Math.max(0.05, Math.min(1, streamVol)); } // never 0: silence is the mute button
   function applyVolLock() {
     const v = curVideo();
@@ -4145,6 +4185,7 @@
   //  - sound decoded: the app knows the sound leaves it, so Vol+ at 100% says where to look (the glasses' own volume, or
   //    the phone still holding the glasses' audio) instead of silently doing nothing.
   const sndChk = { v: null, mark: null, ok: false, none: 0, fixed: null, gaveUp: null };
+  onStreamReset(() => Object.assign(sndChk, { v: null, mark: null, ok: false, none: 0, fixed: null, gaveUp: null })); // the report reads sndChk.ok before
   function audioDec(v) { const n = v && v.webkitAudioDecodedByteCount; return typeof n === 'number' ? n : -1; }
   setInterval(() => {
     const v = curVideo(), it = current;
@@ -4261,6 +4302,7 @@
       if (view === 'player') showUI();
     }
   });
+  onStreamReset(() => { pausedAt = 0; }); // a phone pause belongs to the stream left (pausedAt is declared with its resume, after self-update)
   function setMediaSession(it) {
     if (!('mediaSession' in navigator) || !it) return;
     try {
