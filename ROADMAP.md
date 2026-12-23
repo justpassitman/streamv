@@ -148,14 +148,14 @@ The review's bug fixes are live (app 12-23 r and s, relay 12-23 c, server 12-23)
 3. Merge the per-channel trackers (watch time, lastWatch, seenLive, vodDone) into one record with one timer (fewer storage writes).
 4. Merge the press trackers (lastPress, lastNavInput, menuPress).
 5. Explicit notice priority (toast(text, ms, {keep:true})) instead of guessing 'important' from a duration of 3 s or more.
-6. Update check when returning to the menu after a stream (at most every 30 min), so a session left open for hours gets fixes.
-7. Relay: make cpuSecOf/speedMeter async (the last synchronous child process on the streaming path).
-8. Relay: narrow the startup pkill to StreamLens's own cloudflared tunnel (port-specific), so the Mac's other tunnels are never touched.
-9. Relay: backpressure on hub piece sends (ws.bufferedAmount); fs.watch instead of 150 ms disk polling; write status.txt only when it changes.
+6. **Built (app 2026-12-23 t)** Update check when returning to the menu (at most every 30 min).
+7. **Built (relay 12-23 d)** Relay: cpuSecOf/speedMeter async.
+8. **Built (relay 12-23 d)** Relay: narrow the startup pkill to StreamLens's own cloudflared tunnel (port-specific), so the Mac's other tunnels are never touched.
+9. Relay: backpressure on hub piece sends (ws.bufferedAmount); fs.watch instead of 150 ms disk polling. (status.txt only on change: **built, relay 12-23 d**)
 10. Relay: one shared failure classifier (HTTP status vs network vs encoder) for refusedNote and guardFail.
-11. Server: version-aware relay version comparison (past 'z'); per-relay filter in pushRelayUpdate; rate-limit its GitHub/Pages reads on each close.
+11. **Built (server 12-23)** Server: version-aware comparison, per-relay filter, GitHub/Pages reads at most every 10 min per close.
 12. Server: a per-relay secret for /relay registration and /relay/switch (today only the relay code protects them).
-13. Sign-in: recover a half-signed-in state (tokens but no user) at startup; keep Accounts' focus on Back.
-14. Menu: check all Twitch favorites (it asks for the first 100 only); cap Kick status requests at 4 at a time.
+13. Sign-in: half-signed-in recovery **built (app 2026-12-23 t)**; keep Accounts' focus on Back.
+14. Menu: all Twitch favorites checked **built (app 2026-12-23 t)**; cap Kick status requests at 4 at a time.
 15. Docs: CLAUDE.md says the relay rests 3 min after StreamLens closes; the relay uses at least 10 min (owner's 12-15 wish). Align at the owner's choice.
 

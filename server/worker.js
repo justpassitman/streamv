@@ -36,22 +36,32 @@ function cors(req, extra = {}) {
 async function publishedRelayVersion() {
   const get = async (u) => { try { const r = await fetch(u + '?' + Date.now(), { cache: 'no-store', cf: { cacheTtl: -1 }, headers: { 'User-Agent': 'streamlens-server' } } /* GitHub refuses requests without one */); return r.ok ? ((await r.text()).match(/const VERSION = '([^']+)'/) || [])[1] : ''; } catch (e) { return ''; } };
   const [a, b] = await Promise.all([get('https://streamlens.pages.dev/relay/relay.js'), get('https://raw.githubusercontent.com/justpassitman/streamv/main/relay/relay.js')]);
-  return [a, b].filter(Boolean).sort().pop() || '';
+  return [a, b].filter(Boolean).sort((x, y) => verKey(x) < verKey(y) ? -1 : 1).pop() || '';
 }
-async function pushRelayUpdate(env, force) {
+// versions read 'YYYY-MM-DD x'; after 'z' comes 'aa': a plain text sort put '… aa' before '… b'
+const verKey = (v) => String(v).replace(/ ([a-z]+)$/, (m, l) => ' ' + String(l.length).padStart(2, '0') + l);
+async function pushRelayUpdate(env, force, asked) { // asked: /relay/notify (no 10-min limit)
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)').run();
   const note = (k, v) => env.DB.prepare("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, String(v)).run();
+  // each StreamLens close calls this: GitHub and Pages are read at most every 10 min (12-23 t), unless forced
+  const chk = await env.DB.prepare("SELECT v FROM meta WHERE k = 'relayCheckAt'").first();
+  if (!force && !asked && chk && Date.now() - +chk.v < 600000) return;
+  await note('relayCheckAt', Date.now());
   const v = await publishedRelayVersion();
   if (!v) { await note('cronLastError', 'no version'); return; }
   const last = await env.DB.prepare("SELECT v FROM meta WHERE k = 'relayVersion'").first();
-  // also push again when the Mac last reported an older version (an announced update can be missed, e.g. it
-  // arrived while Pages still served the old file): one push per call, never on a timer
-  const mac = await env.DB.prepare("SELECT json_extract(data, '$.v') AS v FROM reports WHERE app = 'relay' AND json_valid(data) AND json_extract(data, '$.v') IS NOT NULL ORDER BY id DESC LIMIT 1").first();
-  if (!force && last && last.v === v && (!mac || mac.v === v)) return;
+  // also push again to a Mac whose last report is an older version (an announced update can be missed, e.g. it
+  // arrived while Pages still served the old file): one push per call, never on a timer. Per relay code (12-23 t:
+  // it read the latest report of any relay)
   const rows = (await env.DB.prepare('SELECT code, url FROM relays').all()).results || [];
-  for (const x of rows) { const h = await hub(env, x.code, 'update'); if (h.mac === 'offline') { try { await fetch(x.url + '/update?k=' + x.code); } catch (e) { /* Mac asleep: it checks at start */ } } }
+  let pushed = 0;
+  for (const x of rows) {
+    const mac = await env.DB.prepare("SELECT json_extract(data, '$.v') AS v FROM reports WHERE app = 'relay' AND json_valid(data) AND json_extract(data, '$.code') = ? AND json_extract(data, '$.v') IS NOT NULL ORDER BY id DESC LIMIT 1").bind(x.code).first();
+    if (!force && last && last.v === v && (!mac || mac.v === v)) continue;
+    pushed++; const h = await hub(env, x.code, 'update'); if (h.mac === 'offline') { try { await fetch(x.url + '/update?k=' + x.code, { signal: AbortSignal.timeout(5000) }); } catch (e) { /* Mac asleep: it checks at start */ } }
+  }
   await env.DB.prepare("INSERT INTO meta (k, v) VALUES ('relayVersion', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(v).run();
-  return v;
+  return pushed ? v : undefined;
 }
 
 // ---------- Relay hub: one Durable Object per relay code, holding the Mac's WebSocket ----------
@@ -216,7 +226,7 @@ async function hub(env, code, msg, waitMs) {
 
 export default {
   async fetch(req, env, ctx) {
-    if (new URL(req.url).pathname === '/relay/notify') { const v = await pushRelayUpdate(env, new URL(req.url).searchParams.has('force')); return new Response(JSON.stringify({ pushed: v || 'no change' }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }); }
+    if (new URL(req.url).pathname === '/relay/notify') { const v = await pushRelayUpdate(env, new URL(req.url).searchParams.has('force'), true); return new Response(JSON.stringify({ pushed: v || 'no change' }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }); }
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
 

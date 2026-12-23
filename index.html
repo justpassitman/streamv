@@ -870,8 +870,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-23 s';
-  const APP_TIME = '20:59'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-23 t';
+  const APP_TIME = '21:29'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -983,6 +983,7 @@
   const twReady = () => TW_ID && !/PASTE/i.test(TW_ID);
   let auth = store.get('twitchAuth', null); // { access, refresh, exp, user:{id,login,name,avatar} }
   let refreshing = null;
+  const userOf = (u) => ({ id: u.id, login: u.login, name: u.display_name || u.login, avatar: u.profile_image_url || '' }); // a helix user -> auth.user
 
   async function twToken(body) {
     let r;
@@ -1094,7 +1095,7 @@
         if (!got) { got = await twToken({ scopes: 'user:read:follows', device_code: dev.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' }); saveTokens(got); }
         const me = await helix('users', {});
         const u = (me.data || [])[0] || {};
-        auth.user = { id: u.id, login: u.login, name: u.display_name || u.login, avatar: u.profile_image_url || '' };
+        auth.user = userOf(u);
         store.set('twitchAuth', auth);
         toast('Signed in as ' + auth.user.name, 2500);
         setAccountIcon();
@@ -1505,7 +1506,7 @@
     view = v;
     $('app').classList.toggle('in-player', v === 'player');
     if (v === 'home' && Date.now() - homeStamp > 120000) loadHome();
-    if (v === 'home') { backToBtn(); refreshRecent(); } // QoL 12-23 d (1)
+    if (v === 'home') { backToBtn(); refreshRecent(); setTimeout(() => selfUpdate(true), 3000); } // QoL 12-23 d (1); app update check (12-23 t)
   }
   function go(v) {
     if (v === view) return;
@@ -1687,7 +1688,7 @@
     const twF = twFavs(), followedLive = new Set(twLive.map((x) => x.id));
     let favLive = [];
     const ask = twF.filter((f) => !followedLive.has(f.id)).map((f) => f.id);
-    if (twReady() && auth && ask.length) { try { const d = await helix('streams', { user_id: ask.slice(0, 100), first: 100 }); favLive = (d.data || []).map(streamToItem); } catch (e) { /* offline */ } }
+    if (twReady() && auth && ask.length) { try { favLive = []; for (let i = 0; i < ask.length; i += 100) { const d = await helix('streams', { user_id: ask.slice(i, i + 100), first: 100 }); favLive.push(...(d.data || []).map(streamToItem)); } } catch (e) { /* (12-23 t: all favorites, 100 per request; it asked for the first 100 only) offline */ } }
     if (seq !== homeSeq) return;
     const liveById = new Map(twLive.concat(favLive).map((x) => [x.id, x]));
 
@@ -4271,17 +4272,24 @@
 
   // ================= self-update =================
   // The glasses keep an old copy of the app for a while. If a newer version is online, reload it once.
-  (async () => {
+  // 12-23 t: also when you come back to the menu (at most every 30 min), so a session left open for hours gets the
+  // fixes too (it only checked at opening). One tiny request; never while a stream plays.
+  let updAt = 0;
+  async function selfUpdate(menu) {
+    if (menu && (Date.now() - updAt < 1800000 || view !== 'home')) return;
+    updAt = Date.now();
     try {
-      const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+      const r = await fetchT('version.json?t=' + Date.now(), { cache: 'no-store' }, 8000);
       const live = (await r.json()).version;
-      if (live && live !== APP_VERSION && sessionStorage.getItem('sl-upd') !== live) {
+      if (live && live !== APP_VERSION && sessionStorage.getItem('sl-upd') !== live && (!menu || view === 'home')) {
         sessionStorage.setItem('sl-upd', live);
         const u = new URL(location.href); u.searchParams.set('v', live.replace(/\W+/g, '-'));
+        if (menu) { toast('Update: loading app ' + live.replace(/^\d{4}-(\d\d)-(\d\d)/, '$1-$2'), 1500); await sleep(1500); if (view !== 'home') return; }
         location.replace(u.toString());
       }
     } catch (e) { /* offline: keep this copy */ }
-  })();
+  }
+  selfUpdate(false);
 
 
   // ================= Quality of life (12-23, owner: 10 different ones) =================
@@ -5793,6 +5801,16 @@
   buildKeyboard();
   setAccountIcon();
   refreshSuggest();
+  // 12-23 t: a sign-in saved with its tokens but without the account (an older version lost it on a weak link) left the
+  // menu with neither your channels nor a Sign-in button: ask Twitch who it is once, then the menu is complete
+  if (twReady() && auth && auth.refresh && !(auth.user && auth.user.id)) {
+    helix('users', {}).then((me) => {
+      const u = (me.data || [])[0]; if (!u || !auth) return;
+      auth.user = userOf(u);
+      store.set('twitchAuth', auth); setAccountIcon(); homeStamp = 0; toast('Signed in as ' + auth.user.name, 2500);
+      if (view === 'home') loadHome();
+    }).catch(() => {});
+  }
   loadHome();
   defaultFocus();
   // Keep the sign-in fresh in the background so it never expires while the app is open.

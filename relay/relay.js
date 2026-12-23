@@ -10,13 +10,13 @@
 // Every request needs ?k=<your relay code>. Nothing is recorded: pieces live in a temp folder and are deleted.
 'use strict';
 const http = require('http');
-const { spawn, execFileSync } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-23 c';
-const VERSION_TIME = '20:54'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-23 d';
+const VERSION_TIME = '21:29'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -556,19 +556,20 @@ function stepDown(s, why, cause, extra) {
   report('big-source-step', { key: s.key, why: String(why).slice(0, 200), cause, from, to: { capH: p.capH, preset: p.preset || 'normal' }, src: s.srcInfo, upSec: Math.round((Date.now() - s.started) / 1000), ...extra });
 }
 // One speed meter for the encoders (12-23 review): seconds of output made and CPU seconds ffmpeg used over a window
-// of at least minMs. Reads the output and runs 'ps' (synchronous) only when a window starts or ends: before, both checks
-// below ran 'ps' on every call (every 3-4 s per encoder, blocking the relay while it served pieces) and threw it away
-// until their window (8 / 20 s) was over. Returns null until a window is complete; a new encoder starts a new window
-// (and drops what the caller kept in the slot, like bigCheck's count of slow windows).
+// of at least minMs. Returns null until a window is complete; a new encoder starts a new window (and drops what the
+// caller kept in the slot, like bigCheck's count of slow windows). The CPU reading comes from cpuSecOf, which runs
+// 'ps' in the background (12-23 s: it was the last synchronous child process on the streaming path, blocking every
+// stream while it ran); cores = CPU seconds between two readings / the time between those readings.
 function speedMeter(s, slot, encOf, minMs) {
-  const now = Date.now(), m = s[slot];
-  if (m && m.ff === s.ff && now - m.at < minMs) return null;
-  const enc = encOf(), cpu = cpuSecOf(s.ff.pid);
-  const same = m && m.ff === s.ff;
+  const now = Date.now(), m = s[slot], cpu = cpuSecOf(s.ff.pid), same = m && m.ff === s.ff;
+  if (same && !m.cpu && cpu) m.cpu = cpu; // the window's first reading arrived after it started
+  if (same && now - m.at < minMs) return null;
+  const enc = encOf();
   s[slot] = { ...(same ? m : {}), ff: s.ff, at: now, enc, cpu };
   if (!same) return null;
   const wall = (now - m.at) / 1000;
-  return { wall, enc, speed: (enc - m.enc) / wall, cores: (cpu - m.cpu) / wall };
+  const cores = m.cpu && cpu && cpu.at > m.cpu.at ? (cpu.sec - m.cpu.sec) / ((cpu.at - m.cpu.at) / 1000) : NaN;
+  return { wall, enc, speed: (enc - m.enc) / wall, cores };
 }
 function livePieces(s) { // highest piece number written so far (+1), from the files themselves
   let n = 0; try { for (const f of fs.readdirSync(s.dir)) { const m = /^s(\d+)\.m4s$/.exec(f); if (m && +m[1] + 1 > n) n = +m[1] + 1; } } catch (e) { /* gone */ }
@@ -789,12 +790,22 @@ async function liveSession(pf, id, tierName) {
 // for its download -> no restart and no detail lost, reported once as vod-slow cause 'source' for the daily review.
 const VOD_PRESETS = ['medium', 'fast', 'veryfast'];
 const vodSlow = { at: 0, preset: VOD_PRESETS[0] };
-function cpuSecOf(pid) { // CPU seconds used so far by one process (ps prints [[dd-]hh:]mm:ss[.cc])
-  try {
-    const t = execFileSync('ps', ['-o', 'time=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 }).trim();
-    const [d, rest] = t.includes('-') ? t.split('-') : ['0', t];
-    return rest.split(':').reduce((a, x) => a * 60 + parseFloat(x), 0) + 86400 * +d;
-  } catch (e) { return NaN; }
+// CPU seconds used by one process: the latest reading { sec, at } (null until the first answer). Each call starts one
+// background 'ps' for the next reading (never two at once for a process); ps prints [[dd-]hh:]mm:ss[.cc].
+const cpuRead = new Map();
+function cpuSecOf(pid) {
+  let c = cpuRead.get(pid);
+  if (!c) { c = { sec: NaN, at: 0, busy: false }; cpuRead.set(pid, c); if (cpuRead.size > 16) cpuRead.delete(cpuRead.keys().next().value); }
+  if (!c.busy) {
+    c.busy = true;
+    execFile('ps', ['-o', 'time=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 }, (err, out) => {
+      c.busy = false; if (err) return;
+      const t = String(out).trim(), [d, rest] = t.includes('-') ? t.split('-') : ['0', t];
+      const sec = rest.split(':').reduce((a, x) => a * 60 + parseFloat(x), 0) + 86400 * +d;
+      if (!isNaN(sec)) { c.sec = sec; c.at = Date.now(); }
+    });
+  }
+  return c.at ? { sec: c.sec, at: c.at } : null;
 }
 function vodSpeedCheck(s, k) {
   if (!s.ff || ENCODER !== 'libx265' || s.tier.audio || Date.now() - s.spawnedAt < 15000) return false;
@@ -1250,7 +1261,8 @@ function hubConnect() {
 }
 if (!NO_TUNNEL) {
   // cloudflared left over from a relay that died hard would hold an old address: clear them first
-  try { execFileSync('pkill', ['-f', `cloudflared tunnel --no-autoupdate`]); log('cleared a leftover tunnel'); } catch (e) { /* none */ }
+  // (only StreamLens's own tunnel, to this relay's port: the Mac's other cloudflared tunnels are never touched)
+  try { execFileSync('pkill', ['-f', `cloudflared tunnel --no-autoupdate.*--url http://127.0.0.1:${PORT}`]); log('cleared a leftover tunnel'); } catch (e) { /* none */ }
   hubConnect();
   // no periodic self-check: from this Mac (behind its VPN) a working address often doesn't answer, and the check
   // replaced good tunnels every few minutes (12-15 15:29, 15:39). Dead addresses are reported by the glasses ('renew').
@@ -1266,8 +1278,11 @@ function liveSpeed() {
 function writeStatus() {
   const lines = [`turbo=${turbo}`, `version=${VERSION} (${VERSION_TIME})`, `autoupdate=${CONF.autoUpdate !== false ? 'on' : 'off'}`, `encoder=${ENCODER}`, `tunnel=${tunnelUrl || ''}`, `state=${mode === 'off' ? 'off' : paused ? 'resting' : sessions.size ? 'encoding' : 'idle'}`, `mode=${mode}`, `guard=${Date.now() < guard.until ? 'paused ' + Math.ceil((guard.until - Date.now()) / 1000) + ' s (network trouble)' : 'ok'}`,
     `speed=${liveSpeed() || ''}`, ...[...sessions.keys()].map((k) => `session=${k}`)];
-  fs.writeFile(path.join(HOME, 'status.txt'), lines.join('\n') + '\n', () => {});
+  const txt = lines.join('\n') + '\n';
+  if (txt === lastStatus) return; // written only when it changes (it was rewritten every 3 s, day and night)
+  lastStatus = txt; fs.writeFile(path.join(HOME, 'status.txt'), txt, (e) => { if (e) lastStatus = ''; });
 }
+let lastStatus = '';
 setInterval(writeStatus, 3000); writeStatus();
 process.on('exit', () => { try { fs.writeFileSync(path.join(HOME, 'status.txt'), 'state=stopped\n'); } catch (e) { /* ignore */ } });
 // ---------- updates (you asked for automatic updates; switch them off from the menu bar icon) ----------
