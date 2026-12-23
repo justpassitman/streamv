@@ -1,26 +1,26 @@
 {
- "updated": "2026-12-23T11:19:57Z",
+ "updated": "2026-12-23T18:23:52Z",
  "metrics": [
   {
    "key": "pauses",
    "label": "Pauses per 10 min",
-   "now": 4.4,
-   "before": 6.4,
+   "now": 4.7,
+   "before": 6.2,
    "unit": "",
    "better": "down"
   },
   {
    "key": "start",
    "label": "Time to picture",
-   "now": 8.6,
-   "before": 17.9,
+   "now": 9.4,
+   "before": 16,
    "unit": "s",
    "better": "down"
   },
   {
    "key": "top",
    "label": "At top quality",
-   "now": 61,
+   "now": 63,
    "before": 13,
    "unit": "%",
    "better": "up"
@@ -28,15 +28,15 @@
   {
    "key": "failed",
    "label": "Failed starts",
-   "now": 17,
-   "before": 74,
+   "now": 10,
+   "before": 70,
    "unit": "%",
    "better": "down"
   }
  ],
  "watched": {
-  "now": 282,
-  "before": 525
+  "now": 310,
+  "before": 535
  },
  "days": [
   {
@@ -93,11 +93,16 @@
    "d": "2026-12-22",
    "min": 12,
    "pauses": 0.9
+  },
+  {
+   "d": "2026-12-23",
+   "min": 37,
+   "pauses": 5.9
   }
  ],
  "live": [
   {
-   "text": "App 12-23 e",
+   "text": "App 12-23 f",
    "state": "live"
   },
   {
@@ -110,6 +115,15 @@
   }
  ],
  "wins": [
+  {
+   "date": "2026-12-23",
+   "text": "Sound on slump",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "App",
+   "v": "12-23 g",
+   "measured": false
+  },
   {
    "date": "2026-12-23",
    "text": "No hung starts",
@@ -154,19 +168,10 @@
    "part": "App",
    "v": "12-23 b",
    "measured": false
-  },
-  {
-   "date": "2026-12-23",
-   "text": "Leaner relay",
-   "result": "measuring",
-   "state": "Live",
-   "part": "Relay",
-   "v": "12-23 a",
-   "measured": false
   }
  ],
  "next": {
-  "text": "Quicker Mac src",
-  "why": "start 818: 2.6 s for the Mac to get Twitch's stream address and 3 s to encode the first piece, before any download"
+  "text": "Fresh link pick",
+  "why": "starts 865/925: top chosen from the remembered 0.6 Mb/s link while it was 0.2-0.33: first pieces took 8-10 s"
  }
 }
