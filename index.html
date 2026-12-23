@@ -193,7 +193,10 @@
   /* QoL round 5 · area 6 */
   /* @qol5-css-6 */
   /* QoL round 5 · area 7 */
-  /* @qol5-css-7 */
+  /* QoL 5 · 7: Accounts jump chips wrap, the 'What it does' line under the screen, a button waiting for its 2nd pinch */
+  .q7-chips{flex-wrap:wrap}
+  .q7-help{flex:none;white-space:normal;padding:6px 16px 10px;font-size:15px;line-height:1.3;color:#c8c8d0}
+  .big-btn.q7-arm{outline:3px solid #ffd400;outline-offset:3px}
   /* QoL round 5 · area 8 */
   /* @qol5-css-8 */
   /* QoL round 5 · area 9 */
@@ -823,8 +826,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-23 g';
-  const APP_TIME = '19:22'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-23 h';
+  const APP_TIME = '20:00'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -2006,6 +2009,7 @@
       qPref = Q_ORDER[(Q_ORDER.indexOf(qPref) + 1) % Q_ORDER.length]; store.set('quality', qPref);
       this.querySelector('span').textContent = 'Default quality: ' + QUALITY_LABEL[qPref];
     });
+    qol7Account(box); // QoL round 5 · area 7
   }
   $('account-back').addEventListener('click', () => history.back());
   $('login-back').addEventListener('click', () => history.back());
@@ -4554,7 +4558,151 @@
   // ===== QoL round 5 · area 6: Favorites and channel pages (agent 6) =====
   // @qol5-js-6
   // ===== QoL round 5 · area 7: Accounts and settings (agent 7) =====
-  // @qol5-js-7
+  // QoL round 5 · area 7 (Accounts and settings), one hook at the end of renderAccount: qol7Account(box).
+  // 1. Jump chips at the top (Twitch · Player · Watched · Data · App): the screen is long; one pinch reaches a section.
+  // 2. 'What it does' line under the screen for the focused setting (the buttons only say their value).
+  // 3. Sign out, Reset and the Clear buttons need a second pinch within 3 s (one stray pinch signed you out, and
+  //    signing in again needs the phone).
+  // 4. Sign-in check: asks Twitch (id.twitch.tv/oauth2/validate) whether the sign-in works and has the follows permission.
+  // 5. Your Twitch row: 'Following: 87 channels' (helix total), a pinch opens your own channel page (it did nothing).
+  // 6. Reset player settings to their defaults, with how many are changed ('Reset player settings: 3 changed').
+  // 7. Most watched on these glasses (watch time per channel): live ones play, offline ones open their page.
+  // 8. Clear watch history (Continue watching places, Recently watched, Back to), with the counts.
+  // 9. Clear search history, with the count. The Data section says how much the app stores on the glasses.
+  // 10. Check for update: compares with the online version.json; a newer one loads with one more pinch.
+  const Q7_DEFAULTS = { autoStop: 0, picSize: 0, hideAfter: 0, textSize: 0, liveSort: 0, popLang: 0, vodSpeed: 1, audioOnly: false };
+  const Q7_HELP = [
+    ['Sign out', 'Signs StreamLens out of Twitch. Signing in again needs your phone.'],
+    ['Sign-in check', 'Asks Twitch if your sign-in still works and lets StreamLens read the channels you follow.'],
+    ['Auto stop', 'Stops a stream after this long without any press (1-min warning first). Saves the battery.'],
+    ['Picture size', 'How big the video is in the player. Smaller leaves more of the world around it.'],
+    ['Controls hide after', 'How long the player buttons stay on screen after a press.'],
+    ['Text size', 'Size of the words in the menus. The player keeps its layout.'],
+    ['Live order', 'Order of the Live now wheel on the menu.'],
+    ['Popular in', 'Language of the Popular on Twitch wheel on the menu.'],
+    ['Default quality', 'Picture quality a Twitch stream starts at.'],
+    ['Reset player settings', 'Puts every player setting above back to how it came, and Audio only off.'],
+    ['Clear watch history', 'Forgets Continue watching places, Recently watched and Back to. Favorites stay.'],
+    ['Clear search history', 'Forgets the searches shown when the search screen opens.'],
+    ['Check for update', 'Looks for a newer StreamLens online. It also checks by itself each time the app opens.']
+  ];
+  function q7Changed() { return Object.keys(Q7_DEFAULTS).filter((k) => JSON.stringify(store.get(k, Q7_DEFAULTS[k])) !== JSON.stringify(Q7_DEFAULTS[k])).length + (qPref !== q7Quality() ? 1 : 0); }
+  function q7Quality() { const q = String(CFG.quality || '1080'); return Q_ORDER.includes(q) ? q : '1080'; }
+  const q7Label = (b, t) => { b.querySelector('span').textContent = t; };
+  // 3. a button with data-confirm acts only on a second pinch within 3 s (checked before its own click handler runs)
+  function q7Guard(box) {
+    if (box._q7) return; box._q7 = true;
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('[data-confirm]'); if (!b) return;
+      if (b._armed) { clearTimeout(b._armed); b._armed = 0; b.classList.remove('q7-arm'); q7Label(b, b._was); return; }
+      e.stopPropagation(); b._was = b.querySelector('span').textContent;
+      q7Label(b, 'Press again to ' + b.dataset.confirm); b.classList.add('q7-arm');
+      b._armed = setTimeout(() => { b._armed = 0; b.classList.remove('q7-arm'); if (b.isConnected) q7Label(b, b._was); }, 3000);
+    }, true);
+  }
+  const q7Confirm = (b, what) => { b.dataset.confirm = what; return b; };
+  function q7Jump(box) {
+    const chips = el('div', 'chips q7-chips');
+    [['Twitch', 'Twitch'], ['Player', 'Player'], ['Watched', 'Most watched'], ['Data', 'Stored data'], ['App', 'App']].forEach(([l, sec]) => {
+      const s = Array.from(box.querySelectorAll('.section')).find((x) => x.firstChild && x.textContent.replace(/\d+$/, '').trim().toLowerCase() === sec.toLowerCase());
+      if (!s) return;
+      const c = el('button', 'chip', l); c.type = 'button';
+      c.addEventListener('click', () => {
+        let n = s.nextElementSibling; while (n && !n.matches('button') && !n.querySelector('button')) n = n.nextElementSibling;
+        s.scrollIntoView({ block: 'start' }); const b = n && (n.matches('button') ? n : n.querySelector('button')); if (b) b.focus({ preventScroll: true });
+      });
+      chips.appendChild(c);
+    });
+    box.prepend(chips);
+  }
+  function q7Help(box) {
+    let h = $('q7-help');
+    if (!h) { h = el('div', 't3 q7-help'); h.id = 'q7-help'; $('screen-account').appendChild(h); }
+    h.textContent = ''; h.hidden = true;
+    if (box._q7h) return; box._q7h = true;
+    box.addEventListener('focusin', (e) => {
+      const t = (e.target.textContent || '').trim(), m = Q7_HELP.find(([p]) => t.startsWith(p) || (e.target._was || '').startsWith(p));
+      h.textContent = m ? 'What it does: ' + m[1] : ''; h.hidden = !m;
+    });
+  }
+  function qol7Account(box) {
+    q7Guard(box); q7Help(box);
+    const so = Array.from(box.querySelectorAll('.big-btn')).find((b) => b.textContent === 'Sign out');
+    if (so) q7Confirm(so, 'sign out');
+    if (auth && auth.user && twReady()) {
+      const row = box.querySelector('.row'), u = auth.user;
+      if (row) row.addEventListener('click', () => openChannel({ pf: 'tw', id: u.id, login: u.login, name: u.name, avatar: u.avatar }));
+      helix('channels/followed', { user_id: u.id, first: 1 }).then((d) => {
+        const t2 = row && row.querySelector('.t2'); if (t2 && d && d.total != null) t2.textContent = 'Following: ' + d.total + ' channel' + (d.total === 1 ? '' : 's') + ' · pinch: your channel';
+      }).catch(() => {});
+      const chk = bigButton(el('div'), 'grey', 'Sign-in check', null, () => q7Check(chk, out)), out = el('div', 't3', '');
+      (so || row).after(chk); chk.after(out); out.hidden = true;
+    }
+    // 6. reset (after Default quality, the last player setting)
+    const dq = Array.from(box.querySelectorAll('.big-btn')).find((b) => b.textContent.startsWith('Default quality'));
+    const n = q7Changed(), rs = bigButton(el('div'), 'grey', 'Reset player settings: ' + (n ? n + ' changed' : 'all default'), null, () => {
+      if (!q7Changed()) { toast('Player settings: already the defaults', 1800); return; }
+      Object.keys(Q7_DEFAULTS).forEach((k) => store.del(k));
+      qPref = q7Quality(); store.del('quality'); applyPicSize(); applyTextSize(); setAudioBtn(); homeStamp = 0;
+      toast('Player settings: back to the defaults', 2000); renderAccount(); q7FocusText('Reset player settings');
+    });
+    if (n) q7Confirm(rs, 'reset ' + n + ' setting' + (n > 1 ? 's' : ''));
+    if (dq) dq.after(rs); else box.appendChild(rs);
+    // 7. most watched
+    const w = store.get('watchSec', {}), top = Object.keys(w).filter((k) => w[k] >= 60).sort((a, b) => w[b] - w[a]).slice(0, 3);
+    section(box, 'Most watched', top.length || null);
+    if (!top.length) notice(box, null, 'Channels you watch for a minute or more show up here.');
+    top.forEach((k) => {
+      const known = knownCh.concat(store.get('recentCh', [])).find((c) => chId(c) === k), i = k.indexOf(':');
+      const c = Object.assign({ pf: k.slice(0, i), login: k.slice(i + 1), name: k.slice(i + 1) }, known || {});
+      const on = liveOrder.find((x) => sameCh(x, c));
+      const r = channelRow(on ? Object.assign({}, on, { avatar: on.avatar || c.avatar }) : c, 'Watched: ' + fmtLeft(w[k]), on ? () => startPlayer(Object.assign({}, on)) : openChannel);
+      box.appendChild(r);
+    });
+    // 8, 9. stored data
+    section(box, 'Stored data');
+    box.appendChild(el('div', 't3', 'Stored on the glasses: ' + q7Size() + ' KB (settings, favorites, watch places, learned link speeds)'));
+    const hist = () => ({ v: Object.keys(store.get('pos', {})).length, c: store.get('recentCh', []).length });
+    const hl = (h) => 'Clear watch history: ' + h.v + ' video' + (h.v === 1 ? '' : 's') + ', ' + h.c + ' channel' + (h.c === 1 ? '' : 's');
+    const wh = bigButton(box, 'grey', hl(hist()), null, () => {
+      ['pos', 'posAt', 'recentVods', 'recentCh', 'lastLeft'].forEach((k) => store.del(k)); lastLeft = null; homeStamp = 0;
+      toast('Watch history: cleared', 1800); q7Label(wh, hl(hist())); wh._was = hl(hist());
+    });
+    const sl = () => 'Clear search history: ' + store.get('recents', []).length + ' search' + (store.get('recents', []).length === 1 ? '' : 'es');
+    const sh = bigButton(box, 'grey', sl(), null, () => { store.del('recents'); toast('Search history: cleared', 1800); q7Label(sh, sl()); sh._was = sl(); });
+    q7Confirm(wh, 'clear the watch history'); q7Confirm(sh, 'clear the search history');
+    // 10. update check
+    section(box, 'App');
+    const up = bigButton(box, 'grey', 'Check for update', null, () => (up._go ? up._go() : q7Update(up)));
+    q7Jump(box);
+  }
+  function q7Size() { let n = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('streamlens.')) n += k.length + (localStorage.getItem(k) || '').length; } } catch (e) { /* blocked */ } return Math.max(1, Math.round(n / 1024)); }
+  function q7FocusText(p) { const b = Array.from($('account-feed').querySelectorAll('.big-btn')).find((x) => x.textContent.startsWith(p)); if (b) focusEl(b); }
+  async function q7Check(b, out) {
+    q7Label(b, 'Sign-in check: asking Twitch…'); out.hidden = false; out.textContent = '';
+    const ask = () => fetchT('https://id.twitch.tv/oauth2/validate', { headers: { Authorization: 'OAuth ' + auth.access } }, 10000);
+    let r = null, j = {};
+    try {
+      if (Date.now() > auth.exp - 60000) await refreshAuth();
+      r = await ask(); if (r.status === 401) { await refreshAuth(); r = await ask(); }
+      j = await r.json().catch(() => ({}));
+    } catch (e) {
+      if (!auth) { renderAccount(); return; } // the refresh was refused: signOut(true) said so
+      q7Label(b, 'Sign-in check: no answer'); out.textContent = e.reason === 'network' || e.name === 'AbortError' ? 'Twitch did not answer: no internet connection?' : 'Twitch said: ' + (e.message || 'error'); return;
+    }
+    if (!r.ok) { q7Label(b, 'Sign-in check: not working'); out.textContent = 'Twitch said: ' + (j.message || 'HTTP ' + r.status) + '. Sign out and sign in again.'; return; }
+    const follows = (j.scopes || []).includes('user:read:follows');
+    q7Label(b, 'Sign-in check: ' + (follows ? 'working' : 'missing a permission'));
+    out.textContent = 'Twitch account: ' + (j.login || '?') + (follows ? ' · renews by itself' : ' · cannot read your follows: sign out and sign in again');
+  }
+  async function q7Update(b) {
+    q7Label(b, 'Check for update: looking…');
+    let live = '';
+    try { const r = await fetchT('version.json?t=' + Date.now(), { cache: 'no-store' }, 8000); live = (await r.json()).version || ''; } catch (e) { q7Label(b, 'Check for update: no answer (offline?)'); return; }
+    if (!live || live === APP_VERSION) { q7Label(b, 'Check for update: up to date (' + APP_VERSION.replace(/^\d{4}-(\d\d)-(\d\d)/, '$1-$2') + ')'); return; }
+    q7Label(b, 'Update ready: ' + live.replace(/^\d{4}-(\d\d)-(\d\d)/, '$1-$2') + ' · pinch to load it');
+    b._go = () => { const u = new URL(location.href); u.searchParams.set('v', live.replace(/\W+/g, '-')); location.replace(u.toString()); };
+  }
   // ===== QoL round 5 · area 8: Navigation, focus and readability on the glasses (agent 8) =====
   // @qol5-js-8
   // ===== QoL round 5 · area 9: Connection, Mac relay status and error messages (agent 9) =====

@@ -13,10 +13,22 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 | 4 Live watching | 4 | working |
 | 5 Past broadcasts and videos | 5 | working |
 | 6 Favorites and channel pages | 6 | working |
-| 7 Accounts and settings | 7 | working |
+| 7 Accounts and settings | 7 | live in app 2026-12-23 h |
 | 8 Navigation, focus and readability | 8 | working |
 | 9 Connection, Mac relay status and errors (app side) | 9 | working |
 | 10 Sound, battery, display-off and notices | 10 | working |
 
 ## Improvements by area
 (filled in as each agent reports)
+
+### Area 7: Accounts and settings (live in app 2026-12-23 h)
+1. Jump chips at the top of Accounts (Twitch · Player · Watched · Data · App): one pinch reaches a section
+2. 'What it does:' line under Accounts explains the focused setting
+3. Second-pinch confirm for Sign out, Reset and the Clear buttons (a stray pinch no longer signs you out)
+4. Sign-in check with Twitch: 'Twitch account: me · renews by itself', or what is wrong; an expired sign-in shows signed out
+5. Your Twitch row: 'Following: N channels', and a pinch opens your own channel page
+6. Reset player settings: shows how many are changed, puts them all back to default at once
+7. Most watched: your top 3 channels by watch time (live ones play at once)
+8. Clear watch history (Continue watching, Recently watched, Back to), with counts; watch time and favorites kept
+9. Clear search history, with count, and 'Stored on the glasses: N KB'
+10. Check for update: 'up to date (12-23 g)' or 'Update ready: … · pinch to load it'
