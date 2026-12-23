@@ -136,9 +136,14 @@ async function kickVideos(slug, raw) {
 // app asked again. Now: an address Kick gave is kept 20 min (one request per video, not per retry), a refused
 // request is tried once more, and as a last resort the channel's older video list gives the address
 // (?ch=<channel> from the app).
+// The Cache API does nothing on a workers.dev address (this proxy's), so the address is also kept in this worker's
+// memory (lives as long as the worker instance: most retries of one video reach the same one).
+const kickVodMemo = new Map();
 async function kickVodUrl(uuid, ch) {
   const cache = caches.default, key = new Request('https://cache.streamlens/kickvod/' + uuid);
+  const mem = kickVodMemo.get(uuid); if (mem && Date.now() - mem.t < 1200000) return mem.src;
   const hit = await cache.match(key); if (hit) return await hit.text();
+  const keep = (src) => { kickVodMemo.set(uuid, { src, t: Date.now() }); if (kickVodMemo.size > 200) kickVodMemo.delete(kickVodMemo.keys().next().value); };
   let status = 0;
   for (let i = 0; i < 2; i++) {
     if (i) await new Promise((r) => setTimeout(r, 900));
@@ -152,7 +157,7 @@ async function kickVodUrl(uuid, ch) {
       const j = await r.json();
       const src = (j.playback_url && j.playback_url.vod) || (j.data && j.data.playback_url && j.data.playback_url.vod) || '';
       if (!src) throw new Error('This Kick video is for subscribers only, or Kick gave no address');
-      await cache.put(key, new Response(src, { headers: { 'Cache-Control': 'max-age=1200' } }));
+      keep(src); await cache.put(key, new Response(src, { headers: { 'Cache-Control': 'max-age=1200' } }));
       return src;
     }
     if (r.status !== 403 && r.status !== 429 && r.status < 500) break;
@@ -163,7 +168,7 @@ async function kickVodUrl(uuid, ch) {
       if (r.ok) {
         const j = await r.json();
         const v = (Array.isArray(j) ? j : (j.data || [])).find((x) => ((x.video || {}).uuid || x.uuid || '').toLowerCase() === uuid);
-        if (v && v.source) { await cache.put(key, new Response(v.source, { headers: { 'Cache-Control': 'max-age=1200' } })); return v.source; }
+        if (v && v.source) { keep(v.source); await cache.put(key, new Response(v.source, { headers: { 'Cache-Control': 'max-age=1200' } })); return v.source; }
       }
     } catch (e) { /* fall through */ }
   }

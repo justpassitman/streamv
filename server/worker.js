@@ -81,7 +81,8 @@ export class RelayHub {
       const socks = this.state.getWebSockets();
       if (!socks.length) return Response.json({ mac: 'offline' });
       const waitMs = Math.min(25000, +url.searchParams.get('wait') || 0);
-      const p = waitMs ? new Promise((res) => { const t = setTimeout(() => res(null), waitMs); this.waiters.push((u) => { clearTimeout(t); res(u); }); }) : null;
+      // a wake that got no 'ready' in time takes its waiter away (it stayed in the list until the next 'ready')
+      const p = waitMs ? new Promise((res) => { const f = (u) => { clearTimeout(t); res(u); }, t = setTimeout(() => { this.waiters = this.waiters.filter((x) => x !== f); res(null); }, waitMs); this.waiters.push(f); }) : null;
       for (const ws of socks) { try { ws.send(msg); } catch (e) { /* gone */ } }
       if (!p) return Response.json({ mac: 'sent' });
       const u = await p;
@@ -135,13 +136,17 @@ export class RelayHub {
     return new Response('not found', { status: 404 });
   }
   // one request to the Mac over its hub WebSocket: a promise of its answer (null after 45 s), or 'offline'
+  // Newest connection first: a connection replaced at /connect stays listed while it closes (a Mac whose network
+  // dropped never answers the close) and send() on it throws, which made every request a 503 until it was gone.
   ask(p) {
-    const socks = this.state.getWebSockets();
-    if (!socks.length) return 'offline';
-    const id = this.nextId++ % 4000000000, c = connOf(socks[0]);
-    const ans = new Promise((res) => { const t = setTimeout(() => { this.pending.delete(id); res(null); }, 45000); const f = (a) => { clearTimeout(t); res(a); }; f.c = c; this.pending.set(id, f); });
-    try { socks[0].send('req ' + id + ' ' + p); } catch (e) { this.pending.delete(id); return 'offline'; }
-    return ans;
+    const socks = this.state.getWebSockets().sort((x, y) => (connOf(y) || 0) - (connOf(x) || 0));
+    const id = this.nextId++ % 4000000000;
+    for (const ws of socks) {
+      try { ws.send('req ' + id + ' ' + p); } catch (e) { continue; }
+      const c = connOf(ws);
+      return new Promise((res) => { const t = setTimeout(() => { this.pending.delete(id); res(null); }, 45000); const f = (a) => { clearTimeout(t); res(a); }; f.c = c; this.pending.set(id, f); });
+    }
+    return 'offline';
   }
   async webSocketMessage(ws, m) {
     if (typeof m !== 'string') {
@@ -221,7 +226,9 @@ export default {
       const mm = url.pathname.match(/^\/hub\/([A-Z2-9]{6,12})(\/.*)$/);
       if (!mm || req.method !== 'GET') return new Response('bad request', { status: 400, headers: H });
       const stub = env.HUB.get(env.HUB.idFromName(mm[1]));
-      const r = await stub.fetch('https://hub/proxy?p=' + encodeURIComponent(mm[2] + url.search));
+      // the hub restarting (each server deploy resets it) threw here: a 500 without CORS headers, which the
+      // glasses see as a network failure; a 503 is the same 'Mac not reachable now' as an offline hub
+      let r; try { r = await stub.fetch('https://hub/proxy?p=' + encodeURIComponent(mm[2] + url.search)); } catch (e) { return new Response('hub restarting', { status: 503, headers: H }); }
       const h = new Headers(r.headers); for (const [k, v] of Object.entries(H)) h.set(k, v);
       return new Response(r.body, { status: r.status, headers: h });
     }

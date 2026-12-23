@@ -25,7 +25,7 @@ const atBase = (f) => (base ? git('show', base + ':' + f) : null);
 const changed = (f) => base !== null && atBase(f) !== read(f);
 
 // ---- 1. everything compiles
-const JS = ['relay/relay.js', 'server/worker.js', 'worker.js', ...fs.readdirSync(path.join(ROOT, 'tools')).filter((f) => f.endsWith('.js')).map((f) => 'tools/' + f)];
+const JS = ['relay/relay.js', 'server/worker.js', 'worker.js', 'config.js', ...fs.readdirSync(path.join(ROOT, 'tools')).filter((f) => f.endsWith('.js')).map((f) => 'tools/' + f)];
 for (const f of JS) {
   if (!fs.existsSync(path.join(ROOT, f))) continue;
   try { execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: ['ignore', 'ignore', 'pipe'] }); } catch (e) { fail(f + ' does not compile: ' + String(e.stderr || e.message).split('\n').slice(0, 5).join(' ')); }
