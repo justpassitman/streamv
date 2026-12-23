@@ -102,7 +102,7 @@
  ],
  "live": [
   {
-   "text": "App 12-23 g",
+   "text": "App 12-23 q",
    "state": "live"
   },
   {
@@ -115,6 +115,15 @@
   }
  ],
  "wins": [
+  {
+   "date": "2026-12-23",
+   "text": "100 QoL extras",
+   "result": "measuring",
+   "state": "Live",
+   "part": "App",
+   "v": "12-23 q",
+   "measured": false
+  },
   {
    "date": "2026-12-23",
    "text": "Sound on slump",
@@ -158,15 +167,6 @@
    "state": "Live",
    "part": "App",
    "v": "12-23 c",
-   "measured": false
-  },
-  {
-   "date": "2026-12-23",
-   "text": "10 QoL extras",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-23 b",
    "measured": false
   }
  ],

@@ -9,7 +9,7 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 |---|---|---|
 | 1 Home menu | 1 | live in app 2026-12-23 l |
 | 2 Search and keyboard | 2 | live in app 2026-12-23 i |
-| 3 Player controls and on-screen info | 3 | working |
+| 3 Player controls and on-screen info | 3 | live in app 2026-12-23 q |
 | 4 Live watching | 4 | live in app 2026-12-23 n |
 | 5 Past broadcasts and videos | 5 | live in app 2026-12-23 p |
 | 6 Favorites and channel pages | 6 | live in app 2026-12-23 j |
@@ -19,7 +19,7 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 | 10 Sound, battery, display-off and notices | 10 | live in app 2026-12-23 m |
 
 ## Improvements by area
-(filled in as each agent reports)
+All 100 are live (app 2026-12-23 h to 2026-12-23 q). Area 3 first had 3 items that duplicated areas 5 and 8 (button names, chapters, aired time): replaced by 3 new ones before merging.
 
 ### Area 7: Accounts and settings (live in app 2026-12-23 h)
 1. Jump chips at the top of Accounts (Twitch · Player · Watched · Data · App): one pinch reaches a section
@@ -128,3 +128,15 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 8. Auto Load more: reaching 'Load more' loads the next page by itself
 9. Resume a bit earlier: a video left more than 10 min ago resumes 10 s before the saved spot
 10. End of the latest video: plays the channel live after a countdown if it is live, otherwise 'The end: no later broadcast'
+
+### Area 3: Player controls and on-screen info (live in app 2026-12-23 q)
+1. Player button row wraps around (right on the last goes to the first, left on the first to the last)
+2. Loaded-ahead bar: a lighter bar on a video's seek bar shows how far it is loaded
+3. Time row: '0:35 / 0:44' on the left, 'Left: 0:08' on the right
+4. Seek picture (Twitch videos): the seek preview shows a picture of the spot you will land on (Twitch's own preview images, same request as the chapters)
+5. Undo jump: Back within 6 s of a jump returns to where you were ('Jump undone: back at 12:03 · Back again leaves')
+6. Paused for: 'Paused for 2 min' while paused; on live over 20 s adds '· Play goes back to live'
+7. Behind live: a replay opened from live shows 'Behind live: 0:37'
+8. Jump total: during a series of jumps the seek preview adds them up ('Total: +7:30 from 12:03')
+9. Ahead on live: the live time row shows how much is loaded ('Ahead: 13 s')
+10. Pinch on the seek bar with no jump waiting pauses or resumes
