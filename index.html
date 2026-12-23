@@ -180,6 +180,40 @@
   /* QoL 12-23: the time, top right of the player (left of the R/D chip) */
   #p-clock{margin-left:auto;flex:none;font-size:15px;color:#adadb8;white-space:nowrap;padding-top:2px}
   #p-clock b{color:#fff;font-weight:600;margin-left:5px}
+  /* QoL round 5 · area 1 */
+  /* @qol5-css-1 */
+  /* QoL round 5 · area 2 */
+  /* @qol5-css-2 */
+  /* QoL round 5 · area 3 */
+  /* @qol5-css-3 */
+  /* QoL round 5 · area 4 */
+  /* @qol5-css-4 */
+  /* QoL round 5 · area 5 */
+  /* @qol5-css-5 */
+  /* QoL round 5 · area 6 */
+  /* @qol5-css-6 */
+  /* QoL round 5 · area 7 */
+  /* @qol5-css-7 */
+  /* QoL round 5 · area 8 */
+  /* (6) the next item peeks below the focused one (focusEl scrolls with 'nearest', which honours scroll-margin) */
+  .feed > *,.vlist > *{scroll-margin:8px 0 64px}
+  /* (7) full title on focus */
+  .card:focus .t1,.vrow:focus .t1{-webkit-line-clamp:7}
+  /* (8) scrolling names */
+  .nav-mq{text-overflow:clip!important;animation:navmq var(--mqd,4s) linear 1s infinite alternate}
+  @keyframes navmq{0%,8%{text-indent:0}92%,100%{text-indent:var(--mqx,0)}}
+  /* (9) button names */
+  #nav-tip{position:absolute;z-index:45;max-width:88%;padding:5px 12px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    background:#000;color:var(--y);font-family:var(--font);font-size:16px;font-weight:700;letter-spacing:1px;box-shadow:inset 3px 0 0 var(--b);clip-path:var(--notch)}
+  /* (10) text contrast: High */
+  html[data-contrast="1"] :is(.t2,.ch-sub,#p-sub,.notice,.login .step){color:#eef1f7}
+  html[data-contrast="1"] :is(.t3,.orb .nm,.login .wait,.row .side,.time-row,#q-now){color:#d4dae6;font-weight:700}
+  html[data-contrast="1"] :is(.t2,.t3,.ch-sub,#p-sub){font-weight:700}
+  html[data-contrast="1"] .section .count{color:#cfe3ff}
+  /* QoL round 5 · area 9 */
+  /* @qol5-css-9 */
+  /* QoL round 5 · area 10 */
+  /* @qol5-css-10 */
   .ui-mid{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;justify-content:center;align-items:center;gap:44px;pointer-events:none}
   .ui-mid button{pointer-events:auto}
   .round{width:60px;height:60px;border-radius:50%;background:rgba(0,0,0,.55);display:grid;place-items:center;color:#fff}
@@ -1486,7 +1520,7 @@
     const list = navigables();
     if (!list.length) return;
     const cur = document.activeElement;
-    if (!list.includes(cur)) { defaultFocus(); return; }
+    if (!list.includes(cur)) { if (!navLost(list)) defaultFocus(); return; }
     const r = cur.getBoundingClientRect();
     const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
     const horiz = key === 'ArrowLeft' || key === 'ArrowRight';
@@ -1511,7 +1545,7 @@
       }
       if (score < bestScore) { bestScore = score; best = b; }
     }
-    if (best) focusEl(best);
+    if (best) focusEl(best); else navEdge(key, cur, list); // QoL round 5 · 8
   }
 
   const NAV_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' '];
@@ -1540,6 +1574,7 @@
       else if (k === 'Escape') { e.preventDefault(); focusEl(keyEl('GO')); }
       return;
     }
+    if (k === 'Escape' && navBackTop()) { e.preventDefault(); return; } // QoL round 5 · 8
     if (k === 'Escape' || (k === 'Backspace' && view !== 'search')) {
       if (stack.length > 1) { e.preventDefault(); history.back(); }
       return;
@@ -1621,7 +1656,7 @@
     const liveById = new Map(twLive.concat(favLive).map((x) => [x.id, x]));
 
     // keep your place through the refresh (every 2 min): same item focused, same scroll
-    const ae = document.activeElement, keepKey = hadFocus && ae && ae.dataset ? ae.dataset.k : null, keepTop = box.scrollTop;
+    const ae = document.activeElement, keepKey = navKeep(hadFocus, ae), keepTop = box.scrollTop;
     box.textContent = '';
     // 1) Favorites as orbs: live first (most viewers), then offline
     const orbItems = twF.map((f) => liveById.get(f.id) ? Object.assign({}, liveById.get(f.id), { avatar: avatarCache[f.id] || f.avatar }) : Object.assign({ pf: 'tw', live: false }, f, { avatar: avatarCache[f.id] || f.avatar }))
@@ -1979,6 +2014,7 @@
     cycleButton(box, 'Picture size', PIC_SIZES, 'picSize', applyPicSize); // QoL 12-23 b (6)
     cycleButton(box, 'Controls hide after', HIDE_DELAYS, 'hideAfter'); // QoL 12-23 b (7)
     cycleButton(box, 'Text size', TEXT_SIZES, 'textSize', applyTextSize); // QoL 12-23 d (6)
+    cycleButton(box, 'Text contrast', CONTRASTS, 'textContrast', applyContrast); // QoL round 5 · 8 (10)
     cycleButton(box, 'Live order', LIVE_SORTS, 'liveSort', () => { homeStamp = 0; }); // QoL 12-23 d (7)
     cycleButton(box, 'Popular in', POP_LANGS, 'popLang', () => { homeStamp = 0; }); // QoL 12-23 d (4)
     box.appendChild(el('div', 't3', watchTimeLine())); // QoL 12-23 d (8)
@@ -4520,6 +4556,127 @@
     if (!nx) { toast('Next broadcast: none after this one', 2500); return; }
     toast('Next broadcast: ' + (nx.title || nx.name), 2000); startPlayer(nx);
   }
+
+  // ===== QoL round 5 · area 1: Home menu (agent 1) =====
+  // @qol5-js-1
+  // ===== QoL round 5 · area 2: Search and keyboard (agent 2) =====
+  // @qol5-js-2
+  // ===== QoL round 5 · area 3: Player controls and on-screen info (agent 3) =====
+  // @qol5-js-3
+  // ===== QoL round 5 · area 4: Live watching (agent 4) =====
+  // @qol5-js-4
+  // ===== QoL round 5 · area 5: Past broadcasts and videos (agent 5) =====
+  // @qol5-js-5
+  // ===== QoL round 5 · area 6: Favorites and channel pages (agent 6) =====
+  // @qol5-js-6
+  // ===== QoL round 5 · area 7: Accounts and settings (agent 7) =====
+  // @qol5-js-7
+  // ===== QoL round 5 · area 8: Navigation, focus and readability on the glasses (agent 8) =====
+  // QoL round 5 · area 8: navigation, focus and readability on the glasses.
+  // (1) Back from a stream lands on the channel you watched, even when the menu refreshed meanwhile (navKeep, in loadHome).
+  // (2) Down past the end of a list goes back to its top ('Top of the list').
+  // (3) Right / Left on a list row with nothing beside it jumps to the next / previous section ('Section: Following').
+  // (4) Back deep in a long list (over 1.5 screens down) first returns to the top; Back again leaves.
+  // (5) Focus rescue: when a refresh removed the focused item, the next swipe goes on from the same item or the one at
+  //     the same height, not from the top.
+  // (6) Context scrolling: the next item peeks below the focused one, and a section's title (and the note above its
+  //     first item) comes into view with its first item; the first item of a list shows the list's very top.
+  // (7) Full title on focus: live cards and video rows show the whole title when focused (CSS).
+  // (8) Scrolling names: a one-line name or subtitle cut with '…' scrolls slowly on the focused item.
+  // (9) Button names: an icon-only button (player controls, header icons, R chip) shows its name for 1.6 s on focus.
+  // (10) Accounts > Player 'Text contrast' Normal / High: brighter grey texts and bolder small text on the see-through lens.
+  const navFeed = (e) => e && e.closest && e.closest('.feed');
+  let navLast = null;                                                   // last focused item: view, key, height on screen
+  function navRecord(e) {
+    if (!e || !e.getBoundingClientRect || !navFeed(e)) return;
+    const r = e.getBoundingClientRect(); navLast = { view, k: e.dataset && e.dataset.k, y: (r.top + r.bottom) / 2, at: Date.now() };
+  }
+  function navKeep(hadFocus, ae) { // (1) loadHome keeps the focused card through its refresh; also when you come back from a stream
+    if (ae && ae.dataset && ae.dataset.k && (hadFocus || $('home-feed').contains(ae))) return ae.dataset.k;
+    if (hadFocus) return null;
+    const f = lastFocus.home; return f && f.dataset && f.dataset.k ? f.dataset.k : null;
+  }
+  function navLost(list) { // (5)
+    if (!navLast || navLast.view !== view || Date.now() - navLast.at > 600000) return false;
+    const inFeed = list.filter((b) => navFeed(b));
+    const same = navLast.k && inFeed.find((b) => b.dataset.k === navLast.k);
+    let best = same || null, d = Infinity;
+    if (!best) inFeed.forEach((b) => { const r = b.getBoundingClientRect(), x = Math.abs((r.top + r.bottom) / 2 - navLast.y); if (x < d) { d = x; best = b; } });
+    if (!best) return false;
+    focusEl(best); return true;
+  }
+  function navEdge(key, cur, list) { // (2) + (3): moveFocus found nothing in that direction
+    const feed = navFeed(cur); if (!feed || view === 'player') return;
+    const inFeed = list.filter((b) => feed.contains(b) && !b.classList.contains('orb') && !b.classList.contains('chip'));
+    if (key === 'ArrowDown' && inFeed.length > 1 && inFeed[inFeed.length - 1] === cur) {
+      feed.scrollTop = 0; focusEl(inFeed[0]); toast('Top of the list', 1200); return;
+    }
+    if ((key !== 'ArrowLeft' && key !== 'ArrowRight') || cur.classList.contains('orb') || cur.classList.contains('chip')) return;
+    const secs = Array.from(feed.querySelectorAll('.section')), after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    let at = -1; secs.forEach((s, i) => { if (after(s, cur)) at = i; });   // the section cur is in
+    const to = secs[key === 'ArrowRight' ? at + 1 : at - 1];
+    const first = to && inFeed.find((b) => after(to, b));
+    if (!first) { toast(key === 'ArrowRight' ? 'Last section' : 'First section', 1000); return; }
+    focusEl(first); toast('Section: ' + to.textContent.replace(/\d+(\/\d+)?$/, '').trim(), 1400);
+  }
+  function navBackTop() { // (4)
+    if (view === 'player' || view === 'search' || touching) return false;
+    const feed = $(view + '-feed'); if (!feed || feed.scrollTop < feed.clientHeight * 1.5) return false;
+    feed.scrollTop = 0; defaultFocus(); toast('Top · Back again to leave', 1500); return true;
+  }
+  function navContext(e) { // (6) after focusEl's own scroll: show the section title / note above the first item of a section
+    const feed = navFeed(e); if (!feed || e.classList.contains('orb')) return;
+    const btns = Array.from(feed.querySelectorAll('button')).filter((b) => b.getClientRects().length && b.tabIndex !== -1);
+    if (btns[0] === e) { feed.scrollTop = 0; return; }
+    let n = e; while (n.parentElement && n.parentElement !== feed && !n.previousElementSibling) n = n.parentElement;
+    let top = null;
+    for (let s = n.previousElementSibling, i = 0; s && i < 4; s = s.previousElementSibling, i++) {
+      if (s.matches('button') || s.querySelector('button')) break;
+      top = s;
+    }
+    if (!top) return;
+    const fr = feed.getBoundingClientRect(), tr = top.getBoundingClientRect(), er = e.getBoundingClientRect();
+    if (tr.top >= fr.top) return;
+    const delta = tr.top - fr.top - 4;
+    if (er.bottom - delta <= fr.bottom) feed.scrollTop += delta;
+  }
+  function navMarquee(e, on) { // (8)
+    e.querySelectorAll('.nav-mq').forEach((t) => t.classList.remove('nav-mq'));
+    if (!on) return;
+    e.querySelectorAll('.name, .t2, .t3, .nm, .ch-sub').forEach((t) => {
+      const over = t.scrollWidth - t.clientWidth;
+      if (over < 3 || getComputedStyle(t).whiteSpace !== 'nowrap') return;
+      t.style.setProperty('--mqx', -(over + 6) + 'px'); t.style.setProperty('--mqd', Math.max(2, over / 30).toFixed(1) + 's');
+      t.classList.add('nav-mq');
+    });
+  }
+  let navTipT = null;
+  function navTip(e) { // (9)
+    const tip = $('nav-tip') || $('app').appendChild(Object.assign(el('div', null), { id: 'nav-tip', hidden: true }));
+    clearTimeout(navTipT); tip.hidden = true;
+    const name = e && e.getAttribute && e.getAttribute('aria-label');
+    if (!name || (e.textContent || '').trim().length > 2 || (view === 'player' && uiHidden)) return;
+    tip.textContent = name; tip.hidden = false;
+    const a = $('app').getBoundingClientRect(), r = e.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    const below = r.top - a.top < a.height / 2;
+    tip.style.left = Math.max(6, Math.min(a.width - w - 6, (r.left + r.right) / 2 - a.left - w / 2)) + 'px';
+    tip.style.top = (below ? r.bottom - a.top + 8 : r.top - a.top - h - 8) + 'px';
+    navTipT = setTimeout(() => { tip.hidden = true; }, 1600);
+  }
+  document.addEventListener('focusin', (ev) => {
+    const e = ev.target; if (!(e instanceof HTMLElement)) return;
+    navRecord(e); navMarquee(e, true); navTip(e);
+    if (navFeed(e)) requestAnimationFrame(() => { if (document.activeElement === e) navContext(e); });
+  });
+  document.addEventListener('focusout', (ev) => { if (ev.target instanceof HTMLElement) navMarquee(ev.target, false); });
+  // (10) Text contrast
+  const CONTRASTS = [{ v: '0', l: 'Normal' }, { v: '1', l: 'High' }];
+  function applyContrast() { document.documentElement.dataset.contrast = optOf(CONTRASTS, 'textContrast').v; }
+  applyContrast();
+  // ===== QoL round 5 · area 9: Connection, Mac relay status and error messages (agent 9) =====
+  // @qol5-js-9
+  // ===== QoL round 5 · area 10: Sound, battery, display-off and notices (agent 10) =====
+  // @qol5-js-10
 
   // ================= start =================
   setTimeout(() => { if (CFG.advancedPlayer) loadTwitchJS().catch(() => {}); else loadHls().catch(() => {}); }, 1200); // ready before the first stream is opened
