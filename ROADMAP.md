@@ -14,7 +14,7 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 | 5 Past broadcasts and videos | 5 | working |
 | 6 Favorites and channel pages | 6 | live in app 2026-12-23 j |
 | 7 Accounts and settings | 7 | live in app 2026-12-23 h |
-| 8 Navigation, focus and readability | 8 | working |
+| 8 Navigation, focus and readability | 8 | live in app 2026-12-23 o |
 | 9 Connection, Mac relay status and errors (app side) | 9 | live in app 2026-12-23 k |
 | 10 Sound, battery, display-off and notices | 10 | live in app 2026-12-23 m |
 
@@ -104,3 +104,15 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 8. Back live: staying on the ended screen, the stream restarts by itself when the channel comes back (checked every minute, 30 min)
 9. Went-live jump: 'Live now: X · ⏭ plays it', and ⏭ plays that channel first for 2 min
 10. ⏭ skips channels gone offline: 'Next live: X went offline · trying Y'
+
+### Area 8: Navigation, focus and readability (live in app 2026-12-23 o)
+1. Back lands on the channel you watched, even when the menu refreshed meanwhile
+2. List wrap: down past the last item goes to the top ('Top of the list')
+3. Section jumps: Right/Left on a list row with nothing beside it jumps to the next/previous section
+4. Back to the top: Back deep in a long list first returns to the top ('Top · Back again to leave')
+5. Focus rescue: when a refresh removed the focused item, the next swipe continues from the same place
+6. Context scrolling: the next item and the section's title stay visible around the focused one
+7. Full title on focus for live cards and video rows (no '…')
+8. Scrolling names: a name cut with '…' scrolls slowly while focused
+9. Button names: an icon-only button shows its name ('Volume up') for 1.6 s when focused
+10. Accounts > Player 'Text contrast: Normal / High' (default Normal): brighter, bolder grey texts
