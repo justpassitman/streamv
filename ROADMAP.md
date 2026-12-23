@@ -140,3 +140,22 @@ All 100 are live (app 2026-12-23 h to 2026-12-23 q). Area 3 first had 3 items th
 8. Jump total: during a series of jumps the seek preview adds them up ('Total: +7:30 from 12:03')
 9. Ahead on live: the live time row shows how much is loaded ('Ahead: 13 s')
 10. Pinch on the seek bar with no jump waiting pauses or resumes
+
+## Code review ideas (2026-12-23, 6 review agents; not built yet)
+The review's bug fixes are live (app 12-23 r and s, relay 12-23 c, server 12-23). These improvement ideas came with it:
+1. One per-stream reset (ramp, smooth, link, sndChk, pausedAt, lw, it.* flags) called from destroyPlayer, in check.js's SHARED list: most bugs found were state left over between streams.
+2. One 1-second player tick (areas 3, 4, 5, 9 each run their own) that stops outside the player and while the display is off (battery).
+3. Merge the per-channel trackers (watch time, lastWatch, seenLive, vodDone) into one record with one timer (fewer storage writes).
+4. Merge the press trackers (lastPress, lastNavInput, menuPress).
+5. Explicit notice priority (toast(text, ms, {keep:true})) instead of guessing 'important' from a duration of 3 s or more.
+6. Update check when returning to the menu after a stream (at most every 30 min), so a session left open for hours gets fixes.
+7. Relay: make cpuSecOf/speedMeter async (the last synchronous child process on the streaming path).
+8. Relay: narrow the startup pkill to StreamLens's own cloudflared tunnel (port-specific), so the Mac's other tunnels are never touched.
+9. Relay: backpressure on hub piece sends (ws.bufferedAmount); fs.watch instead of 150 ms disk polling; write status.txt only when it changes.
+10. Relay: one shared failure classifier (HTTP status vs network vs encoder) for refusedNote and guardFail.
+11. Server: version-aware relay version comparison (past 'z'); per-relay filter in pushRelayUpdate; rate-limit its GitHub/Pages reads on each close.
+12. Server: a per-relay secret for /relay registration and /relay/switch (today only the relay code protects them).
+13. Sign-in: recover a half-signed-in state (tokens but no user) at startup; keep Accounts' focus on Back.
+14. Menu: check all Twitch favorites (it asks for the first 100 only); cap Kick status requests at 4 at a time.
+15. Docs: CLAUDE.md says the relay rests 3 min after StreamLens closes; the relay uses at least 10 min (owner's 12-15 wish). Align at the owner's choice.
+
