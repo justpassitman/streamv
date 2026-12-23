@@ -15,7 +15,7 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 | 6 Favorites and channel pages | 6 | live in app 2026-12-23 j |
 | 7 Accounts and settings | 7 | live in app 2026-12-23 h |
 | 8 Navigation, focus and readability | 8 | working |
-| 9 Connection, Mac relay status and errors (app side) | 9 | working |
+| 9 Connection, Mac relay status and errors (app side) | 9 | live in app 2026-12-23 k |
 | 10 Sound, battery, display-off and notices | 10 | working |
 
 ## Improvements by area
@@ -56,3 +56,15 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 8. Your watch time on channel pages: 'Watched by you: 1 h 07'
 9. Live stream first on a live channel's page (the first pinch no longer lands on the Favorite button)
 10. Suggested favorites: channels you watched 10 min or more, one pinch adds them
+
+### Area 9: Connection, Mac relay status and errors (live in app 2026-12-23 k)
+1. R chip says its state when focused: 'Mac relay: connected (HEVC) · select: details'
+2. Relay lost / back toasts in the menus: 'Mac relay: not reachable now · your Mac may be asleep or offline' / 'connected again'
+3. Mac relay screen in plain words: a status block (offline, switched off, waking up, connected, not reachable) with what to do, and 'Wake your Mac now'
+4. Use the relay again now: after a failed relay start, the screen says until when streams skip it and offers a button to stop waiting
+5. Last start in words: 'Last start: picture in 5.2 s (through your Mac, live) · Slowest step: Mac encoding 3.2 s'
+6. What to do after a failed start: a second line matched to the cause
+7. Real cause when the phone is offline: says 'no internet connection on the phone' instead of blaming Twitch or the Mac
+8. Starts by itself when the connection is back after a start failed for lack of internet
+9. Waiting counter: 'No connection on the phone… · Waiting: 0:42'
+10. Clearer menu errors (offline, slow Twitch, Twitch 5xx, sign-in refused) with a 'Try again now' button
