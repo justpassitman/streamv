@@ -465,7 +465,7 @@ function stopSession(s) {
 // it is done, the relay decodes that same frame from the piece it really sent, measures SSIM/PSNR between the two
 // (what the compression lost) and reports both pictures (JPEG) to D1 as 'sample': first ~45 s in, then every 5 min.
 // Local only (files already on this Mac, nice 15), ~60 KB uploaded per sample. CONF.samples=false turns it off.
-let sampleBroken = false, lastStopReport = 0;
+let sampleBroken = false, sampleBusy = false, lastStopReport = 0;
 const SAMPLE_EVERY = 600, SAMPLE_AT = 60; // frames: every 20 s at 30 fps (12-19 o: was 40 s; ffmpeg writes each one only when the next is picked, so the first came ~44 s in, now ~24 s); the middle of a 4 s piece
 function sampleMapArgs(t, preset) {
   const a = videoArgs(t, SEG, true, preset || undefined), i = a.indexOf('-vf'), chain = a[i + 1];
@@ -482,7 +482,9 @@ function run(args, timeout) {
   });
 }
 async function sampleTick(s) {
-  if (s.sampling || s.kind !== 'live' || !s.tier || s.tier.audio) return;
+  // one sample at a time on this Mac (12-23 review: during a level switch two live encoders could compare at once in
+  // the same sample folder, mixing up each other's pictures and numbers)
+  if (sampleBusy || s.sampling || s.kind !== 'live' || !s.tier || s.tier.audio) return;
   let refs; try { refs = fs.readdirSync(s.dir).filter((f) => /^ref_\d+\.png$/.test(f)).map((f) => +f.slice(4, -4)).sort((a, b) => a - b); } catch (e) { return; }
   if (!refs.length) return;
   // 12-19 o: first sample as soon as a picture is ready (~24 s in, was ~48 s), then every 2 min (was 5): the owner zaps
@@ -493,7 +495,7 @@ async function sampleTick(s) {
   if (!due || s.sampled === i) return;
   const piece = path.join(s.dir, 's' + k + '.m4s');
   if (!fs.existsSync(piece) || !fs.existsSync(path.join(s.dir, 's' + (k + 1) + '.m4s'))) return; // not finished yet
-  s.sampling = true; s.sampled = i;
+  s.sampling = sampleBusy = true; s.sampled = i;
   try {
     const dir = path.join(WORK, 'sample'); fs.mkdirSync(dir, { recursive: true });
     const both = path.join(dir, 'piece.mp4'), ref = path.join(dir, 'ref.png');
@@ -525,7 +527,7 @@ async function sampleTick(s) {
       kbps: Math.round(bytes * 8 / SEG / 1000), bytes, rc: s.rc, src: s.srcInfo, w: s.tier.w, h: s.tier.h, fps: s.tier.fps, vb: s.tier.vb, jpg: encJ, ref: refJ });
     log('quality sample', s.tierName, 'piece', k, 'SSIM', ssim, 'PSNR', psnr);
   } catch (e) { log('quality sample failed:', e.message); }
-  s.sampling = false;
+  s.sampling = sampleBusy = false;
 }
 setInterval(() => { for (const s of sessions.values()) sampleTick(s); }, 5000);
 // unused pieces of work stop after 45 s; a live level the player has left (another level of the same channel is
@@ -642,7 +644,8 @@ function guardCheck() {
 }
 async function guardFail(why) {
   // only network-type failures count: Kick or Twitch refusing a request (4xx) is not network trouble
-  if (/\b4\d\d\b/.test(String(why)) && !/\b5\d\d\b.*fetch failed/.test(String(why))) return;
+  // (not a port: ffmpeg's 'Connection to tcp://…:443 failed' is network trouble, it read as a 4xx and never counted)
+  if (/(?<!:)\b4\d\d\b/.test(String(why)) && !/\b5\d\d\b.*fetch failed/.test(String(why))) return;
   guard.fails++;
   if (guard.fails < 2 && (await online())) return;
   for (const s of [...sessions.values()]) stopSession(s);
@@ -698,7 +701,9 @@ async function liveBack(pf, src) {
 async function liveSession(pf, id, tierName) {
   const key = `live/${pf}/${id}/${tierName}`;
   let s = sessions.get(key);
-  if (s && (s.ff || Date.now() - s.started < 5000)) { s.used = Date.now(); return s; }
+  // (a start still looking up its source is kept too: a retry 5+ s into a slow lookup restarted it, a second
+  // Twitch/Kick lookup from this Mac and one more encoder start counted)
+  if (s && (s.ff || s.phase === 'source' || Date.now() - s.started < 5000)) { s.used = Date.now(); return s; }
   if (s) {
     stopSession(s);
     if (s.exited !== undefined) {
@@ -745,7 +750,7 @@ async function liveSession(pf, id, tierName) {
     log('big source: trying better again for ' + key + ': ' + JSON.stringify(from) + ' -> ' + pref.capH + 'p ' + (pref.preset || 'normal'));
     report('big-source-up', { key, from, to: { capH: pref.capH, preset: pref.preset || 'normal' } });
   }
-  try { src = await sourceVariant('live', pf, id, { ...tier, capH: pref.capH }); } catch (e) { sessions.delete(key); refusedNote('live', pf, id, e); await guardFail(e.message); throw e; }
+  try { src = await sourceVariant('live', pf, id, { ...tier, capH: pref.capH }); } catch (e) { if (sessions.get(key) === s) stopSession(s); refusedNote('live', pf, id, e); await guardFail(e.message); throw e; }
   const srcInfo = lastSrc, back = await liveBack(pf, src);
   // left or replaced while the source was looked up: starting now would leave an encoder nobody can stop
   if (sessions.get(key) !== s) throw new Error('stream replaced while starting');
@@ -813,7 +818,9 @@ function vodSpeedCheck(s, k) {
 async function vodSession(pf, id, tierName) {
   const key = `vod/${pf}/${id}/${tierName}`;
   let s = sessions.get(key);
-  if (s) { s.used = Date.now(); return s; }
+  // a request while the video's playlists are still looked up waits for that lookup (12-23 review: it got an empty
+  // playlist, e.g. pressing a video ~1 s after its card prepared it, and an init request started ffmpeg with no source)
+  if (s) { s.used = Date.now(); if (s.phase === 'source') await s.ready; return s; }
   refusedCheck('vod', pf, id);
   await guardGate();
   for (const o of [...sessions.values()]) if (!o.key.startsWith(`vod/${pf}/${id}/`)) stopSession(o);
@@ -822,10 +829,15 @@ async function vodSession(pf, id, tierName) {
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
   s.phase = 'source'; const t0 = Date.now();
-  try { s.src = await sourceVariant('vod', pf, id, { ...tier, big: false }); /* videos read at 2.5x: keep the small source */ s.dur = await mediaDuration(s.src); } catch (e) { sessions.delete(key); refusedNote('vod', pf, id, e); await guardFail(e.message); throw e; }
-  measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding';
-  s.count = Math.ceil(s.dur / SEG);
-  log('vod', key, Math.round(s.dur / 60) + ' min', ENCODER);
+  s.ready = (async () => {
+    try { s.src = await sourceVariant('vod', pf, id, { ...tier, big: false }); /* videos read at 2.5x: keep the small source */ s.dur = await mediaDuration(s.src); } catch (e) { if (sessions.get(key) === s) stopSession(s); refusedNote('vod', pf, id, e); await guardFail(e.message); throw e; }
+    // left or replaced while the source was looked up (another stream started): no encoder for it
+    if (sessions.get(key) !== s) throw new Error('stream replaced while starting');
+    measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding';
+    s.count = Math.ceil(s.dur / SEG);
+    log('vod', key, Math.round(s.dur / 60) + ' min', ENCODER);
+  })();
+  await s.ready;
   return s;
 }
 function vodEncodeFrom(s, k) {
@@ -1097,7 +1109,7 @@ async function register() {
 // Is this Mac online at all? (one tiny request) Used before blaming the tunnel, so a VPN or network drop
 // never makes the relay churn tunnels (12-11: a tunnel restarted every 20 s for 37 minutes while offline).
 async function online() { try { const r = await fetch('https://streamlens.sy91es.workers.dev/ping', { signal: AbortSignal.timeout(8000) }); return r.ok; } catch (e) { return false; } }
-let tunnelProc = null, tunnelFails = 0, tunnelWanted = false, tunnelBackoff = 5000, tunnelStarted = 0, tunnelTimer = null;
+let tunnelProc = null, tunnelWanted = false, tunnelBackoff = 5000, tunnelStarted = 0, tunnelTimer = null;
 let wantReady = false;
 function startTunnel() { tunnelWanted = true; if (!tunnelProc && !tunnelTimer) tunnel(); }
 function stopTunnel() {
@@ -1139,14 +1151,6 @@ function tunnel() {
     log('tunnel stopped (' + (sig || c) + ')' + (net ? '' : ', this Mac is offline') + ', next try in ' + Math.round(tunnelBackoff / 1000) + ' s');
     tunnelTimer = setTimeout(tunnel, tunnelBackoff);
   });
-}
-// the tunnel can stay up while its public address stops working: while it's on, check it every 5 min
-// (one tiny request) and replace it after 2 failures in a row, but only if this Mac itself is online
-async function checkTunnel() {
-  if (!tunnelUrl || !tunnelProc) return;
-  try { const r = await fetch(tunnelUrl + '/health?k=' + CODE, { signal: AbortSignal.timeout(15000) }); if (r.status < 500) { tunnelFails = 0; return; } } catch (e) { /* fails below */ }
-  if (!(await online())) { log('this Mac is offline: leaving the tunnel alone'); tunnelFails = 0; return; }
-  if (++tunnelFails >= 2) { log('tunnel address not answering from outside, getting a new one'); tunnelFails = 0; report('tunnel-dead', { url: tunnelUrl }); tunnelProc.kill(); }
 }
 // 12-15 f checked the tunnel from this Mac at every wake and replaced it when it didn't answer: from this Mac (behind
 // its VPN) a working tunnel often doesn't answer within seconds, so f killed good tunnels at every wake (reports
