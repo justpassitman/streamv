@@ -52,6 +52,17 @@ function cors() {
   return { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': '*', 'Access-Control-Expose-Headers': '*' };
 }
 function text(t, status) { return new Response(t, { status: status || 200, headers: Object.assign({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }, cors()) }); }
+// 12-23 review: fetch() followed redirects to ANY host (a self-made *.cloudfront.net could bounce /s anywhere): each
+// hop is checked against ALLOWED_HOSTS, at most 4
+async function safeFetch(u, opts) {
+  for (let i = 0; i < 5; i++) {
+    const r = await fetch(u, Object.assign({}, opts, { redirect: 'manual' }));
+    const loc = r.status >= 300 && r.status < 400 && r.headers.get('Location');
+    if (!loc) return r;
+    u = new URL(loc, u).toString(); if (!allowed(u)) throw new Error('Redirect to a host not allowed');
+  }
+  throw new Error('Too many redirects');
+}
 function allowed(u) {
   try { const h = new URL(u).hostname; return ALLOWED_HOSTS.some((re) => re.test(h)); } catch (e) { return false; }
 }
@@ -178,7 +189,7 @@ async function kickVodUrl(uuid, ch) {
 // Fetch a playlist and rewrite every address in it: nested playlists go through this proxy,
 // video segments go straight to the CDN (or through /s when seg=1).
 async function playlist(u, origin, seg) {
-  const r = await fetch(u, { headers: { 'User-Agent': UA } });
+  const r = await safeFetch(u, { headers: { 'User-Agent': UA } });
   if (r.status === 404 || r.status === 403) {
     const why = (await r.text().catch(() => '')).slice(0, 160);
     throw new Error(/usher\.ttvnw\.net|playback\.live-video\.net/.test(u) && !/\/v1\/playlist\//.test(u) ? (r.status === 404 ? 'Channel offline' : 'The stream was refused') + ' (' + r.status + (why ? ': ' + why.split('\n')[0] : '') + ')' : 'Playlist expired (' + r.status + ')');
@@ -204,9 +215,13 @@ async function playlist(u, origin, seg) {
 async function segment(u, req) {
   const h = { 'User-Agent': UA };
   const range = req.headers.get('Range'); if (range) h.Range = range;
-  const r = await fetch(u, { headers: h });
+  const r = await safeFetch(u, { headers: h });
   const headers = new Headers(cors());
-  ['Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges'].forEach((k) => { const v = r.headers.get(k); if (v) headers.set(k, v); });
+  ['Content-Length', 'Content-Range', 'Accept-Ranges'].forEach((k) => { const v = r.headers.get(k); if (v) headers.set(k, v); });
+  // media types only (12-23 review): an upstream text/html page must never be served from this address
+  const ct = r.headers.get('Content-Type') || '';
+  headers.set('Content-Type', /^(video|audio)\/|^application\/(octet-stream|mp4|vnd\.apple\.mpegurl|x-mpegurl)|^binary\//i.test(ct) ? ct : 'application/octet-stream');
+  headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Cache-Control', 'no-store');
   return new Response(r.body, { status: r.status, headers });
 }
