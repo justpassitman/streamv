@@ -1732,9 +1732,9 @@
       off.forEach((c) => { const b = channelRow(c, 'Offline', openChannel); b.dataset.k = 'f' + itKey(c); box.appendChild(b); });
     }
     backToBtn(); liveAlerts(liveAll); liveOrder = liveAll; // QoL 12-23 b (1)
-    homeAfter(box, orbItems, liveAll, off, live.status === 'fulfilled'); // QoL 5.1 (2, 3, 5, 10)
     requestAnimationFrame(turnWheels);
     if (!favs.length && !twReady()) notice(box, 'Kick', 'Search a Kick channel name and add it to your favorites.');
+    homeAfter(box, orbItems, liveAll, off, live.status === 'fulfilled'); // QoL 5.1 (2, 3, 5, 10); last: its Refresh/Top row ends the menu
     if (view === 'home' && (hadFocus || !$('screen-home').contains(document.activeElement) || document.activeElement === $('home-search'))) {
       const again = keepKey && Array.from(box.querySelectorAll('[data-k]')).find((x) => x.dataset.k === keepKey && x.tabIndex !== -1);
       if (again) { box.scrollTop = keepTop; again.focus({ preventScroll: true }); } else defaultFocus();
@@ -5384,6 +5384,7 @@
       h.textContent = m ? 'What it does: ' + m[1] : ''; h.hidden = !m;
     });
   }
+  let q7Follows = null; // { id, n, t }: the followed count, kept 10 min
   function qol7Account(box) {
     q7Guard(box); q7Help(box);
     const so = Array.from(box.querySelectorAll('.big-btn')).find((b) => b.textContent === 'Sign out');
@@ -5391,9 +5392,10 @@
     if (auth && auth.user && twReady()) {
       const row = box.querySelector('.row'), u = auth.user;
       if (row) row.addEventListener('click', () => openChannel({ pf: 'tw', id: u.id, login: u.login, name: u.name, avatar: u.avatar }));
-      helix('channels/followed', { user_id: u.id, first: 1 }).then((d) => {
-        const t2 = row && row.querySelector('.t2'); if (t2 && d && d.total != null) t2.textContent = 'Following: ' + d.total + ' channel' + (d.total === 1 ? '' : 's') + ' · pinch: your channel';
-      }).catch(() => {});
+      // the count is kept 10 min: Accounts is redrawn on every Back into it (it was one Twitch request per visit)
+      const showN = (n) => { const t2 = row && row.querySelector('.t2'); if (t2 && n != null) t2.textContent = 'Following: ' + n + ' channel' + (n === 1 ? '' : 's') + ' · pinch: your channel'; };
+      if (q7Follows && q7Follows.id === u.id && Date.now() - q7Follows.t < 600000) showN(q7Follows.n);
+      else helix('channels/followed', { user_id: u.id, first: 1 }).then((d) => { if (d && d.total != null) { q7Follows = { id: u.id, n: d.total, t: Date.now() }; showN(d.total); } }).catch(() => {});
       const chk = bigButton(el('div'), 'grey', 'Sign-in check', null, () => q7Check(chk, out)), out = el('div', 't3', '');
       (so || row).after(chk); chk.after(out); out.hidden = true;
     }
