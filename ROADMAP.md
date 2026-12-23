@@ -10,7 +10,7 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 | 1 Home menu | 1 | live in app 2026-12-23 l |
 | 2 Search and keyboard | 2 | live in app 2026-12-23 i |
 | 3 Player controls and on-screen info | 3 | working |
-| 4 Live watching | 4 | working |
+| 4 Live watching | 4 | live in app 2026-12-23 n |
 | 5 Past broadcasts and videos | 5 | working |
 | 6 Favorites and channel pages | 6 | live in app 2026-12-23 j |
 | 7 Accounts and settings | 7 | live in app 2026-12-23 h |
@@ -92,3 +92,15 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 8. Accounts > Player 'Display off: Keep video / Sound only' (default Keep video): sound only 15 s after the display goes off, video back when it's on
 9. Device battery notices at 20% and 10% (where the browser tells it), with the Audio only hint
 10. Data notices: 'Data used by this stream: 250 MB', 500 MB, 1 GB, 2 GB…
+
+### Area 4: Live watching (live in app 2026-12-23 n)
+1. Title changed: a new stream title shows as a toast, with the new category ('Title changed: … · Category: Chess'), no extra request
+2. Live line uptime moves every minute ('live for 1h 23m')
+3. New stream: 'New stream: name restarted the stream' when the streamer restarts
+4. Ad break line: 'Ad break: 25 s left' on direct Twitch live, read from the stream's own ad markers
+5. Faster 'Stream ended': a stall of 8 s checks at once whether the channel went offline
+6. Ended summary: 'Ended name · Lasted: 4h 12m · You watched: 35 min'
+7. Next scheduled stream on the ended line: '· Next stream: Tomorrow 20:00 · Racing'
+8. Back live: staying on the ended screen, the stream restarts by itself when the channel comes back (checked every minute, 30 min)
+9. Went-live jump: 'Live now: X · ⏭ plays it', and ⏭ plays that channel first for 2 min
+10. ⏭ skips channels gone offline: 'Next live: X went offline · trying Y'
