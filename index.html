@@ -181,9 +181,13 @@
   #p-clock{margin-left:auto;flex:none;font-size:15px;color:#adadb8;white-space:nowrap;padding-top:2px}
   #p-clock b{color:#fff;font-weight:600;margin-left:5px}
   /* QoL round 5 · area 1 */
-  /* @qol5-css-1 */
   /* QoL round 5 · area 2 */
-  /* @qol5-css-2 */
+  /* QoL round 5 · area 2: search (✕ beside a recent search, next-letter hints, ★ in results) */
+  .sugline2{flex:none;display:flex;gap:6px}
+  .sugline2 .sug:first-child{flex:1;min-width:0}
+  .sug.sugx2{width:42px;padding:0;justify-content:center;color:#adadb8}
+  .key.nx2{color:var(--y);text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:3px}
+  .row .mk2{color:var(--y);margin-left:8px}
   /* QoL round 5 · area 3 */
   #qa3-tip{text-align:center;font-size:15px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--y);padding:0 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .time-row{gap:10px}.time-row #t-cur,.time-row #t-dur{flex:none;white-space:nowrap}
@@ -194,19 +198,42 @@
   #qa3-pop{font-size:16px;color:#c3c9d8;font-weight:600;margin-top:2px}
   #qa3-pop:empty{display:none}
   /* QoL round 5 · area 4 */
-  /* @qol5-css-4 */
+  /* the ad-break line on a direct Twitch stream (QoL 5 area 4, 4): top right, under the clock, also with the controls hidden */
+  #lw-ad{position:absolute;top:78px;right:14px;z-index:5;padding:5px 10px;background:#000;color:var(--bl,#7fd8ff);font-family:var(--font,inherit);font-size:15px;font-weight:700;letter-spacing:.5px;pointer-events:none}
   /* QoL round 5 · area 5 */
-  /* @qol5-css-5 */
+  /* @qol5-css-5 · watched tag in video lists, extra line of the seek preview */
+  .tag.seen{left:8px;top:8px;background:rgba(0,0,0,.8);color:#fff;letter-spacing:.4px}
+  #seek-x{font-size:16px;font-weight:600;color:#fff;margin-top:2px}
+  #seek-x:empty{display:none}
   /* QoL round 5 · area 6 */
-  /* @qol5-css-6 */
+  .ch-about{flex:none;font-size:15px;line-height:1.35;color:#adadb8;padding:0 6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   /* QoL round 5 · area 7 */
-  /* @qol5-css-7 */
+  /* QoL 5 · 7: Accounts jump chips wrap, the 'What it does' line under the screen, a button waiting for its 2nd pinch */
+  .q7-chips{flex-wrap:wrap}
+  .q7-help{flex:none;white-space:normal;padding:6px 16px 10px;font-size:15px;line-height:1.3;color:#c8c8d0}
+  .big-btn.q7-arm{outline:3px solid #ffd400;outline-offset:3px}
   /* QoL round 5 · area 8 */
-  /* @qol5-css-8 */
+  /* (6) the next item peeks below the focused one (focusEl scrolls with 'nearest', which honours scroll-margin) */
+  .feed > *,.vlist > *{scroll-margin:8px 0 64px}
+  /* (7) full title on focus */
+  .card:focus .t1,.vrow:focus .t1{-webkit-line-clamp:7}
+  /* (8) scrolling names */
+  .nav-mq{text-overflow:clip!important;animation:navmq var(--mqd,4s) linear 1s infinite alternate}
+  @keyframes navmq{0%,8%{text-indent:0}92%,100%{text-indent:var(--mqx,0)}}
+  /* (9) button names */
+  #nav-tip{position:absolute;z-index:45;max-width:88%;padding:5px 12px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    background:#000;color:var(--y);font-family:var(--font);font-size:16px;font-weight:700;letter-spacing:1px;box-shadow:inset 3px 0 0 var(--b);clip-path:var(--notch)}
+  /* (10) text contrast: High */
+  html[data-contrast="1"] :is(.t2,.ch-sub,#p-sub,.notice,.login .step){color:#eef1f7}
+  html[data-contrast="1"] :is(.t3,.orb .nm,.login .wait,.row .side,.time-row,#q-now){color:#d4dae6;font-weight:700}
+  html[data-contrast="1"] :is(.t2,.t3,.ch-sub,#p-sub){font-weight:700}
+  html[data-contrast="1"] .section .count{color:#cfe3ff}
   /* QoL round 5 · area 9 */
-  /* @qol5-css-9 */
+  #player-msg{white-space:pre-line}
+  #relay-feed .q9-line{padding:4px 14px;font-size:15px;line-height:1.4;color:#c3c9d8;white-space:normal}
   /* QoL round 5 · area 10 */
-  /* @qol5-css-10 */
+  #mute-tag{display:none;position:absolute;right:16px;top:14px;padding:3px 8px;font-size:15px;color:#adadb8;background:rgba(0,0,0,.55);pointer-events:none}
+  #screen-player:has(#mute-btn.on) .ui.off ~ #mute-tag{display:block}
   .ui-mid{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;justify-content:center;align-items:center;gap:44px;pointer-events:none}
   .ui-mid button{pointer-events:auto}
   .round{width:60px;height:60px;border-radius:50%;background:rgba(0,0,0,.55);display:grid;place-items:center;color:#fff}
@@ -702,6 +729,16 @@
   :root[data-season=winter] .sbg .gnd::before{height:18px;right:0; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='18'%3E%3Cpath d='M0 10 Q18 2 38 8 T80 6 T120 9 T150 7 V18 H0Z' fill='%23e8f8ff' fill-opacity='.85'/%3E%3C/svg%3E") repeat-x 0 0/150px 18px}
   :root[data-season=winter] .sbg .gnd::after{height:100%;right:0;top:-554px;bottom:auto;height:600px;opacity:.5; background:radial-gradient(70px 70px at 0 0,rgba(191,233,255,.35),transparent),radial-gradient(70px 70px at 100% 0,rgba(191,233,255,.35),transparent)}
 
+  /* @qol5-css-1 QoL round 5 · area 1: home menu */
+  .home-upd{padding:0 2px}
+  .home-end .big-btn.top{flex:none;padding:0 20px}
+  .cw-row{flex:none;display:flex;align-items:center;gap:8px}
+  .cw-row .vrow{flex:1;min-width:0}
+  .cw-x{flex:none;width:44px;padding:0;display:flex;align-items:center;justify-content:center}
+  .cw-x svg{width:20px;height:20px}
+  .wcard .tag.wnew{left:7.5%;top:calc(9% + 26px);background:var(--y);color:#000}
+  .wcard .ov .text{min-width:0}
+  .wcard .ov .t3{font-size:12px;margin-top:1px}
 </style>
 </head>
 <body>
@@ -830,8 +867,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-23 g';
-  const APP_TIME = '19:22'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-23 p';
+  const APP_TIME = '20:24'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -927,6 +964,7 @@
   }
   let toastTimer = null;
   function toast(text, ms) {
+    if (qol10Toast(text, ms)) return; // QoL round 5 · area 10 (1-4)
     const t = $('toast'); t.textContent = text; t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms || 2000);
   }
@@ -998,6 +1036,7 @@
     return d;
   }
   function explain(e) {
+    const q9 = qol9Explain(e); if (q9) return q9; // QoL round 5 area 9
     if (e.reason === 'network') return 'No internet connection.';
     if (e.reason === 'noclient') return 'Add your Twitch Client ID to config.js (see README).';
     if (e.reason === 'signedout') return 'Sign in with Twitch to see your channels.';
@@ -1158,6 +1197,7 @@
   function toggleKickFav(slug) {
     let list = kickFavs();
     const was = list.includes(slug);
+    if (was) favGone({ pf: 'kk', login: slug }); // QoL 5 area 6 (2)
     list = was ? list.filter((s) => s !== slug) : list.concat(slug);
     store.set('kickFavs', list);
     homeStamp = 0;
@@ -1181,7 +1221,7 @@
           avatar: (j.user && j.user.profile_pic) || '', title: ls ? ls.session_title || '' : '',
           viewers: ls ? ls.viewer_count : null, game: ls && ls.categories && ls.categories[0] ? ls.categories[0].name : '',
           thumb: ls && ls.thumbnail ? (ls.thumbnail.url || ls.thumbnail.src || '') : '', started: ls ? ls.start_time || ls.created_at : '',
-          hls: j.playback_url || ''
+          hls: j.playback_url || '', followers: j.followers_count != null ? j.followers_count : j.followersCount, bio: (j.user && j.user.bio) || '' // QoL 5 area 6 (6, 7)
         };
       } else if (r.status === 404) d = { known: true, missing: true, live: false, name: slug };
     } catch (e) { /* blocked or offline */ }
@@ -1299,6 +1339,7 @@
     const t = el('div', 'text');
     t.appendChild(el('div', 't1', it.name + (it.viewers != null ? ' · ' + compact(it.viewers) : '')));
     t.appendChild(el('div', 't2', [it.game, it.started ? uptime(it.started) : ''].filter(Boolean).join(' · ') || it.title || ''));
+    wheelExtras(th, t, it); // QoL 5.1 (8, 9)
     ov.appendChild(t); th.appendChild(ov);
     b.appendChild(th);
     b.setAttribute('aria-label', it.name + ', ' + (it.title || '') + (it.game ? ', ' + it.game : ''));
@@ -1399,7 +1440,7 @@
         if (my !== seq) return;
         if (btn) btn.remove(); else list.textContent = '';
         const first = list.children.length;
-        r.items.forEach((v) => { v.avatar = avatar; list.appendChild(vodRow(v, playVod)); });
+        r.items.forEach((v) => { v.avatar = avatar; list.appendChild(vodMark(vodRow(v, playVod), v)); }); // vodMark: QoL round 5 area 5
         total += r.items.length; cursor = r.cursor;
         if (!total) notice(list, null, tab.empty);
         if (cursor) {
@@ -1513,7 +1554,7 @@
     const list = navigables();
     if (!list.length) return;
     const cur = document.activeElement;
-    if (!list.includes(cur)) { defaultFocus(); return; }
+    if (!list.includes(cur)) { if (!navLost(list)) defaultFocus(); return; }
     const r = cur.getBoundingClientRect();
     const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
     const horiz = key === 'ArrowLeft' || key === 'ArrowRight';
@@ -1538,7 +1579,7 @@
       }
       if (score < bestScore) { bestScore = score; best = b; }
     }
-    if (best) focusEl(best);
+    if (best) focusEl(best); else navEdge(key, cur, list); // QoL round 5 · 8
   }
 
   const NAV_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' '];
@@ -1567,6 +1608,7 @@
       else if (k === 'Escape') { e.preventDefault(); focusEl(keyEl('GO')); }
       return;
     }
+    if (k === 'Escape' && navBackTop()) { e.preventDefault(); return; } // QoL round 5 · 8
     if (k === 'Escape' || (k === 'Backspace' && view !== 'search')) {
       if (stack.length > 1) { e.preventDefault(); history.back(); }
       return;
@@ -1621,7 +1663,7 @@
     const box = $('home-feed'), seq = ++homeSeq;
     homeStamp = Date.now();
     const hadFocus = $('screen-home').contains(document.activeElement) && document.activeElement !== $('home-search');
-    if (!box.children.length) skeletons(box, 2);
+    if (!box.children.length && !homeFromCache(box)) skeletons(box, 2); // QoL 5.1 (2)
     const signedIn = !!(twReady() && auth && auth.user);
     const favs = kickFavs();
     const [live, all, top, kicks] = await Promise.allSettled([
@@ -1648,12 +1690,12 @@
     const liveById = new Map(twLive.concat(favLive).map((x) => [x.id, x]));
 
     // keep your place through the refresh (every 2 min): same item focused, same scroll
-    const ae = document.activeElement, keepKey = hadFocus && ae && ae.dataset ? ae.dataset.k : null, keepTop = box.scrollTop;
+    const ae = document.activeElement, keepKey = navKeep(hadFocus, ae), keepTop = box.scrollTop;
     box.textContent = '';
     // 1) Favorites as orbs: live first (most viewers), then offline
     const orbItems = twF.map((f) => liveById.get(f.id) ? Object.assign({}, liveById.get(f.id), { avatar: avatarCache[f.id] || f.avatar }) : Object.assign({ pf: 'tw', live: false }, f, { avatar: avatarCache[f.id] || f.avatar }))
       .concat(kk.map((k) => Object.assign({}, k)));
-    orbItems.sort((x, y) => (y.live - x.live) || ((y.viewers || 0) - (x.viewers || 0)) || String(x.name).localeCompare(String(y.name)));
+    orbItems.sort((x, y) => (y.live - x.live) || favPinCmp(x, y) || ((y.viewers || 0) - (x.viewers || 0)) || String(x.name).localeCompare(String(y.name)));
     if (orbItems.length) { const o = el('div', 'orbs'); orbItems.forEach((it) => { const b = orb(it); b.dataset.k = 'o' + itKey(it); o.appendChild(b); }); box.appendChild(o); }
 
     // 2) Live now: followed + favorites, on the wheel, most viewers first
@@ -1667,6 +1709,7 @@
 
     const resume = store.get('recentVods', []).filter((r) => getPos(r.vid) >= 30).slice(0, 4);
     if (resume.length) { section(box, 'Continue watching', resume.length); resume.forEach((v) => { const b = vodRow(v, playVod), left = v.seconds ? v.seconds - getPos(v.vid) : 0; if (left > 60) { const t2 = b.querySelector('.t2'); if (t2) t2.textContent = 'Left: ' + fmtLeft(left) + (t2.textContent ? ' · ' + t2.textContent : ''); } box.appendChild(b); }); }
+    if (resume.length) resumeExtras(box, resume); // QoL 5.1 (6, 7)
 
     recentSection(box, liveAll); // QoL 12-23 d (1)
     if (!twReady()) notice(box, 'Twitch is not set up yet', 'Add your Twitch Client ID to config.js (see README).');
@@ -1687,6 +1730,7 @@
       off.forEach((c) => { const b = channelRow(c, 'Offline', openChannel); b.dataset.k = 'f' + itKey(c); box.appendChild(b); });
     }
     backToBtn(); liveAlerts(liveAll); liveOrder = liveAll; // QoL 12-23 b (1)
+    homeAfter(box, orbItems, liveAll, off, live.status === 'fulfilled'); // QoL 5.1 (2, 3, 5, 10)
     requestAnimationFrame(turnWheels);
     if (!favs.length && !twReady()) notice(box, 'Kick', 'Search a Kick channel name and add it to your favorites.');
     if (view === 'home' && (hadFocus || !$('screen-home').contains(document.activeElement) || document.activeElement === $('home-search'))) {
@@ -1718,6 +1762,7 @@
     }));
   }
   function pressKey(k) {
+    if (qolKey2(k)) return; // QoL 5 area 2 (3)
     let v = qInput.value;
     switch (k) {
       case 'BKSP': v = v.slice(0, -1); break;
@@ -1737,7 +1782,7 @@
 
   let sugTimer = null, sugReq = 0;
   function refreshSuggest() {
-    clearTimeout(sugTimer);
+    clearTimeout(sugTimer); qolHints2(); // QoL 5 area 2 (4)
     const q = qInput.value.trim();
     if (!q) { renderSuggest(store.get('recents', []).slice(0, 5).map((s) => ({ recent: s })), true); return; }
     const mine = mySuggest(q); // QoL 12-23 d (5): your channels at once, before Twitch answers
@@ -1771,6 +1816,7 @@
       }
       box.appendChild(b);
     });
+    qolSug2(box, list); // QoL 5 area 2 (1, 2)
     if (had) focusEl(box.querySelector('button') || keyEl('a'));
   }
   function remember(q) {
@@ -1795,7 +1841,7 @@
     if (lastQuery !== q) return;
     await twAvatars(tw.map((c) => c.id));
     box.textContent = '';
-    const liveFirst = tw.slice().sort((a, b) => Number(b.live) - Number(a.live));
+    const liveFirst = qolSort2(tw, q); // QoL 5 area 2 (6): exact name first, then live
     section(box, 'Twitch', liveFirst.length || null);
     if (liveFirst.length) liveFirst.forEach((c) => box.appendChild(channelRow(c, c.live ? '' : 'Offline', openChannel)));
     else if (err) notice(box, null, explain(err));
@@ -1806,6 +1852,7 @@
       section(box, 'Kick');
       box.appendChild(channelRow(kickItem(slug), isKickFav(slug) ? '★' : '', openChannel));
     }
+    qolResults2(box, q, liveFirst); // QoL 5 area 2 (6-10)
     if (view === 'results') defaultFocus();
   }
   $('results-back').addEventListener('click', () => history.back());
@@ -1846,6 +1893,7 @@
     box.appendChild(row);
     if (live) { live.avatar = user.avatar; box.appendChild(liveCard(live, playLive)); }
     else bigButton(box, 'grey', 'Open the live player anyway', 'tv', () => playLive({ pf: 'tw', live: true, login: user.login, name: user.name, id: user.id, avatar: user.avatar, title: user.name }));
+    chExtras(box, t, row, user, live, seq); // QoL 5 area 6 (1, 5-9)
     if (view === 'channel') defaultFocus();
     vodExplorer(box, [
       { label: 'Broadcasts', empty: 'No past broadcasts available.', load: (c) => twVodsPage(user.id, 'archive', c) },
@@ -1871,6 +1919,7 @@
     if (!k.live) bigButton(row, 'kk', 'Watch on Kick', 'tv', () => playLive(k));
     favButton(row, isKickFav(k.login), () => toggleKickFav(k.login));
     box.appendChild(row);
+    chExtras(box, t, row, k, k.live ? k : null, seq); // QoL 5 area 6 (1, 5-8)
     if (view === 'channel') defaultFocus();
     vodExplorer(box, [{ label: 'Broadcasts', empty: 'No past broadcasts on this channel.', load: (c) => kickVodsPage(k.login, k.name, c) }], k.avatar);
   }
@@ -1882,6 +1931,7 @@
   function toggleTwFav(u) {
     let list = twFavs();
     const was = list.some((f) => f.id === u.id);
+    if (was) favGone(Object.assign({ pf: 'tw' }, list.find((f) => f.id === u.id))); // QoL 5 area 6 (2)
     list = was ? list.filter((f) => f.id !== u.id) : list.concat({ id: u.id, login: u.login, name: u.name, avatar: u.avatar || '' });
     store.set('twFavs', list);
     return !was;
@@ -1898,7 +1948,7 @@
   async function loadFavs(keepFocus) {
     const box = $('favs-feed'), seq = ++favSeq;
     const prevIdx = keepFocus ? Array.from(box.querySelectorAll('button')).indexOf(document.activeElement) : -1;
-    if (!box.children.length) skeletons(box, 1);
+    if (!box.children.length && !favsCached(box)) skeletons(box, 1); // QoL 5 area 6 (3)
     const tw = twFavs(), kk = kickFavs();
     let twLive = [];
     if (tw.length && twReady() && auth) {
@@ -1912,28 +1962,29 @@
     const kicks = await Promise.all(kk.map((sl) => kickInfo(sl).then((i) => kickItem(sl, i))));
     await twAvatars(tw.map((f) => f.id));
     if (seq !== favSeq) return;
-    box.textContent = '';
+    const fk = favsFocusKey(box); box.textContent = ''; // QoL 5 area 6 (3)
     if (!tw.length && !kk.length) {
       notice(box, 'No favorites yet', 'Open a Twitch or Kick channel and choose Add to favorites.');
       if (view === 'favs') defaultFocus();
-      return;
+      return favsAfter(box, fk); // QoL 5 area 6 (2, 10)
     }
     const liveIds = new Set(twLive.map((x) => x.id));
     const live = twLive.map((x) => Object.assign(x, { avatar: avatarCache[x.id] })).concat(kicks.filter((k) => k.live))
-      .sort((a, b) => (b.viewers || 0) - (a.viewers || 0));
+      .sort((a, b) => favPinCmp(a, b) || (b.viewers || 0) - (a.viewers || 0)); // QoL 5 area 6 (1)
     section(box, 'Live now', live.length, true);
-    if (live.length) live.forEach((it) => box.appendChild(liveCard(it, playLive)));
+    if (live.length) live.forEach((it) => box.appendChild(favRowMore(liveCard(it, playLive), it)));
     else notice(box, null, 'None of your favorites are live right now.');
     const off = tw.filter((f) => !liveIds.has(f.id)).map((f) => Object.assign({ pf: 'tw' }, f, { avatar: avatarCache[f.id] || f.avatar }))
-      .concat(kicks.filter((k) => !k.live)).sort((a, b) => a.name.localeCompare(b.name));
+      .concat(kicks.filter((k) => !k.live)).sort((a, b) => favPinCmp(a, b) || a.name.localeCompare(b.name));
     if (off.length) {
       section(box, 'Offline', off.length);
-      off.forEach((it) => box.appendChild(channelRow(it, it.pf === 'kk' ? (it.known ? 'Kick' : 'Kick · Watch') : 'Twitch', openChannel)));
+      off.forEach((it) => box.appendChild(favRowMore(channelRow(it, it.pf === 'kk' ? (it.known ? 'Kick' : 'Kick · Watch') : 'Twitch', openChannel), it)));
     }
     if (view === 'favs') {
       const btns = box.querySelectorAll('button');
       if (prevIdx >= 0 && btns.length) focusEl(btns[Math.min(prevIdx, btns.length - 1)]); else if (!keepFocus || !box.contains(document.activeElement)) defaultFocus();
     }
+    favsAfter(box, fk); // QoL 5 area 6 (2, 3, 4, 10)
   }
   $('home-favs').addEventListener('click', () => { $('favs-feed').textContent = ''; lastFocus.favs = null; go('favs'); loadFavs(); });
   $('favs-back').addEventListener('click', () => history.back());
@@ -2006,13 +2057,16 @@
     cycleButton(box, 'Picture size', PIC_SIZES, 'picSize', applyPicSize); // QoL 12-23 b (6)
     cycleButton(box, 'Controls hide after', HIDE_DELAYS, 'hideAfter'); // QoL 12-23 b (7)
     cycleButton(box, 'Text size', TEXT_SIZES, 'textSize', applyTextSize); // QoL 12-23 d (6)
+    cycleButton(box, 'Text contrast', CONTRASTS, 'textContrast', applyContrast); // QoL round 5 · 8 (10)
     cycleButton(box, 'Live order', LIVE_SORTS, 'liveSort', () => { homeStamp = 0; }); // QoL 12-23 d (7)
     cycleButton(box, 'Popular in', POP_LANGS, 'popLang', () => { homeStamp = 0; }); // QoL 12-23 d (4)
     box.appendChild(el('div', 't3', watchTimeLine())); // QoL 12-23 d (8)
+    cycleButton(box, 'Display off', DIM_MODES, 'dimMode'); // QoL round 5 · area 10 (8)
     bigButton(box, 'grey', 'Default quality: ' + QUALITY_LABEL[qPref], null, function () {
       qPref = Q_ORDER[(Q_ORDER.indexOf(qPref) + 1) % Q_ORDER.length]; store.set('quality', qPref);
       this.querySelector('span').textContent = 'Default quality: ' + QUALITY_LABEL[qPref];
     });
+    qol7Account(box); // QoL round 5 · area 7
   }
   $('account-back').addEventListener('click', () => history.back());
   $('login-back').addEventListener('click', () => history.back());
@@ -2854,6 +2908,7 @@
     const box = $('relay-feed'); box.textContent = '';
     const code = relayCode();
     if (!code) { notice(box, 'No Mac relay set up', 'Open StreamLens once with ?relay=<code> (the code the Mac installer shows).'); return; }
+    qol9RelayTop(box); // QoL round 5 area 9
     const out = el('div'); out.id = 'relay-out'; out.textContent = msg || 'Asking your Mac…';
     bigButton(box, 'tw', 'Test on a random live channel', null, relayTest);
     bigButton(box, '', 'Soft restart (stop encoders, clear the network guard)', null, () => relayRestart(false));
@@ -3667,6 +3722,7 @@
     $('q-btn').hidden = false; $('q-btn').textContent = dir ? 'Play direct' : 'Old player'; $('q-btn').dataset.mode = dir ? 'direct' : 'old';
     $('play-btn').innerHTML = ICON.play; retryIt = it;
     showUI(); clearTimeout(uiTimer); focusEl($('play-btn'));
+    qol9StartFail(it); // QoL round 5 area 9
   }
   setInterval(() => {
     const it = playingIt;
@@ -3733,6 +3789,7 @@
     destroyPlayer();
     streamVol = START_VOL; // each new stream starts at 20%
     setupPlayerUI(it); rememberChannel(it); // QoL 12-23 d (1)
+    vodStart(it); // QoL round 5 area 5
     lastFocus.player = null;
     go('player');
     showUI();
@@ -4085,7 +4142,7 @@
     else setPlayerMsg('Sound: none in this stream, even after a restart (the source may be silent) · Back and reopen to try again');
   }, 2000);
   function volume(d) {
-    if (!twp) return;
+    if (!twp) return; d = qol10VolStep(d); // QoL round 5 · area 10 (5)
     if (muteLock) { toast('Muted: press the mute button to hear it', 1800); return; }
     if (needsSoundTap) { needsSoundTap = false; try { if (boost.ctx) boost.ctx.resume(); twp.setMuted(false); twp.play(); } catch (e) { /* ignore */ } toast('Sound on', 1200); return; }
     try {
@@ -4222,6 +4279,7 @@
     sub.appendChild(el('span', 'lv', 'LIVE'));
     const up = it.started ? uptime(it.started) : '';
     sub.appendChild(document.createTextNode(' ' + it.name + (it.viewers != null ? ' · ' + compact(it.viewers) + ' viewers' : '') + (up ? ' · live for ' + up : '') + (it.game ? ' · ' + it.game : '')));
+    lwSeen(it); // QoL 5 area 4 (1, 3): title changed / stream restarted
   }
   // Is this channel live right now? true / false, or null when it can't be told (signed out, no answer).
   async function liveNow(it) {
@@ -4264,6 +4322,7 @@
       // favorites only here (the menu also sees followed channels); what the menu learnt about the others is kept
       const favSet = new Set(favIds), fresh = rows.filter((x) => favSet.has(x.id) && x.id !== it.id && liveKnown && !liveKnown.has('tw:' + x.id));
       liveToast(fresh);
+      lwJumpOffer(fresh); // QoL 5 area 4 (9): ⏭ plays it
       if (liveKnown) rows.forEach((x) => liveKnown.add('tw:' + x.id));
     } catch (e) { /* offline or signed out: next time */ }
   }, 120000);
@@ -4338,6 +4397,7 @@
   //     any press cancels. Twitch and Kick.
   async function upNext(it) {
     const next = await nextBroadcast(it);
+    if (!next && current === it) vodLatestEnd(it); // QoL round 5 area 5 (10)
     if (!next || current !== it) return;
     countdown(it, (n) => 'Up next in ' + n + ' s: ' + (next.title || 'next broadcast') + ' · press anything to stay', () => startPlayer(next), () => toast('Up next cancelled', 1500));
   }
@@ -4356,6 +4416,7 @@
   //    favorites, most viewers first, wraps around), without going back to the menu; 'Offline now' offers it too.
   const sameCh = (a, b) => !!a && !!b && a.pf === b.pf && ((!!a.id && a.id === b.id) || (!!a.login && a.login === b.login));
   function nextLive(it) {
+    const j = lwJumpTo(it); if (j) return j; // QoL 5 area 4 (9)
     const L = liveOrder.filter((x) => x.live !== false); if (!L.length) return null;
     const nx = L[(L.findIndex((x) => sameCh(x, it)) + 1) % L.length];
     return sameCh(nx, it) ? null : nx;
@@ -4365,7 +4426,7 @@
     const it = current, nx = it && nextLive(it);
     if (!nx) { toast('Next live: none of your other channels is live', 2500); return; }
     toast('Next live: ' + nx.name + (nx.game ? ' · ' + nx.game : ''), 2000);
-    noteLeft(); startPlayer(Object.assign({}, nx)); // 'Back to' in the menu still reaches the one you left
+    lwPlayNext(it, nx); // QoL 5 area 4 (10): skips one that went offline; 'Back to' in the menu still reaches the one you left
   });
   // 2. Replay speed (videos): 1× → 1.25× → 1.5× → 2×, remembered. If the video can't keep up at that speed (2 pauses
   //    within a minute: the link or the Mac's encoder is too slow for it), this video steps down one speed and says so.
@@ -4531,7 +4592,7 @@
   // 9. A live stream that ended: the next live channel starts by itself after 10 s (any press stays).
   function autoNextLive(it, nx) {
     countdown(it, (n) => 'Offline now: ' + it.name + ' ended the stream. Next live in ' + n + ' s: ' + nx.name + ' · press anything to stay',
-      () => startPlayer(Object.assign({}, nx)),
+      () => lwPlayNext(it, nx), // QoL 5 area 4 (10)
       () => setPlayerMsg('Offline now: ' + it.name + ' ended the stream. ⟲ opens its replay, ⏭ plays ' + nx.name + ', Back goes to the menu.'));
   }
   // 10. ⏭ on a video: the channel's next broadcast (the following one), any time, not only at the end.
@@ -4552,9 +4613,234 @@
   }
 
   // ===== QoL round 5 · area 1: Home menu (agent 1) =====
-  // @qol5-js-1
+  // QoL round 5 · area 1: the home menu
+  // 2. Instant menu at opening: the last menu (favorites + Live now, at most 30 min old) shows at once, marked
+  //    'Updated: 4 minutes ago · refreshing', until Twitch/Kick answer (before: empty cards for several seconds).
+  const homeCacheIt = (x) => { const o = Object.assign({}, x); delete o.src; delete o.ended; return o; }; // no stale stream address
+  function homeSave(orbs, live) { store.set('homeCache', { t: Date.now(), orbs: orbs.slice(0, 30).map(homeCacheIt), live: live.slice(0, 30).map(homeCacheIt) }); }
+  function homeFromCache(box) {
+    const c = store.get('homeCache', null); if (!c || !(Date.now() - c.t < 30 * 60000) || !(c.orbs.length || c.live.length)) return false;
+    box.appendChild(el('div', 'ch-sub home-upd', 'Updated: ' + ago(new Date(c.t).toISOString()) + ' · refreshing…'));
+    if (c.orbs.length) { const o = el('div', 'orbs'); c.orbs.forEach((it) => { const b = orb(it); b.dataset.k = 'o' + itKey(it); o.appendChild(b); }); box.appendChild(o); }
+    const n = section(box, 'Live now', c.live.length, true); if (c.live.length) wheel(box, c.live, 'live', n);
+    requestAnimationFrame(turnWheels); return true;
+  }
+  // 3 + 5. End of the menu: 'Refresh · updated 14:32' (reloads now, keeps your place, says how many are live) and
+  //    'Top' (back to the favorites at the top: the Following list can be long to swipe back up).
+  function homeEnd(box) {
+    const r = el('div', 'btn-row home-end');
+    const rb = bigButton(r, 'grey', 'Refresh · updated ' + hhmm(new Date()), 'refresh', async () => {
+      if (rb._busy) return; rb._busy = true; rb.querySelector('span').textContent = 'Refreshing…'; // not disabled: focus stays on it
+      await loadHome(); toast('Menu updated: ' + liveOrder.length + ' live', 2000);
+    });
+    rb.dataset.k = 'zrefresh';
+    const tb = bigButton(r, 'grey top', 'Top', null, () => { box.scrollTop = 0; defaultFocus(); }); tb.dataset.k = 'ztop';
+    box.appendChild(r);
+  }
+  // 4. Screen back on after more than 2 min: the menu refreshes at once (the 2-min timer sleeps while the screen is
+  //    off, so the menu showed old live channels for up to 2 more minutes).
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && view === 'home' && Date.now() - homeStamp > 120000) loadHome(); });
+  // 6 + 7. Continue watching: each video says whose it is ('TestChan · Left: 38 min · …'), and ✕ beside it removes it
+  //    from the list (a video you won't finish stayed there until it was pushed out by 12 newer ones).
+  function resumeExtras(box, resume) {
+    const rows = Array.from(box.querySelectorAll(':scope > .vrow')).slice(-resume.length);
+    rows.forEach((b, i) => {
+      const v = resume[i], t2 = b.querySelector('.t2'); if (!v) return;
+      if (t2 && v.name) t2.textContent = v.name + (t2.textContent ? ' · ' + t2.textContent : '');
+      b.dataset.k = 'c' + v.vid;
+      const w = el('div', 'cw-row'); b.replaceWith(w); w.appendChild(b);
+      const x = el('button', 'chip cw-x'); x.type = 'button'; x.innerHTML = ICON.clear; x.dataset.k = 'x' + v.vid;
+      x.setAttribute('aria-label', 'Remove from Continue watching: ' + (v.title || v.name || ''));
+      x.addEventListener('click', () => {
+        store.set('recentVods', store.get('recentVods', []).filter((r) => r.vid !== v.vid));
+        const sec = Array.from(box.querySelectorAll('.section')).find((s) => s.textContent.startsWith('Continue watching'));
+        const nx = [w.nextElementSibling, w.previousElementSibling].find((e) => e && e.classList.contains('cw-row'));
+        w.remove(); toast('Removed from Continue watching: ' + (v.title || v.name || ''), 2500);
+        const left = box.querySelectorAll('.cw-row').length; if (sec) { if (left) sec.querySelector('.count').textContent = String(left); else sec.remove(); }
+        if (nx) focusEl(nx.querySelector('.vrow')); else defaultFocus();
+      });
+      w.appendChild(x);
+    });
+  }
+  // 8 + 9. Live now cards: 'NEW' on a stream that started less than 10 min ago (as on the favorites' orbs), and the
+  //    stream's title on the card (it only showed name, viewers, game and uptime: the title says what is happening).
+  function wheelExtras(th, t, it) {
+    if (it.started && Date.now() - tparse(it.started) < 10 * 60000) th.appendChild(el('span', 'tag wnew', 'NEW'));
+    if (it.title && it.title !== t.lastChild.textContent) t.appendChild(el('div', 't3', it.title));
+  }
+  // 10. Following: a channel you watched says when ('Watched: 2 days ago' instead of 'Offline'), so the channels you
+  //    really watch stand out in a long list. Counted on this device while a stream plays (per channel login).
+  setInterval(() => {
+    if (view !== 'player' || !current || !current.login || document.hidden || !isPlaying()) return;
+    const w = store.get('lastWatch', {}); w[current.pf + ':' + String(current.login).toLowerCase()] = Date.now();
+    const ks = Object.keys(w); if (ks.length > 300) ks.sort((a, b) => w[a] - w[b]).slice(0, ks.length - 300).forEach((k) => delete w[k]);
+    store.set('lastWatch', w);
+  }, 30000);
+  function followWatched(box, off) {
+    const w = store.get('lastWatch', {}), rows = new Map(Array.from(box.querySelectorAll('.row[data-k^="f"]')).map((b) => [b.dataset.k, b]));
+    off.forEach((c) => { const t = w[c.pf + ':' + String(c.login || '').toLowerCase()], b = rows.get('f' + itKey(c)), s = b && b.querySelector('.side'); if (b) b._w = t || 0; if (t && s) s.textContent = 'Watched: ' + ago(new Date(t).toISOString()); });
+    followOrder(box, off.map((c) => rows.get('f' + itKey(c))).filter(Boolean));
+  }
+  // 1. Following order: a chip on the Following list switches 'Order: A–Z' (as before) / 'Order: Last watched'
+  //    (the channels you watched most recently first, from 10), remembered.
+  const FOLLOW_ORDERS = [{ v: 'az', l: 'A–Z' }, { v: 'watched', l: 'Last watched' }];
+  function followOrder(box, rows) {
+    const sec = Array.from(box.querySelectorAll('.section')).find((s) => s.textContent.startsWith('Following'));
+    if (!sec || rows.length < 2) return;
+    const chips = el('div', 'chips'), c = el('button', 'chip'); c.type = 'button'; c.dataset.k = 'zorder'; chips.appendChild(c); sec.after(chips);
+    const put = () => {
+      const o = optOf(FOLLOW_ORDERS, 'followOrder'); c.textContent = 'Order: ' + o.l;
+      const sorted = o.v === 'watched' ? rows.slice().sort((a, b) => (b._w - a._w) || rows.indexOf(a) - rows.indexOf(b)) : rows;
+      let at = chips; sorted.forEach((r) => { at.after(r); at = r; });
+    };
+    c.addEventListener('click', () => { store.set('followOrder', (FOLLOW_ORDERS.indexOf(optOf(FOLLOW_ORDERS, 'followOrder')) + 1) % FOLLOW_ORDERS.length); put(); focusEl(c); });
+    put();
+  }
+  // after every menu build (loadHome): save it for the next opening (2), Following times and order (10, 1), the end row (3, 5)
+  function homeAfter(box, orbs, live, off, ok) {
+    if (ok) homeSave(orbs, live); // a failed load doesn't overwrite the last good menu
+    followWatched(box, off); homeEnd(box);
+  }
   // ===== QoL round 5 · area 2: Search and keyboard (agent 2) =====
-  // @qol5-js-2
+  //  1. Recent searches: a ✕ beside each one removes it (a typo stayed in the list of 10 before).
+  //  2. A recent search that names one of your channels live now shows LIVE + its game; a pinch opens that channel.
+  //  3. Undo Clear: Delete on the empty box right after Clear brings the text back.
+  //  4. Next-letter hints: the keys that continue a channel name you know (followed, favorites, recent searches,
+  //     the suggestions on screen) are lit, so fewer swipes find the next letter.
+  //  5. Layout key on the keyboard: AZERTY (as before) / QWERTY, remembered.
+  //  6. Results: the channel named exactly what you typed comes first (Twitch's order puts it anywhere), then live ones.
+  //  7. Results: live channels show their viewers and how long they have been live (one helix 'streams' request).
+  //  8. Results: your favorites (★) and the channels you follow ('Following') are marked.
+  //  9. Results: 'More results' loads 20 more Twitch channels (up to 100).
+  // 10. Results: matching Twitch categories; one lists its live channels (most viewers first, 'Popular in' language),
+  //     a pinch plays one; Back returns to the search results.
+  const lc2 = (s) => String(s || '').toLowerCase();
+  const chMatch2 = (c, q) => lc2(c.login) === q || lc2(c.name) === q;
+  let sugNames2 = [], undo2 = '', resSeq2 = 0, catMode2 = null;
+  function qolSug2(box, list) { // 1, 2 (end of renderSuggest)
+    sugNames2 = list.filter((s) => s.login).flatMap((s) => [s.login, s.name]);
+    Array.from(box.querySelectorAll('.sug')).forEach((b, i) => {
+      const s = list[i]; if (!s || !s.recent) return;
+      const on = liveOrder.find((c) => chMatch2(c, lc2(s.recent)));
+      if (on) {
+        const nb = b.cloneNode(true); b.replaceWith(nb); b = nb;
+        nb.querySelector('.nm').textContent = s.recent + (on.game ? ' · ' + on.game : ''); nb.appendChild(el('span', 'lv', 'LIVE'));
+        nb.addEventListener('click', () => openChannel(Object.assign({}, on)));
+      }
+      const line = el('div', 'sugline2'), x = el('button', 'sug sugx2', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + s.recent);
+      b.replaceWith(line); line.append(b, x);
+      x.addEventListener('click', () => {
+        store.set('recents', store.get('recents', []).filter((r) => r !== s.recent));
+        refreshSuggest(); toast('Removed: ' + s.recent, 1500);
+        const xs = box.querySelectorAll('.sugx2'); focusEl(xs[Math.min(i, xs.length - 1)] || keyEl('a'));
+      });
+    });
+    qolHints2();
+  }
+  function qolKey2(k) { // 3 (start of pressKey): true = handled here
+    const v = qInput.value;
+    if (k === 'CLEAR' && v) { undo2 = v; toast('Cleared: Delete brings it back', 2000); return false; }
+    if (k === 'BKSP' && !v && undo2) { qInput.value = undo2; undo2 = ''; setMsg(''); refreshSuggest(); toast('Back: ' + qInput.value, 1500); return true; }
+    if (k !== 'HW' && k !== 'GO') undo2 = '';
+    return false;
+  }
+  function qolHints2() { // 4 (start of refreshSuggest, and after suggestions arrive)
+    const p = lc2(qInput.value).replace(/^\s+/, ''), nx = new Set();
+    if (p) knownCh.concat(liveOrder).flatMap((c) => [c.login, c.name]).concat(store.get('recents', []), sugNames2).forEach((n) => { n = lc2(n); if (n.length > p.length && n.startsWith(p)) nx.add(n[p.length]); });
+    $('keyboard').querySelectorAll('.key').forEach((b) => b.classList.toggle('nx2', nx.has(b.dataset.k === 'SPACE' ? ' ' : b.dataset.k)));
+    qInput.scrollLeft = qInput.scrollWidth; // a long name: the end you are typing stays in view
+  }
+  const KB2 = { azerty: 'azertyuiopqsdfghjklmwxcvbn_-.', qwerty: 'qwertyuiopasdfghjkl_zxcvbnm-.' }; // keys 11-39 (rows 2-4)
+  function setLayout2(name) { // 5
+    Array.from($('keyboard').children).slice(10, 39).forEach((b, i) => { b.dataset.k = b.textContent = KB2[name][i]; });
+    const lk = keyEl('LAY'); lk.textContent = name === 'qwerty' ? 'QW' : 'AZ'; lk.setAttribute('aria-label', 'Keyboard: ' + name.toUpperCase());
+    store.set('kbLayout', name);
+  }
+  setTimeout(() => { // after buildKeyboard (start of the app): letter keys type their current label, the layout key sits after space
+    Array.from($('keyboard').children).slice(10, 39).forEach((b) => { const n = b.cloneNode(true); n.addEventListener('click', () => pressKey(n.dataset.k)); b.replaceWith(n); });
+    const sp = keyEl('SPACE'), lay = el('button', 'key fn'); lay.type = 'button'; lay.dataset.k = 'LAY'; sp.style.gridColumn = 'span 3'; sp.after(lay);
+    lay.addEventListener('click', () => { const n = store.get('kbLayout') === 'qwerty' ? 'azerty' : 'qwerty'; setLayout2(n); toast('Keyboard: ' + n.toUpperCase(), 1500); qolHints2(); });
+    setLayout2(store.get('kbLayout') === 'qwerty' ? 'qwerty' : 'azerty');
+  }, 0);
+  function qolSort2(tw, q) { // 6
+    const ql = lc2(q).replace(/\s+/g, ''), ex = (c) => Number(chMatch2(c, ql));
+    return tw.slice().sort((a, b) => (ex(b) - ex(a)) || (Number(b.live) - Number(a.live)));
+  }
+  function markRow2([b, c]) { // 8
+    if (c.pf !== 'tw' || !c.id) return;
+    if (isTwFav(c.id)) b.querySelector('.name').appendChild(el('span', 'mk2', '★'));
+    else if (follows2(c)) { const t2 = b.querySelector('.t2'); t2.textContent = 'Following · ' + t2.textContent; }
+  }
+  const liveT2 = (b, c) => { b.querySelector('.t2').textContent = (follows2(c) ? 'Following · ' : '') + ['Live: ' + uptime(c.started), c.title || c.game].filter(Boolean).join(' · '); };
+  const follows2 = (c) => !isTwFav(c.id) && knownCh.some((x) => x.pf === 'tw' && x.id === c.id);
+  async function liveRows2(pairs, my) { // 7
+    const live = pairs.filter((p) => p[1].live && p[1].id);
+    if (!live.length) return;
+    let d; try { d = await helix('streams', { user_id: live.map((p) => p[1].id).slice(0, 100), first: 100 }); } catch (e) { return; }
+    if (my !== resSeq2) return;
+    const by = new Map((d.data || []).map((s) => [s.user_id, s]));
+    live.forEach(([b, c]) => {
+      const s = by.get(c.id); if (!s) return;
+      Object.assign(c, { viewers: s.viewer_count, started: s.started_at, title: s.title || c.title, game: s.game_name || c.game });
+      const side = b.querySelector('.side') || b.appendChild(el('div', 'side')); side.textContent = compact(s.viewer_count) + ' viewers';
+      liveT2(b, c);
+    });
+  }
+  function moreBtn2(box, q, list, last) { // 9
+    const btn = bigButton(box, 'grey', 'More results', null, async () => {
+      if (btn.disabled) return; btn.disabled = true; btn.lastChild.textContent = 'Loading…';
+      const n = Math.min(100, list.length + 20), my = resSeq2;
+      let more = []; try { more = await twSearch(q, n); } catch (e) { toast(explain(e), 2500); }
+      if (my !== resSeq2) return;
+      const have = new Set(list.map((c) => c.id)), add = qolSort2(more.filter((c) => !have.has(c.id)), q);
+      await twAvatars(add.map((c) => c.id));
+      if (my !== resSeq2) return;
+      const pairs = add.map((c) => { const r = channelRow(c, c.live ? '' : 'Offline', openChannel); btn.before(r); list.push(c); return [r, c]; });
+      pairs.forEach(markRow2); liveRows2(pairs, my);
+      const cnt = box.querySelector('.section .count'); if (cnt) cnt.textContent = String(list.length);
+      btn.disabled = false; btn.lastChild.textContent = 'More results';
+      if (!add.length) toast('More results: none', 1500);
+      if (!add.length || more.length < n || n >= 100) { const f = pairs[0] ? pairs[0][0] : btn.previousElementSibling; btn.remove(); if (view === 'results' && f) focusEl(f); return; }
+      if (view === 'results') focusEl(pairs[0][0]);
+    });
+    last.after(btn);
+  }
+  async function catSection2(box, q, my) { // 10
+    if (!twReady() || !auth) return;
+    let cats = []; try { cats = (await helix('search/categories', { query: q, first: 4 })).data || []; } catch (e) { return; }
+    if (my !== resSeq2 || !cats.length) return;
+    section(box, 'Categories', cats.length);
+    cats.forEach((g) => {
+      const r = channelRow({ pf: 'tw', name: g.name, avatar: String(g.box_art_url || '').replace(/\d+x\d+(\.\w+)$/, '104x144$1') }, 'Live channels', () => openCat2(g, q));
+      r.querySelector('.t2').textContent = 'Category'; box.appendChild(r);
+    });
+  }
+  async function openCat2(g, q) {
+    const box = $('results-feed'), my = ++resSeq2, p = { game_id: g.id, first: 30 }, lang = popLang(); if (lang) p.language = lang;
+    catMode2 = q;
+    $('results-query').innerHTML = ICON.search; $('results-query').appendChild(el('span', null, 'Category: ' + g.name));
+    skeletons(box, 1);
+    let list = [], err = null; try { list = ((await helix('streams', p)).data || []).map(streamToItem); } catch (e) { err = e; }
+    await twAvatars(list.map((c) => c.id));
+    if (my !== resSeq2) return;
+    box.textContent = '';
+    bigButton(box, 'grey', 'Back to results: ' + q, 'back', closeCat2);
+    section(box, 'Live in ' + g.name, list.length || null, true);
+    if (err) notice(box, null, explain(err)); else if (!list.length) notice(box, null, 'No live channel in this category right now.');
+    list.forEach((it) => { const r = channelRow(it, compact(it.viewers) + ' viewers', () => startPlayer(Object.assign({}, it))); markRow2([r, it]); liveT2(r, it); box.appendChild(r); });
+    if (view === 'results') focusEl(box.querySelector('.row') || box.querySelector('button'));
+  }
+  function closeCat2() { if (catMode2 === null) return; const q = catMode2; catMode2 = null; runSearch(q); }
+  window.addEventListener('keydown', (e) => { // Back in a category's list: the search results again (not the keyboard)
+    if ((e.key === 'Escape' || e.key === 'Backspace') && view === 'results' && catMode2 !== null) { e.preventDefault(); e.stopImmediatePropagation(); closeCat2(); }
+  }, true);
+  function qolResults2(box, q, list) { // 6-10 (end of runSearch)
+    const my = ++resSeq2; catMode2 = null;
+    const pairs = Array.from(box.querySelectorAll('.row')).slice(0, list.length).map((b, i) => [b, list[i]]);
+    pairs.forEach(markRow2); liveRows2(pairs, my);
+    if (list.length >= 20 && pairs.length) moreBtn2(box, q, list, pairs[pairs.length - 1][0]);
+    catSection2(box, q, my);
+  }
   // ===== QoL round 5 · area 3: Player controls and on-screen info (agent 3) =====
   // 1. The focused player button says what it is, above the buttons row ('Turn video back on', 'Replay speed: 1.5×').
   // 2. The buttons row wraps around: right on the last button goes to the first, left on the first to the last.
@@ -4692,19 +4978,826 @@
     if (seekAt && seekAt !== qa3SeekSeen) { qa3SeekSeen = seekAt; if (qa3.from != null && Math.abs(twp.getCurrentTime() - qa3.from) >= 60) toast('Jumped: Back within 6 s returns to ' + fmtTime(qa3.from), 2500); }
   }, 1000);
   // ===== QoL round 5 · area 4: Live watching (agent 4) =====
-  // @qol5-js-4
+  // Per live stream (lw): what the live line showed last (1-3), seconds really watched (6), the 'Live now' channel
+  // that ⏭ plays (9), the checks for a stream that stopped (5, 8).
+  const lw = { key: '', seen: '', title: '', game: '', started: '', up: '', watched: 0, endKey: '', jump: null, stallChk: 0, back: 0, backN: 0, ad: '' };
+  // 1. Title changed while you watch: 'Title changed: …' (with the new category when it changed at the same time),
+  //    from the 2-min refresh (no extra request). 3. The streamer restarted the stream (new start time): 'New stream:
+  //    name restarted the stream' (the uptime starts again). Called by liveSub, which every live-line update goes through.
+  function lwSeen(it) {
+    const k = chKey(it), t = it.title || '', st = it.started || '';
+    if (k === lw.seen && !it.ended) {
+      const gameNew = !!it.game && !!lw.game && it.game !== lw.game;
+      if (t && lw.title && t !== lw.title) toast('Title changed: ' + (t.length > 90 ? t.slice(0, 88) + '…' : t) + (gameNew ? ' · Category: ' + it.game : ''), 5000);
+      else if (st && lw.started && tparse(st) - tparse(lw.started) > 60000) toast('New stream: ' + it.name + ' restarted the stream', 4000);
+    }
+    Object.assign(lw, { seen: k, title: t || lw.title, game: it.game || lw.game, started: st || lw.started });
+  }
+  // 4. Ad break on a direct Twitch stream (the Mac relay's Turbo login has none): 'Ad break: 25 s left', from the
+  //    stream's own ad markers (#EXT-X-DATERANGE twitch-stitched-ad) and the time of the piece playing.
+  function adLeft() {
+    const it = current;
+    if (!it || it.vod || it.viaRelay || it.pf !== 'tw' || !hls || view !== 'player') return 0;
+    try {
+      const lv = hls.levels[hls.currentLevel >= 0 ? hls.currentLevel : hls.loadLevel], dr = lv && lv.details && lv.details.dateRanges, now = +hls.playingDate;
+      if (!dr || !now) return 0;
+      const ads = Object.keys(dr).map((id) => dr[id]).filter((d) => /stitched-ad/i.test((d.class || (d.attr && d.attr.CLASS) || '') + ' ' + d.id) && d.startDate && d.duration > 0)
+        .map((d) => [+d.startDate, +d.startDate + d.duration * 1000]).sort((a, b) => a[0] - b[0]);
+      let end = 0;
+      for (const [s, e] of ads) { if (end ? s <= end + 1000 : s <= now && e > now) end = Math.max(end, e); } // one break = ads back to back
+      return end > now ? Math.ceil((end - now) / 1000) : 0;
+    } catch (e) { return 0; }
+  }
+  function adTick() {
+    const s = adLeft(); let b = $('lw-ad');
+    const t = s ? 'Ad break: ' + (s >= 60 ? fmtTime(s) : s + ' s') + ' left' : '';
+    if (t === lw.ad) return;
+    if (t && !lw.ad) fbError(['adBreak', 0, '', 0, s]);
+    lw.ad = t;
+    if (!b) { b = el('div'); b.id = 'lw-ad'; $('screen-player').appendChild(b); }
+    b.textContent = t; b.hidden = !t;
+  }
+  // 5. A live stream that stops (stalled 8 s) is checked at once: when the channel went offline, 'Stream ended' comes
+  //    within seconds (it waited 25-30 s for a reconnect before). At most one check per 30 s; a stream that started
+  //    less than 3 min ago is left to the usual reconnect (Twitch can list it late).
+  function stallCheck(now) {
+    const it = playingIt;
+    if (!it || it !== current || it.vod || it.ended || !twp || reloading || link.down || view !== 'player') return;
+    const v = curVideo(); if (!v || (v.paused && !smooth.holding)) return; // a pause you asked for is not a stall (a hold for reserve is)
+    const stalled = (stallSince && now - stallSince > 8000) || (lastProgress && now - lastProgress > 10000);
+    if (!stalled || now - lw.stallChk < 30000 || (it.started && now - tparse(it.started) < 180000)) return;
+    lw.stallChk = now; endedOr(it, () => {});
+  }
+  // 6. When a live stream ends, the top line says how long it lasted and how long you watched it ('Ended · Lasted:
+  //    4h 12m · You watched: 35 min'); 7. with the channel's next scheduled stream when it has one (Twitch schedule).
+  async function endedLine(it) {
+    const sub = $('p-sub'), parts = ['Ended'];
+    if (it.started) parts.push('Lasted: ' + uptime(it.started));
+    if (lw.watched >= 60) parts.push('You watched: ' + fmtLeft(lw.watched));
+    sub.textContent = ''; sub.appendChild(el('span', 'lv', parts.shift())); sub.appendChild(document.createTextNode(' ' + it.name + ' · ' + parts.join(' · ')));
+    if (it.pf !== 'tw' || !it.id || !auth || !twReady()) return;
+    const tmp = el('div'); await nextScheduled(it.id, tmp, chSeq);
+    if (current === it && it.ended && tmp.textContent) sub.appendChild(document.createTextNode(' · ' + tmp.textContent));
+  }
+  // 8. Back live: after 'Stream ended', while you stay on it, the channel is checked every minute (30 min at most);
+  //    when the streamer is back (a crash, a restart) the stream starts again by itself: 'Back live: name'.
+  async function backLiveCheck(it, now) {
+    if (!lw.back || now - lw.back < 60000 || lw.backN >= 30 || document.hidden) return;
+    lw.back = now; lw.backN++;
+    if (await liveNow(it) !== true || current !== it || !it.ended || view !== 'player') return;
+    if (it.pf === 'tw' && it.id) { try { const d = await twChannelLive(it.id); if (d) Object.assign(it, { title: d.title || it.title, game: d.game || it.game, viewers: d.viewers, started: d.started || it.started }); } catch (e) { /* the 2-min refresh */ } }
+    if (current !== it || !it.ended) return;
+    toast('Back live: ' + it.name + (it.game ? ' · ' + it.game : ''), 3500);
+    delete it.ended; lw.seen = ''; startPlayer(it); // no 'title changed' / 'new stream' toast over this one
+  }
+  // 9. 'Live now: name' while you watch: for 2 min, ⏭ (and the next live after a stream ends) plays that channel first.
+  function lwJumpOffer(fresh) {
+    if (view !== 'player' || !fresh.length || !current) return;
+    const f = fresh[0]; lw.jump = { it: f, t: Date.now() };
+    toast('Live now: ' + f.name + (f.game ? ' · ' + f.game : '') + ' · ⏭ plays it', 6000);
+  }
+  function lwJumpTo(it) {
+    const j = lw.jump; if (!j || Date.now() - j.t > 120000 || sameCh(j.it, it)) return null;
+    return liveOrder.find((x) => sameCh(x, j.it)) || j.it;
+  }
+  // 10. ⏭ and the next live after a stream ends check that the next channel is still live (the menu's list can be an
+  //     hour old while you watch): one that went offline is skipped ('Next live: name went offline · trying …').
+  async function lwPlayNext(from, nx) {
+    for (let i = 0; i < 4 && nx; i++) {
+      const on = await liveNow(nx);
+      if (current !== from) return;
+      if (on !== false) { noteLeftIf(from); startPlayer(Object.assign({}, nx)); return; }
+      liveOrder.forEach((x) => { if (sameCh(x, nx)) x.live = false; });
+      if (lw.jump && sameCh(lw.jump.it, nx)) lw.jump = null;
+      const n2 = nextLive(from);
+      toast('Next live: ' + nx.name + ' went offline' + (n2 ? ' · trying ' + n2.name : ''), 2500);
+      nx = n2;
+    }
+    if (!nx) toast('Next live: none of your other channels is live', 2500);
+  }
+  const noteLeftIf = (it) => { if (!it.ended) noteLeft(); }; // 'Back to' in the menu reaches the stream you left (not one that ended)
+  // one tick a second: watched seconds (6), the live line's uptime (2), the ad break (4), the checks (5, 8), the end line (6, 7)
+  setInterval(() => {
+    const it = current, now = Date.now();
+    if (!it || it.vod) { if (lw.ad) adTick(); return; }
+    const k = chKey(it);
+    if (k !== lw.key) Object.assign(lw, { key: k, watched: 0, endKey: '', stallChk: 0, back: 0, backN: 0 });
+    if (lw.jump && sameCh(lw.jump.it, it)) lw.jump = null;
+    if (view !== 'player') return;
+    if (isPlaying() && !document.hidden && !it.ended) lw.watched++;
+    // 2. The live line's 'live for 1h 23m' moves on every minute (it changed only at the 2-min refresh)
+    if (!it.ended && it.started && !document.hidden) { const up = uptime(it.started); if (up !== lw.up) { lw.up = up; liveSub(it); } }
+    adTick(); stallCheck(now);
+    if (it.ended && lw.endKey !== k + it.started) { lw.endKey = k + it.started; lw.back = now; lw.backN = 0; endedLine(it); }
+    if (!it.ended) lw.back = 0; else backLiveCheck(it, now);
+  }, 1000);
   // ===== QoL round 5 · area 5: Past broadcasts and videos (agent 5) =====
-  // @qol5-js-5
+  // @qol5-js-5 · Past broadcasts and videos: 10 improvements (round 5, area 5)
+  // Per video: what the app learned about it (Twitch: helix videos by id for muted parts / type / views, GQL chapters).
+  const vq = { vid: '', type: '', views: null, muted: [], chapters: [], inMuted: -1, chapter: -1 };
+  const vodDone = () => store.get('vodDone', {});
+  // 1. Muted parts: Twitch mutes parts of some broadcasts (copyright music). Entering one says so and when the sound is
+  //    back ('Muted by Twitch: ... sound back at 1:23:45'), so a silent stretch isn't taken for a broken sound.
+  const mutedAt = (t) => vq.muted.findIndex((m) => t >= m.offset && t < m.offset + m.duration);
+  // 2. Video info in the player: when it was streamed (date and hour) and its views, after the channel name.
+  function vodInfoLine(it) {
+    if (!it || !it.vod || current !== it) return;
+    const views = vq.vid === it.vid && vq.views != null ? vq.views : it.views, d = it.created ? new Date(it.created) : null;
+    const lab = it.pf === 'tw' && /^(highlight|upload)$/.test(vq.vid === it.vid ? vq.type : '') ? 'Published: ' : 'Streamed: ';
+    const when = d && !isNaN(d) ? lab + d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + hhmm(d) + ' (' + ago(it.created) + ')' : '';
+    $('p-sub').textContent = [it.name, when, views != null ? 'Views: ' + compact(views) : ''].filter(Boolean).join(' · ');
+  }
+  // 3 + 4. The seek preview also says when that spot was aired ('Aired: 21:34', broadcasts only), the chapter there
+  //    ('Chapter: Elden Ring', Twitch) and whether Twitch muted it.
+  const seekX = el('div'); seekX.id = 'seek-x'; $('seek-pop').appendChild(seekX);
+  function chapterAt(t) { let k = -1; vq.chapters.forEach((c, i) => { if (t >= c.at) k = i; }); return k; }
+  function seekExtra() {
+    const it = current, t = sk.target; if (!it || !it.vod || t == null) { seekX.textContent = ''; return; }
+    const mine = vq.vid === it.vid, c = mine ? chapterAt(t) : -1, broadcast = !(mine && /^(highlight|upload)$/.test(vq.type)) && !it.startNearEnd;
+    const aired = broadcast && it.created && tparse(it.created) ? 'Aired: ' + hhmm(new Date(tparse(it.created) + t * 1000)) : '';
+    seekX.textContent = [aired, c >= 0 && vq.chapters.length > 1 ? 'Chapter: ' + vq.chapters[c].name : '', mine && mutedAt(t) >= 0 ? 'Muted by Twitch here' : ''].filter(Boolean).join(' · ');
+  }
+  new MutationObserver(seekExtra).observe($('seek-t'), { childList: true, characterData: true, subtree: true });
+  async function vodChapters(it) {
+    const q = 'query{video(id:"' + String(it.vid).replace(/\D/g, '') + '"){moments(momentRequestType:VIDEO_CHAPTER_MARKERS){edges{node{positionMilliseconds description details{...on GameChangeMomentDetails{game{displayName}}}}}}}}';
+    try {
+      const r = await fetchT('https://gql.twitch.tv/gql', { method: 'POST', headers: { 'Client-ID': TW_WEB_CLIENT }, body: JSON.stringify({ query: q }) }, 6000);
+      const e = (((((await r.json()) || {}).data || {}).video || {}).moments || {}).edges || [];
+      return e.map((x) => x.node || {}).map((n) => ({ at: (+n.positionMilliseconds || 0) / 1000, name: (n.details && n.details.game && n.details.game.displayName) || n.description || '' }))
+        .filter((c) => c.name).sort((a, b) => a.at - b.at);
+    } catch (e) { return []; }
+  }
+  async function vodMeta(it) {
+    Object.assign(vq, { vid: it.vid, type: '', views: null, muted: [], chapters: [], inMuted: -1, chapter: -1 });
+    if (it.pf !== 'tw') return;
+    const [m, ch] = await Promise.all([twReady() && auth ? helix('videos', { id: it.vid }).catch(() => null) : null, vodChapters(it)]);
+    if (vq.vid !== it.vid) return;
+    const v = m && m.data && m.data[0];
+    if (v) { vq.type = v.type || ''; vq.views = v.view_count; vq.muted = (v.muted_segments || []).filter((s) => s && s.duration > 0); }
+    vq.chapters = ch; vodInfoLine(it);
+  }
+  // 4. Chapters while playing: entering the next chapter of a broadcast says so ('Chapter 3/5: Elden Ring').
+  // 6. Watched: a video played to its last 30 s is remembered as watched (the lists mark it, 5-6 below).
+  setInterval(() => {
+    const it = current; if (view !== 'player' || !it || !it.vod || !twp) return;
+    let t = 0, d = 0; try { t = twp.getCurrentTime(); d = seekDur(); } catch (e) { return; }
+    const len = +it.seconds || d; // the video's real length first (a Mac relay's list can still be growing)
+    if (len > 0 && t > len - Math.min(30, len / 10) && !vodDone()[it.vid]) { const w = vodDone(); w[it.vid] = Date.now(); const ks = Object.keys(w); if (ks.length > 300) ks.sort((a, b) => w[a] - w[b]).slice(0, ks.length - 300).forEach((k) => delete w[k]); store.set('vodDone', w); }
+    if (vq.vid !== it.vid || document.hidden || sk.target != null || !(t > 0)) return;
+    const mi = mutedAt(t);
+    if (mi !== vq.inMuted) { vq.inMuted = mi; if (mi >= 0) { const m = vq.muted[mi]; toast('Muted by Twitch: this part (copyright) · sound back at ' + fmtTime(m.offset + m.duration), 5000); } }
+    const c = vq.chapters.length > 1 ? chapterAt(t) : -1;
+    if (c !== vq.chapter) { if (vq.chapter !== -1 && c >= 0) toast('Chapter ' + (c + 1) + '/' + vq.chapters.length + ': ' + vq.chapters[c].name, 3000); vq.chapter = c; }
+  }, 1000);
+  // 5 + 6. Channel video lists: a video you started says what is left ('Left: 38 min · ...'), a watched one is
+  //    marked WATCHED (with a full bar), so you see at a glance where you are in a channel's broadcasts.
+  function vodMark(b, v) {
+    if (v.nowLive) return b;
+    const th = b.querySelector('.thumb'), t2 = b.querySelector('.t2'), pos = getPos(v.vid), left = v.seconds && pos ? v.seconds - pos : 0;
+    if (left > 60 && t2) t2.textContent = 'Left: ' + fmtLeft(left) + (t2.textContent ? ' · ' + t2.textContent : '');
+    if (vodDone()[v.vid] && th) {
+      th.appendChild(el('span', 'tag seen', 'WATCHED'));
+      if (!pos) { const w = el('div', 'watched'); w.style.width = '100%'; th.appendChild(w); }
+    }
+    return b;
+  }
+  // 7. Start over: ⏮ in a video's controls goes back to 0:00 (resuming put you mid-video; before, it took many ⏪ jumps).
+  const startBtn = el('button', 'ctl'); startBtn.type = 'button'; startBtn.id = 'vstart-btn'; startBtn.hidden = true;
+  startBtn.setAttribute('aria-label', 'Start over'); startBtn.innerHTML = S('<path d="M6.5 6v12" ' + st + '/><path d="M19 6.5v11L9.5 12z" fill="currentColor"/>');
+  $('speed-btn').before(startBtn);
+  new MutationObserver(() => { startBtn.hidden = $('speed-btn').hidden; }).observe($('speed-btn'), { attributes: true, attributeFilter: ['hidden'] });
+  startBtn.addEventListener('click', () => {
+    if (!twp || !current || !current.vod) return;
+    clearTimeout(sk.timer); sk.target = null; seekAt = Date.now(); vq.inMuted = -1; vq.chapter = chapterAt(0);
+    try { twp.seek(0); } catch (e) { /* ignore */ }
+    savePos(current.vid, 0, seekDur(), 'user'); updateProgress(0, seekDur());
+    try { if (!userPaused && !isPlaying()) twp.play(); } catch (e) { /* ignore */ }
+    toast('Start over: from 0:00', 1500); holdUI(4000);
+  });
+  // 8. Video lists load the next page by themselves when the focus reaches 'Load more' (no pinch needed).
+  document.addEventListener('focusin', (e) => {
+    const b = e.target;
+    if (b && b.classList && b.classList.contains('big-btn') && !b.disabled && b.parentElement && b.parentElement.classList.contains('vlist') && /Load more/.test(b.textContent)) b.click();
+  });
+  // 9. Resuming a video left more than 10 min ago starts 10 s before the spot, to pick the thread up again
+  //    (once per stop: the same stop is never moved back twice).
+  function vodRewind(it) {
+    const p = getPos(it.vid), at = store.get('posAt', {})[it.vid] || 0, done = store.get('posRew', {});
+    if (p <= 20 || !at || Date.now() - at < 600000 || done.vid === it.vid && done.at === at) return;
+    const pos = store.get('pos', {}); pos[it.vid] = p - 10; store.set('pos', pos); store.set('posRew', { vid: it.vid, at });
+  }
+  // called by startPlayer for every stream (live ones are ignored)
+  function vodStart(it) {
+    if (!it || !it.vod) return;
+    if (!it.startNearEnd) vodRewind(it);
+    vodMeta(it); vodInfoLine(it);
+  }
+  // 10. The end of a channel's latest video: if the channel is live now, its live stream starts after 10 s (any press
+  //     stays); otherwise the player says there is no later broadcast (before: nothing happened).
+  async function liveItemOf(it) {
+    try {
+      if (it.pf === 'kk') { delete kickCache[it.login]; const d = await kickInfo(it.login); return d.known && d.live ? kickItem(it.login, d) : null; }
+      if (!auth || !twReady()) return null;
+      const s = ((await helix('streams', it.id ? { user_id: it.id } : { user_login: it.login })).data || [])[0];
+      return s ? Object.assign(streamToItem(s), { avatar: it.avatar }) : null;
+    } catch (e) { return null; }
+  }
+  async function vodLatestEnd(it) {
+    const lv = await liveItemOf(it);
+    if (current !== it || view !== 'player') return;
+    if (!lv) { setPlayerMsg('The end: no later broadcast from ' + it.name + ' · Back goes to the menu'); return; }
+    countdown(it, (n) => 'The end · Live now: ' + it.name + (lv.game ? ' · ' + lv.game : '') + '. Live in ' + n + ' s · press anything to stay',
+      () => startPlayer(lv), () => setPlayerMsg('Live now: ' + it.name + ' · Back goes to the menu, open the channel to watch'));
+  }
   // ===== QoL round 5 · area 6: Favorites and channel pages (agent 6) =====
-  // @qol5-js-6
+  // 1. Pin to top: a favorite's channel page has 'Pin to top'; pinned channels come first (the latest pinned on top),
+  //    among the live ones and among the offline ones, on the Favorites screen and in the menu's orbs.
+  const favPins = () => store.get('favPins', []);
+  const pinIdx = (it) => { const i = favPins().indexOf(chId(it)); return i < 0 ? 1e9 : i; };
+  const favPinCmp = (a, b) => pinIdx(a) - pinIdx(b);
+  function pinButton(row, it) {
+    if (!isFavItem(it)) return;
+    const lab = () => (pinIdx(it) < 1e9 ? 'Unpin' : 'Pin to top');
+    const b = bigButton(row, 'grey', lab(), null, () => {
+      const k = chId(it), was = favPins().includes(k);
+      if (!was && !isFavItem(it)) { toast('Pin: add it to your favorites first', 2000); return; }
+      store.set('favPins', was ? favPins().filter((x) => x !== k) : [k].concat(favPins()).slice(0, 50)); homeStamp = 0;
+      b.querySelector('span').textContent = lab();
+      toast(was ? 'Unpinned: ' + it.name : 'Pinned: ' + it.name + ' comes first in your favorites', 1800);
+    });
+  }
+  // 2. Removed by mistake: for 10 min after a favorite is removed (channel page, player star), the Favorites screen
+  //    starts with 'Add back: name' (one pinch, no search needed).
+  let favGoneIt = store.get('favGone', null);
+  function favGone(it) {
+    const kc = it.pf === 'kk' && kickCache[it.login];
+    favGoneIt = { it: slimIt(Object.assign({ name: (kc && kc.d.name) || it.login }, it)), t: Date.now() }; store.set('favGone', favGoneIt);
+  }
+  function addBackBtn(box) {
+    const g = favGoneIt; if (!g || Date.now() - g.t > 600000 || isFavAny(g.it)) return;
+    const f = document.createDocumentFragment();
+    const b = bigButton(f, 'grey', 'Add back: ' + g.it.name, 'star', () => {
+      const it = g.it; favGoneIt = null; store.del('favGone');
+      if (!isFavAny(it)) { if (it.pf === 'kk') toggleKickFav(it.login); else toggleTwFav(it); }
+      homeStamp = 0; toast('Added back to Favorites: ' + it.name, 1800); loadFavs(true);
+    });
+    b.dataset.k = 'addback'; box.prepend(f);
+  }
+  const isFavAny = (it) => isFavItem(it) || (it.pf === 'tw' && twFavs().some((f) => f.login === it.login));
+  // 3. The Favorites screen opens with the list it showed last time (up to 3 h old, saying how old) while it checks
+  //    who is live (before: an empty skeleton for up to 6 s while Kick answers); your place is kept through the update.
+  let favsNow = [];
+  const snapIt = (it) => Object.assign(slimIt(it), { viewers: it.viewers, thumb: it.thumb, started: it.started, known: it.known });
+  function favsCached(box) {
+    const s = store.get('favsSnap', null); if (!s || Date.now() - s.t > 3 * 3600000) return false;
+    const items = (s.items || []).filter(isFavItem); if (!items.length) return false;
+    const live = items.filter((x) => x.live), off = items.filter((x) => !x.live), age = Date.now() - s.t;
+    box.textContent = '';
+    box.appendChild(el('div', 't3', age < 60000 ? 'Updating…' : 'Updating: list from ' + ago(new Date(s.t).toISOString())));
+    section(box, 'Live now', live.length, true);
+    live.forEach((it) => box.appendChild(favRowMore(liveCard(it, playLive), it)));
+    if (off.length) section(box, 'Offline', off.length);
+    off.forEach((it) => box.appendChild(favRowMore(channelRow(it, it.pf === 'kk' ? 'Kick' : 'Twitch', openChannel), it)));
+    if (view === 'favs') defaultFocus();
+    return true;
+  }
+  function favsFocusKey(box) { const a = document.activeElement; favsNow = []; return a && box.contains(a) && a.dataset ? a.dataset.k || null : null; }
+  // 4. Offline favorites say when the app last saw them live ('Seen live: 3 hours ago', from the menu, this screen and
+  //    the streams you watched; no extra request). Pinned ones say 'Pinned'.
+  function markSeen(list) {
+    if (!list || !list.length) return;
+    const s = store.get('seenLive', {}), now = Date.now();
+    list.forEach((x) => { if (x && x.live !== false) s[chId(x)] = now; });
+    const keys = Object.keys(s); if (keys.length > 300) keys.sort((a, b) => s[a] - s[b]).slice(0, keys.length - 300).forEach((k) => delete s[k]);
+    store.set('seenLive', s);
+  }
+  let seenSwept = null;
+  setInterval(() => {
+    if (liveOrder !== seenSwept) { seenSwept = liveOrder; markSeen(liveOrder); } // a new menu load
+    if (current && !current.vod && view === 'player' && isPlaying()) markSeen([current]);
+  }, 30000);
+  function favRowMore(b, it) {
+    b.dataset.k = 'v' + chId(it); favsNow.push(it);
+    if (it.live) return b;
+    const seen = store.get('seenLive', {})[chId(it)], t2 = b.querySelector('.t2'), sd = b.querySelector('.side');
+    if (seen && t2) t2.textContent = 'Seen live: ' + ago(new Date(seen).toISOString());
+    if (pinIdx(it) < 1e9 && sd) sd.textContent = 'Pinned · ' + sd.textContent;
+    return b;
+  }
+  function favsAfter(box, fk) {
+    markSeen(favsNow.filter((x) => x.live));
+    if (favsNow.length) store.set('favsSnap', { t: Date.now(), items: favsNow.map(snapIt) });
+    addBackBtn(box); suggestFavs(box);
+    if (view !== 'favs') return;
+    const again = fk && Array.from(box.querySelectorAll('[data-k]')).find((x) => x.dataset.k === fk);
+    if (again) focusEl(again); else if (!box.contains(document.activeElement)) defaultFocus();
+  }
+  // 10. Suggested favorites: the channels you watch most here (10 min or more, from the watch time counted on this
+  //     device) that aren't favorites yet, at the end of the Favorites screen; a pinch adds one.
+  function suggestFavs(box) {
+    const w = store.get('watchSec', {}), info = {};
+    knownCh.concat(store.get('recentCh', [])).forEach((c) => { info[chId(c)] = Object.assign({}, info[chId(c)], c); });
+    const itOf = (k) => info[k] || (/^(tw|kk):[a-z0-9_-]+$/.test(k) ? { pf: k.slice(0, 2), login: k.slice(3), name: k.slice(3) } : null);
+    const list = Object.keys(w).filter((k) => w[k] >= 600 && itOf(k) && !isFavAny(itOf(k))).sort((a, b) => w[b] - w[a]).slice(0, 3);
+    if (!list.length) return;
+    section(box, 'Suggested favorites', list.length);
+    list.forEach((k) => {
+      const it = itOf(k), b = channelRow(it, 'Add', () => addSuggested(it)), t2 = b.querySelector('.t2');
+      if (t2) t2.textContent = 'Watched by you: ' + fmtLeft(w[k]);
+      b.dataset.k = 's' + k; box.appendChild(b);
+    });
+  }
+  async function addSuggested(it) {
+    if (it.pf === 'kk') { if (!isKickFav(it.login)) toggleKickFav(it.login); } else {
+      let u = it; if (!u.id) { try { u = await twUserByLogin(it.login); } catch (e) { u = null; } }
+      if (!u || !u.id) { toast('Could not add this channel right now.', 2000); return; }
+      if (!isTwFav(u.id)) toggleTwFav({ id: u.id, login: u.login, name: u.name, avatar: u.avatar || avatarCache[u.id] || '' });
+    }
+    homeStamp = 0; toast('Added to Favorites: ' + it.name, 1800); loadFavs(true);
+  }
+  // Channel page header (Twitch + Kick):
+  // 5. live: 'Live for 2h 10m · Just Chatting' under the viewers;
+  // 6. 'Followers: 1.2M' (Twitch helix channels/followers total, Kick's channel data);
+  // 7. 'About: …' the channel's own description (2 lines); a favorite whose name or picture changed is updated;
+  // 8. 'Watched by you: 3 h 20' (watch time counted on this device);
+  // 9. a live Twitch channel's page puts the live stream first, so the first pinch plays it (before: the first button
+  //    was the favorite star, a pinch there removed a favorite by mistake); the Favorite / Pin buttons follow it.
+  function chExtras(box, t, row, it, live, seq) {
+    if (live && (live.started || live.game)) t.appendChild(el('div', 'ch-sub', (live.started ? 'Live for ' + uptime(live.started) : 'Live') + (live.game ? ' · ' + live.game : '')));
+    const w = store.get('watchSec', {})[chId(it)] || 0, stats = el('div', 'ch-sub');
+    const put = (f) => { stats.textContent = [f != null && isFinite(f) ? 'Followers: ' + compact(f) : '', w >= 60 ? 'Watched by you: ' + fmtLeft(w) : ''].filter(Boolean).join(' · '); stats.hidden = !stats.textContent; };
+    put(it.pf === 'kk' ? it.followers : null); t.appendChild(stats);
+    pinButton(row, it);
+    const card = row.nextElementSibling; if (live && card && card.classList.contains('card')) card.after(row);
+    const about = (txt) => { txt = String(txt || '').replace(/\s+/g, ' ').trim(); const h = box.querySelector('.ch-head'); if (txt && seq === chSeq && h) h.after(el('div', 'ch-about', 'About: ' + txt)); };
+    if (it.pf === 'kk') { about(it.bio); return; }
+    if (!it.id) return;
+    helix('channels/followers', { broadcaster_id: it.id, first: 1 }).then((d) => { if (seq === chSeq && d && d.total != null) put(d.total); }).catch(() => {});
+    (it.desc != null ? Promise.resolve({ data: [{ id: it.id, login: it.login, display_name: it.name, profile_image_url: it.avatar, description: it.desc }] }) : helix('users', { id: it.id }))
+      .then((d) => {
+        const u = d && d.data && d.data[0]; if (!u) return;
+        about(u.description);
+        const list = twFavs(), f = list.find((x) => x.id === u.id), nu = { login: u.login, name: u.display_name || u.login, avatar: u.profile_image_url || (f && f.avatar) || '' };
+        if (f && (f.login !== nu.login || f.name !== nu.name || f.avatar !== nu.avatar)) { Object.assign(f, nu); store.set('twFavs', list); homeStamp = 0; }
+      }).catch(() => {});
+  }
   // ===== QoL round 5 · area 7: Accounts and settings (agent 7) =====
-  // @qol5-js-7
+  // QoL round 5 · area 7 (Accounts and settings), one hook at the end of renderAccount: qol7Account(box).
+  // 1. Jump chips at the top (Twitch · Player · Watched · Data · App): the screen is long; one pinch reaches a section.
+  // 2. 'What it does' line under the screen for the focused setting (the buttons only say their value).
+  // 3. Sign out, Reset and the Clear buttons need a second pinch within 3 s (one stray pinch signed you out, and
+  //    signing in again needs the phone).
+  // 4. Sign-in check: asks Twitch (id.twitch.tv/oauth2/validate) whether the sign-in works and has the follows permission.
+  // 5. Your Twitch row: 'Following: 87 channels' (helix total), a pinch opens your own channel page (it did nothing).
+  // 6. Reset player settings to their defaults, with how many are changed ('Reset player settings: 3 changed').
+  // 7. Most watched on these glasses (watch time per channel): live ones play, offline ones open their page.
+  // 8. Clear watch history (Continue watching places, Recently watched, Back to), with the counts.
+  // 9. Clear search history, with the count. The Data section says how much the app stores on the glasses.
+  // 10. Check for update: compares with the online version.json; a newer one loads with one more pinch.
+  const Q7_DEFAULTS = { autoStop: 0, picSize: 0, hideAfter: 0, textSize: 0, liveSort: 0, popLang: 0, vodSpeed: 1, audioOnly: false };
+  const Q7_HELP = [
+    ['Sign out', 'Signs StreamLens out of Twitch. Signing in again needs your phone.'],
+    ['Sign-in check', 'Asks Twitch if your sign-in still works and lets StreamLens read the channels you follow.'],
+    ['Auto stop', 'Stops a stream after this long without any press (1-min warning first). Saves the battery.'],
+    ['Picture size', 'How big the video is in the player. Smaller leaves more of the world around it.'],
+    ['Controls hide after', 'How long the player buttons stay on screen after a press.'],
+    ['Text size', 'Size of the words in the menus. The player keeps its layout.'],
+    ['Live order', 'Order of the Live now wheel on the menu.'],
+    ['Popular in', 'Language of the Popular on Twitch wheel on the menu.'],
+    ['Default quality', 'Picture quality a Twitch stream starts at.'],
+    ['Reset player settings', 'Puts every player setting above back to how it came, and Audio only off.'],
+    ['Clear watch history', 'Forgets Continue watching places, Recently watched and Back to. Favorites stay.'],
+    ['Clear search history', 'Forgets the searches shown when the search screen opens.'],
+    ['Check for update', 'Looks for a newer StreamLens online. It also checks by itself each time the app opens.']
+  ];
+  function q7Changed() { return Object.keys(Q7_DEFAULTS).filter((k) => JSON.stringify(store.get(k, Q7_DEFAULTS[k])) !== JSON.stringify(Q7_DEFAULTS[k])).length + (qPref !== q7Quality() ? 1 : 0); }
+  function q7Quality() { const q = String(CFG.quality || '1080'); return Q_ORDER.includes(q) ? q : '1080'; }
+  const q7Label = (b, t) => { b.querySelector('span').textContent = t; };
+  // 3. a button with data-confirm acts only on a second pinch within 3 s (checked before its own click handler runs)
+  function q7Guard(box) {
+    if (box._q7) return; box._q7 = true;
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('[data-confirm]'); if (!b) return;
+      if (b._armed) { clearTimeout(b._armed); b._armed = 0; b.classList.remove('q7-arm'); q7Label(b, b._was); return; }
+      e.stopPropagation(); b._was = b.querySelector('span').textContent;
+      q7Label(b, 'Press again to ' + b.dataset.confirm); b.classList.add('q7-arm');
+      b._armed = setTimeout(() => { b._armed = 0; b.classList.remove('q7-arm'); if (b.isConnected) q7Label(b, b._was); }, 3000);
+    }, true);
+  }
+  const q7Confirm = (b, what) => { b.dataset.confirm = what; return b; };
+  function q7Jump(box) {
+    const chips = el('div', 'chips q7-chips');
+    [['Twitch', 'Twitch'], ['Player', 'Player'], ['Watched', 'Most watched'], ['Data', 'Stored data'], ['App', 'App']].forEach(([l, sec]) => {
+      const s = Array.from(box.querySelectorAll('.section')).find((x) => x.firstChild && x.textContent.replace(/\d+$/, '').trim().toLowerCase() === sec.toLowerCase());
+      if (!s) return;
+      const c = el('button', 'chip', l); c.type = 'button';
+      c.addEventListener('click', () => {
+        let n = s.nextElementSibling; while (n && !n.matches('button') && !n.querySelector('button')) n = n.nextElementSibling;
+        s.scrollIntoView({ block: 'start' }); const b = n && (n.matches('button') ? n : n.querySelector('button')); if (b) b.focus({ preventScroll: true });
+      });
+      chips.appendChild(c);
+    });
+    box.prepend(chips);
+  }
+  function q7Help(box) {
+    let h = $('q7-help');
+    if (!h) { h = el('div', 't3 q7-help'); h.id = 'q7-help'; $('screen-account').appendChild(h); }
+    h.textContent = ''; h.hidden = true;
+    if (box._q7h) return; box._q7h = true;
+    box.addEventListener('focusin', (e) => {
+      const t = (e.target.textContent || '').trim(), m = Q7_HELP.find(([p]) => t.startsWith(p) || (e.target._was || '').startsWith(p));
+      h.textContent = m ? 'What it does: ' + m[1] : ''; h.hidden = !m;
+    });
+  }
+  function qol7Account(box) {
+    q7Guard(box); q7Help(box);
+    const so = Array.from(box.querySelectorAll('.big-btn')).find((b) => b.textContent === 'Sign out');
+    if (so) q7Confirm(so, 'sign out');
+    if (auth && auth.user && twReady()) {
+      const row = box.querySelector('.row'), u = auth.user;
+      if (row) row.addEventListener('click', () => openChannel({ pf: 'tw', id: u.id, login: u.login, name: u.name, avatar: u.avatar }));
+      helix('channels/followed', { user_id: u.id, first: 1 }).then((d) => {
+        const t2 = row && row.querySelector('.t2'); if (t2 && d && d.total != null) t2.textContent = 'Following: ' + d.total + ' channel' + (d.total === 1 ? '' : 's') + ' · pinch: your channel';
+      }).catch(() => {});
+      const chk = bigButton(el('div'), 'grey', 'Sign-in check', null, () => q7Check(chk, out)), out = el('div', 't3', '');
+      (so || row).after(chk); chk.after(out); out.hidden = true;
+    }
+    // 6. reset (after Default quality, the last player setting)
+    const dq = Array.from(box.querySelectorAll('.big-btn')).find((b) => b.textContent.startsWith('Default quality'));
+    const n = q7Changed(), rs = bigButton(el('div'), 'grey', 'Reset player settings: ' + (n ? n + ' changed' : 'all default'), null, () => {
+      if (!q7Changed()) { toast('Player settings: already the defaults', 1800); return; }
+      Object.keys(Q7_DEFAULTS).forEach((k) => store.del(k));
+      qPref = q7Quality(); store.del('quality'); applyPicSize(); applyTextSize(); setAudioBtn(); homeStamp = 0;
+      toast('Player settings: back to the defaults', 2000); renderAccount(); q7FocusText('Reset player settings');
+    });
+    if (n) q7Confirm(rs, 'reset ' + n + ' setting' + (n > 1 ? 's' : ''));
+    if (dq) dq.after(rs); else box.appendChild(rs);
+    // 7. most watched
+    const w = store.get('watchSec', {}), top = Object.keys(w).filter((k) => w[k] >= 60).sort((a, b) => w[b] - w[a]).slice(0, 3);
+    section(box, 'Most watched', top.length || null);
+    if (!top.length) notice(box, null, 'Channels you watch for a minute or more show up here.');
+    top.forEach((k) => {
+      const known = knownCh.concat(store.get('recentCh', [])).find((c) => chId(c) === k), i = k.indexOf(':');
+      const c = Object.assign({ pf: k.slice(0, i), login: k.slice(i + 1), name: k.slice(i + 1) }, known || {});
+      const on = liveOrder.find((x) => sameCh(x, c));
+      const r = channelRow(on ? Object.assign({}, on, { avatar: on.avatar || c.avatar }) : c, 'Watched: ' + fmtLeft(w[k]), on ? () => startPlayer(Object.assign({}, on)) : openChannel);
+      box.appendChild(r);
+    });
+    // 8, 9. stored data
+    section(box, 'Stored data');
+    box.appendChild(el('div', 't3', 'Stored on the glasses: ' + q7Size() + ' KB (settings, favorites, watch places, learned link speeds)'));
+    const hist = () => ({ v: Object.keys(store.get('pos', {})).length, c: store.get('recentCh', []).length });
+    const hl = (h) => 'Clear watch history: ' + h.v + ' video' + (h.v === 1 ? '' : 's') + ', ' + h.c + ' channel' + (h.c === 1 ? '' : 's');
+    const wh = bigButton(box, 'grey', hl(hist()), null, () => {
+      ['pos', 'posAt', 'recentVods', 'recentCh', 'lastLeft'].forEach((k) => store.del(k)); lastLeft = null; homeStamp = 0;
+      toast('Watch history: cleared', 1800); q7Label(wh, hl(hist())); wh._was = hl(hist());
+    });
+    const sl = () => 'Clear search history: ' + store.get('recents', []).length + ' search' + (store.get('recents', []).length === 1 ? '' : 'es');
+    const sh = bigButton(box, 'grey', sl(), null, () => { store.del('recents'); toast('Search history: cleared', 1800); q7Label(sh, sl()); sh._was = sl(); });
+    q7Confirm(wh, 'clear the watch history'); q7Confirm(sh, 'clear the search history');
+    // 10. update check
+    section(box, 'App');
+    const up = bigButton(box, 'grey', 'Check for update', null, () => (up._go ? up._go() : q7Update(up)));
+    q7Jump(box);
+  }
+  function q7Size() { let n = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('streamlens.')) n += k.length + (localStorage.getItem(k) || '').length; } } catch (e) { /* blocked */ } return Math.max(1, Math.round(n / 1024)); }
+  function q7FocusText(p) { const b = Array.from($('account-feed').querySelectorAll('.big-btn')).find((x) => x.textContent.startsWith(p)); if (b) focusEl(b); }
+  async function q7Check(b, out) {
+    q7Label(b, 'Sign-in check: asking Twitch…'); out.hidden = false; out.textContent = '';
+    const ask = () => fetchT('https://id.twitch.tv/oauth2/validate', { headers: { Authorization: 'OAuth ' + auth.access } }, 10000);
+    let r = null, j = {};
+    try {
+      if (Date.now() > auth.exp - 60000) await refreshAuth();
+      r = await ask(); if (r.status === 401) { await refreshAuth(); r = await ask(); }
+      j = await r.json().catch(() => ({}));
+    } catch (e) {
+      if (!auth) { renderAccount(); return; } // the refresh was refused: signOut(true) said so
+      q7Label(b, 'Sign-in check: no answer'); out.textContent = e.reason === 'network' || e.name === 'AbortError' ? 'Twitch did not answer: no internet connection?' : 'Twitch said: ' + (e.message || 'error'); return;
+    }
+    if (!r.ok) { q7Label(b, 'Sign-in check: not working'); out.textContent = 'Twitch said: ' + (j.message || 'HTTP ' + r.status) + '. Sign out and sign in again.'; return; }
+    const follows = (j.scopes || []).includes('user:read:follows');
+    q7Label(b, 'Sign-in check: ' + (follows ? 'working' : 'missing a permission'));
+    out.textContent = 'Twitch account: ' + (j.login || '?') + (follows ? ' · renews by itself' : ' · cannot read your follows: sign out and sign in again');
+  }
+  async function q7Update(b) {
+    q7Label(b, 'Check for update: looking…');
+    let live = '';
+    try { const r = await fetchT('version.json?t=' + Date.now(), { cache: 'no-store' }, 8000); live = (await r.json()).version || ''; } catch (e) { q7Label(b, 'Check for update: no answer (offline?)'); return; }
+    if (!live || live === APP_VERSION) { q7Label(b, 'Check for update: up to date (' + APP_VERSION.replace(/^\d{4}-(\d\d)-(\d\d)/, '$1-$2') + ')'); return; }
+    q7Label(b, 'Update ready: ' + live.replace(/^\d{4}-(\d\d)-(\d\d)/, '$1-$2') + ' · pinch to load it');
+    b._go = () => { const u = new URL(location.href); u.searchParams.set('v', live.replace(/\W+/g, '-')); location.replace(u.toString()); };
+  }
   // ===== QoL round 5 · area 8: Navigation, focus and readability on the glasses (agent 8) =====
-  // @qol5-js-8
+  // QoL round 5 · area 8: navigation, focus and readability on the glasses.
+  // (1) Back from a stream lands on the channel you watched, even when the menu refreshed meanwhile (navKeep, in loadHome).
+  // (2) Down past the end of a list goes back to its top ('Top of the list').
+  // (3) Right / Left on a list row with nothing beside it jumps to the next / previous section ('Section: Following').
+  // (4) Back deep in a long list (over 1.5 screens down) first returns to the top; Back again leaves.
+  // (5) Focus rescue: when a refresh removed the focused item, the next swipe goes on from the same item or the one at
+  //     the same height, not from the top.
+  // (6) Context scrolling: the next item peeks below the focused one, and a section's title (and the note above its
+  //     first item) comes into view with its first item; the first item of a list shows the list's very top.
+  // (7) Full title on focus: live cards and video rows show the whole title when focused (CSS).
+  // (8) Scrolling names: a one-line name or subtitle cut with '…' scrolls slowly on the focused item.
+  // (9) Button names: an icon-only button (player controls, header icons, R chip) shows its name for 1.6 s on focus.
+  // (10) Accounts > Player 'Text contrast' Normal / High: brighter grey texts and bolder small text on the see-through lens.
+  const navFeed = (e) => e && e.closest && e.closest('.feed');
+  let navLast = null;                                                   // last focused item: view, key, height on screen
+  function navRecord(e) {
+    if (!e || !e.getBoundingClientRect || !navFeed(e)) return;
+    const r = e.getBoundingClientRect(); navLast = { view, k: e.dataset && e.dataset.k, y: (r.top + r.bottom) / 2, at: Date.now() };
+  }
+  function navKeep(hadFocus, ae) { // (1) loadHome keeps the focused card through its refresh; also when you come back from a stream
+    if (ae && ae.dataset && ae.dataset.k && (hadFocus || $('home-feed').contains(ae))) return ae.dataset.k;
+    if (hadFocus) return null;
+    const f = lastFocus.home; return f && f.dataset && f.dataset.k ? f.dataset.k : null;
+  }
+  function navLost(list) { // (5)
+    if (!navLast || navLast.view !== view || Date.now() - navLast.at > 600000) return false;
+    const inFeed = list.filter((b) => navFeed(b));
+    const same = navLast.k && inFeed.find((b) => b.dataset.k === navLast.k);
+    let best = same || null, d = Infinity;
+    if (!best) inFeed.forEach((b) => { const r = b.getBoundingClientRect(), x = Math.abs((r.top + r.bottom) / 2 - navLast.y); if (x < d) { d = x; best = b; } });
+    if (!best) return false;
+    focusEl(best); return true;
+  }
+  function navEdge(key, cur, list) { // (2) + (3): moveFocus found nothing in that direction
+    const feed = navFeed(cur); if (!feed || view === 'player') return;
+    const inFeed = list.filter((b) => feed.contains(b) && !b.classList.contains('orb') && !b.classList.contains('chip'));
+    if (key === 'ArrowDown' && inFeed.length > 1 && inFeed[inFeed.length - 1] === cur) {
+      feed.scrollTop = 0; focusEl(inFeed[0]); toast('Top of the list', 1200); return;
+    }
+    if ((key !== 'ArrowLeft' && key !== 'ArrowRight') || cur.classList.contains('orb') || cur.classList.contains('chip')) return;
+    const secs = Array.from(feed.querySelectorAll('.section')), after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    let at = -1; secs.forEach((s, i) => { if (after(s, cur)) at = i; });   // the section cur is in
+    const to = secs[key === 'ArrowRight' ? at + 1 : at - 1];
+    const first = to && inFeed.find((b) => after(to, b));
+    if (!first) { toast(key === 'ArrowRight' ? 'Last section' : 'First section', 1000); return; }
+    focusEl(first); toast('Section: ' + to.textContent.replace(/\d+(\/\d+)?$/, '').trim(), 1400);
+  }
+  function navBackTop() { // (4)
+    if (view === 'player' || view === 'search' || touching) return false;
+    const feed = $(view + '-feed'); if (!feed || feed.scrollTop < feed.clientHeight * 1.5) return false;
+    feed.scrollTop = 0; defaultFocus(); toast('Top · Back again to leave', 1500); return true;
+  }
+  function navContext(e) { // (6) after focusEl's own scroll: show the section title / note above the first item of a section
+    const feed = navFeed(e); if (!feed || e.classList.contains('orb')) return;
+    const btns = Array.from(feed.querySelectorAll('button')).filter((b) => b.getClientRects().length && b.tabIndex !== -1);
+    if (btns[0] === e) { feed.scrollTop = 0; return; }
+    let n = e; while (n.parentElement && n.parentElement !== feed && !n.previousElementSibling) n = n.parentElement;
+    let top = null;
+    for (let s = n.previousElementSibling, i = 0; s && i < 4; s = s.previousElementSibling, i++) {
+      if (s.matches('button') || s.querySelector('button')) break;
+      top = s;
+    }
+    if (!top) return;
+    const fr = feed.getBoundingClientRect(), tr = top.getBoundingClientRect(), er = e.getBoundingClientRect();
+    if (tr.top >= fr.top) return;
+    const delta = tr.top - fr.top - 4;
+    if (er.bottom - delta <= fr.bottom) feed.scrollTop += delta;
+  }
+  function navMarquee(e, on) { // (8)
+    e.querySelectorAll('.nav-mq').forEach((t) => t.classList.remove('nav-mq'));
+    if (!on) return;
+    e.querySelectorAll('.name, .t2, .t3, .nm, .ch-sub').forEach((t) => {
+      const over = t.scrollWidth - t.clientWidth;
+      if (over < 3 || getComputedStyle(t).whiteSpace !== 'nowrap') return;
+      t.style.setProperty('--mqx', -(over + 6) + 'px'); t.style.setProperty('--mqd', Math.max(2, over / 30).toFixed(1) + 's');
+      t.classList.add('nav-mq');
+    });
+  }
+  let navTipT = null;
+  function navTip(e) { // (9)
+    const tip = $('nav-tip') || $('app').appendChild(Object.assign(el('div', null), { id: 'nav-tip', hidden: true }));
+    clearTimeout(navTipT); tip.hidden = true;
+    const name = e && e.getAttribute && e.getAttribute('aria-label');
+    if (!name || (e.textContent || '').trim().length > 2 || (view === 'player' && uiHidden)) return;
+    tip.textContent = name; tip.hidden = false;
+    const a = $('app').getBoundingClientRect(), r = e.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    const below = r.top - a.top < a.height / 2;
+    tip.style.left = Math.max(6, Math.min(a.width - w - 6, (r.left + r.right) / 2 - a.left - w / 2)) + 'px';
+    tip.style.top = (below ? r.bottom - a.top + 8 : r.top - a.top - h - 8) + 'px';
+    navTipT = setTimeout(() => { tip.hidden = true; }, 1600);
+  }
+  document.addEventListener('focusin', (ev) => {
+    const e = ev.target; if (!(e instanceof HTMLElement)) return;
+    navRecord(e); navMarquee(e, true); navTip(e);
+    if (navFeed(e)) requestAnimationFrame(() => { if (document.activeElement === e) navContext(e); });
+  });
+  document.addEventListener('focusout', (ev) => { if (ev.target instanceof HTMLElement) navMarquee(ev.target, false); });
+  // (10) Text contrast
+  const CONTRASTS = [{ v: '0', l: 'Normal' }, { v: '1', l: 'High' }];
+  function applyContrast() { document.documentElement.dataset.contrast = optOf(CONTRASTS, 'textContrast').v; }
+  applyContrast();
   // ===== QoL round 5 · area 9: Connection, Mac relay status and error messages (agent 9) =====
-  // @qol5-js-9
+  // what the app's existing lookups found; the only network check is the existing tiny StreamLens /ping (linkUp).
+  // (1) R chip: landing on it says the relay's state in words (the colour alone said little on the glasses)
+  $('relay-chip').addEventListener('focus', () => { if (Date.now() - lastNavInput < 1500) toast(relaySummary() + ' · select: details', 2500); });
+  // (2) in the menus, the relay going away (green -> red) or coming back says so once (read from the chip's own state)
+  const q9c = { cls: '', wasG: false, lost: false };
+  setInterval(() => {
+    const c = $('relay-chip'), s = c ? c.className : ''; if (s === q9c.cls) return; q9c.cls = s;
+    if (s === 'g') { q9c.wasG = true; if (q9c.lost && view !== 'player' && !document.hidden) toast('Mac relay: connected again', 2500); q9c.lost = false; return; }
+    if (s === 'r' && q9c.wasG) { q9c.wasG = false; q9c.lost = true; if (view !== 'player' && !document.hidden) toast('Mac relay: not reachable now · your Mac may be asleep or offline', 3500); }
+  }, 2000);
+  // (3) relay screen: the state in plain words with what to do (updates by itself every 2 s from the app's state),
+  // a 'Wake your Mac now' button when it isn't connected, (5) the last start in words with its slowest step and
+  // (4) 'Use the relay again now' while streams skip it after a failed start
+  const Q9_STEP = { found: 'finding the relay', lookup: 'looking for the relay', woke: 'waking your Mac', 'wake-failed': 'waking your Mac (no answer)', 'mac:source': 'Mac getting the stream', 'mac:encoder starting': 'Mac starting the encoder', 'mac:encoding': 'Mac encoding', 'mac:starting': 'Mac starting', picture: 'first picture', left: 'you left' };
+  function q9RelayState() {
+    const hm = (t) => new Date(t).toTimeString().slice(0, 5);
+    if (navigator.onLine === false) return ['Phone: no internet connection', 'Your Mac can’t be reached until the phone is back online. Nothing to do on the Mac.'];
+    if (relay.off) return ['Mac relay: switched off', 'Streams play direct until the relay is switched back to auto.'];
+    if (wakeP || (relay.resting && !relay.ok)) return ['Mac relay: waking up', 'Your Mac is starting its relay. This line updates by itself.'];
+    if (relay.ok) return ['Mac relay: connected', (relay.via === 'hub' ? 'Through the StreamLens server.' : 'Through the tunnel.') + (Date.now() < relayFailUntil ? ' Streams skip it until ' + hm(relayFailUntil) + ' after a failed start.' : ' New streams use it.')];
+    return ['Mac relay: not reachable', 'What to do: check that the Mac is awake and online (its menu bar icon), then “Wake your Mac now” or a hard restart. A stream can still play with “Play direct”.'];
+  }
+  function q9LastStart() {
+    const ls = store.get('lastStart', null); if (!ls || !ls.steps || !ls.steps.length) return '';
+    let slow = null, prev = 0;
+    for (const [k, ms] of ls.steps) { if (!slow || ms - prev > slow[1]) slow = [k, ms - prev]; prev = Math.max(prev, ms); }
+    const end = ls.steps[ls.steps.length - 1][1] / 1000, how = (ls.relay ? 'through your Mac' : 'direct') + (ls.vod ? ', video' : ', live');
+    return (ls.fail ? 'Last start: failed' + (end >= 0.5 ? ' after ' + end.toFixed(1) + ' s' : '') + ' (' + how + ') · ' + ls.fail : 'Last start: picture in ' + end.toFixed(1) + ' s (' + how + ')')
+      + (slow && slow[1] >= 500 ? ' · Slowest step: ' + (Q9_STEP[slow[0]] || slow[0]) + ' ' + (slow[1] / 1000).toFixed(1) + ' s' : '');
+  }
+  let q9Timer = 0;
+  function qol9RelayTop(box) {
+    const n = notice(box, '', ''), last = q9LastStart();
+    const paint = () => { const [t, x] = q9RelayState(); if (n.dataset.s === t + x) return; n.dataset.s = t + x; n.textContent = ''; n.appendChild(el('b', null, t)); n.appendChild(document.createTextNode(x)); };
+    paint(); clearInterval(q9Timer);
+    q9Timer = setInterval(() => { if (view !== 'relay' || !n.isConnected) { clearInterval(q9Timer); return; } paint(); }, 2000);
+    if (last) box.appendChild(el('div', 'q9-line', last));
+    if (!relay.ok && !relay.off) bigButton(box, 'tw', 'Wake your Mac now', null, () => { lastWake = 0; renderRelay('Waking your Mac…'); relayWake().then(() => { relayChip(); if (view === 'relay') renderRelay(relay.ok ? 'Your Mac answered: relay ready' : 'Your Mac did not answer the wake'); }); });
+    if (Date.now() < relayFailUntil) bigButton(box, '', 'Use the relay again now (skipped after a failed start)', null, () => { relayFailUntil = 0; relayFailWait = 0; toast('Mac relay: used again from the next stream', 2500); renderRelay(); });
+  }
+  // (6) a failed start says what to do for its cause, and (7) a failure that came from the phone having no internet
+  // says so (it read 'Twitch blocked the request' or 'Mac relay not reachable' before), then (8) starts the stream by
+  // itself once the connection is back (same backoff as the connection guard: 2 s -> 15 s, plus the 'online' event)
+  const Q9_ADVICE = [
+    [/Mac relay/, 'What to do: check that your Mac is awake and online (menu: R → details), or select “Play direct”.'],
+    [/refused/, 'What to do: this stream may be restricted (subscribers, region or age): pick another one, or “Play direct” / “Old player”.'],
+    [/offline on Kick/, 'What to do: the channel is not live now: Back to the menu.'],
+    [/blocked/, 'What to do: select ▶ to try again, or “Old player” (the platform’s own player).'],
+    [/proxy|no video after|could not load/, 'What to do: the connection may be weak: select ▶ to try again in a moment.'],
+    [/./, 'What to do: select ▶ to try again in a moment (the cause above comes from the server).']
+  ];
+  // the phone is online if the StreamLens /ping OR Twitch answers at all (a StreamLens server outage alone is not 'no internet')
+  const q9Online = async () => (await linkUp()) || (navigator.onLine !== false && await fetchT('https://gql.twitch.tv/gql', { mode: 'no-cors', cache: 'no-store' }, 4000).then(() => true, () => false));
+  async function qol9StartFail(it) {
+    const base = $('player-msg').textContent, why = lastReason || '';
+    const off = navigator.onLine === false || (!/refused|offline on Kick/.test(why) && !(await q9Online()));
+    if (current !== it || twp || retryIt !== it || view !== 'player') return;
+    if (off) { setPlayerMsg('The stream didn’t start: no internet connection on the phone (not Twitch, not your Mac).\nIt starts by itself when the connection is back.'); $('q-now').textContent = 'Waiting for the connection'; q9WaitLink(it); return; }
+    const a = Q9_ADVICE.find(([re]) => re.test(why));
+    if (a && $('player-msg').textContent === base) setPlayerMsg(base + '\n' + a[1]);
+  }
+  let q9Wait = null;
+  function q9WaitLink(it) {
+    if (q9Wait) clearTimeout(q9Wait.t);
+    const w = q9Wait = { it, ms: 2000, t: 0 };
+    w.step = async () => {
+      clearTimeout(w.t);
+      if (q9Wait !== w) return;
+      if (current !== it || retryIt !== it || twp || view !== 'player') { q9Wait = null; return; }
+      if (await q9Online()) {
+        if (q9Wait !== w || current !== it || retryIt !== it || twp || view !== 'player') return;
+        q9Wait = null; toast('Connection back · starting the stream', 2500); $('play-btn').click(); return;
+      }
+      if (q9Wait === w) { w.ms = Math.min(15000, w.ms * 2); w.t = setTimeout(w.step, w.ms); }
+    };
+    w.t = setTimeout(w.step, w.ms);
+  }
+  window.addEventListener('online', () => { if (q9Wait) q9Wait.step(); });
+  // (9) no connection / paused by the phone: the message counts how long it has been waiting
+  setInterval(() => {
+    const m = $('player-msg'), since = link.down ? link.since : link.held;
+    if (view !== 'player' || document.hidden || !since || m.hidden) return;
+    const base = m.textContent.replace(/ · Waiting: [\d:]+$/, '');
+    if (/^(No connection on the phone|Paused by the phone)/.test(base)) setPlayerMsg(base + ' · Waiting: ' + fmtTime((Date.now() - since) / 1000));
+  }, 1000);
+  // (10) menu errors: clearer causes (phone offline vs Twitch slow, Twitch down, sign-in refused), and a 'Try again
+  // now' button under the menu's 'Could not load Twitch' (it only retried every 2 min or when the phone came back online)
+  function qol9Explain(e) {
+    if (e.reason === 'network') return navigator.onLine === false ? 'No internet connection on the phone.' : 'No answer from Twitch in time: the connection is weak, or Twitch is slow.';
+    if (e.status >= 500) return 'Twitch is having trouble (error ' + e.status + '). Try again in a minute.';
+    if (e.status === 401 || e.status === 403) return 'Twitch refused the request (error ' + e.status + '): sign out and in again in Accounts.';
+    return '';
+  }
+  notice = ((orig) => function (box, title, text) {
+    const n = orig(box, title, text);
+    if (title === 'Could not load Twitch' && box === $('home-feed')) bigButton(box, 'tw', 'Try again now', null, () => { toast('Loading Twitch…', 1500); loadHome(); });
+    return n;
+  })(notice);
   // ===== QoL round 5 · area 10: Sound, battery, display-off and notices (agent 10) =====
-  // @qol5-js-10
+  // 1. Notices stay up long enough to read: at least 1 s + 60 ms per character (max 10 s). Long hints such as the
+  //    boost one (85 characters in 3 s) vanished before they could be read on the glasses.
+  // 2. Notices no longer erase each other: an important one (3 s or more) interrupted by a short one ('Volume 25%')
+  //    comes back for the rest of its time (within 20 s; a newer important volume, data or battery notice replaces
+  //    an older one); up to 3 wait in turn, the newest first.
+  // 3. Notices shown while the display was off (double tap) are shown again when it comes back on:
+  //    'While the display was off (4 min): Live now: …', then the others one after the other (max 4).
+  // toast() calls qol10Toast first (state on the function itself: toast() may run before this block).
+  function qol10Toast(text, ms) {
+    const s = qol10Toast.s; if (!s) return false;
+    text = String(text == null ? '' : text);
+    const imp = (ms || 2000) >= 3000, dur = Math.min(10000, Math.max(ms || 2000, 1000 + 60 * text.length));
+    const vm = /^Volume (\d+)%$/.exec(text); if (vm) text = volText(+vm[1]);
+    const subj = (x) => (/^(Volume|Data used|Device battery)\b/.exec(x) || [x])[0]; // a newer notice on these replaces the older one
+    if (document.hidden && (ms || 0) >= 2500) { s.missed = s.missed.filter((x) => subj(x) !== subj(text)); s.missed.push(text); if (s.missed.length > 4) s.missed.shift(); }
+    const cur = s.cur, now = Date.now();
+    s.stack = s.stack.filter((x) => x.text !== text && !(imp && subj(x.text) === subj(text)));
+    if (cur && cur.text !== text && !(imp && subj(cur.text) === subj(text)) && cur.imp && cur.until - now > 1200) { s.stack.push({ text: cur.text, left: cur.until - now, at: cur.at || now }); if (s.stack.length > 3) s.stack.shift(); }
+    toastShow(text, dur, imp);
+    return true;
+  }
+  function toastShow(text, dur, imp, at) {
+    const s = qol10Toast.s, t = $('toast'); t.textContent = text; t.hidden = false;
+    s.cur = { text, until: Date.now() + dur, imp, at: at || Date.now() };
+    clearTimeout(s.timer);
+    s.timer = setTimeout(() => {
+      s.stack = s.stack.filter((x) => Date.now() - x.at < 20000); // a notice first shown over 20 s ago is old news
+      const n = s.stack.pop(); if (n) toastShow(n.text, Math.max(1500, n.left), true, n.at); else { t.hidden = true; s.cur = null; }
+    }, dur);
+  }
+  qol10Toast.s = { cur: null, stack: [], timer: null, missed: [], hiddenAt: 0 };
+  document.addEventListener('visibilitychange', () => {
+    const s = qol10Toast.s;
+    if (document.hidden) { s.hiddenAt = Date.now(); s.missed = []; return; }
+    const off = s.hiddenAt ? Math.round((Date.now() - s.hiddenAt) / 60000) : 0, list = s.missed.filter((x) => !(s.cur && s.cur.text === x));
+    s.missed = []; if (!list.length) return;
+    setTimeout(() => {
+      s.stack = list.slice(1).reverse().map((x) => ({ text: x, left: Math.min(10000, 1000 + 60 * x.length), at: Date.now() + 40000 }));
+      const first = 'While the display was off' + (off ? ' (' + off + ' min)' : '') + ': ' + list[0];
+      toastShow(first, Math.min(10000, 1000 + 60 * first.length), true);
+    }, 700);
+  });
+  // 4. The volume notice shows the level as a bar and says the limits: 'Volume 5% ■□□□□□□□□□ · lowest (Mute for
+  //    silence)', 'Volume 100% ■■■■■■■■■■ · Vol+ again: boost', and the bar counts to 200% once the boost is on.
+  function volText(p) {
+    const top = boost.gain ? 200 : 100, n = Math.max(0, Math.min(10, Math.round(p / top * 10)));
+    const lim = boost.gain ? (p >= 200 ? ' · maximum' : '') : p <= 5 ? ' · lowest (Mute for silence)' : p >= 100 ? ' · Vol+ again: boost' : '';
+    return 'Volume ' + p + '% ' + '■'.repeat(n) + '□'.repeat(10 - n) + lim;
+  }
+  // 5. Fast volume: from the 3rd Vol+ (or Vol-) press in a row less than 0.7 s apart, steps are 10% instead of 5%
+  //    (20% to 100% took 16 presses). Single presses keep the 5% steps.
+  const volFast = { t: 0, d: 0, n: 0 };
+  function qol10VolStep(d) {
+    const now = Date.now(), dir = Math.sign(d);
+    volFast.n = dir === volFast.d && now - volFast.t < 700 ? volFast.n + 1 : 1; volFast.t = now; volFast.d = dir;
+    return volFast.n >= 3 ? d * 2 : d;
+  }
+  // 6. Menu left untouched: after 15 min without a press the menu refreshes every 10 min instead of every 2 (helix
+  //    requests and thumbnails on the glasses' battery and data for nobody); the first press brings back the 2-min refresh.
+  let menuPress = Date.now();
+  for (const t of ['keydown', 'pointerdown']) window.addEventListener(t, () => { menuPress = Date.now(); }, { capture: true, passive: true });
+  function qol10MenuDue() { return Date.now() - menuPress < 15 * 60000 || Date.now() - homeStamp > 10 * 60000; }
+  // 7. Muted tag: with the mute button on, 'Sound: muted' stays in the corner while the controls are hidden, so a
+  //    silent stream is never a mystery (CSS only: shown by #mute-btn.on while #ui is off).
+  { const m = el('div', null, 'Sound: muted'); m.id = 'mute-tag'; $('screen-player').appendChild(m); }
+  // 8. Display off: Keep video (as before) / Sound only (Accounts > Player). With 'Sound only', 15 s after the display
+  //    is switched off (double tap) during a playing stream, it goes on as sound only (the Mac's ~0.04 Mb/s sound list
+  //    or Twitch's audio-only list: far less data and decoding), and the video comes back when the display does.
+  //    Not kept as the Audio only setting: an app closed while the display was off opens with video as usual.
+  const DIM_MODES = [{ v: 0, l: 'Keep video' }, { v: 1, l: 'Sound only' }];
+  if (store.get('dimAu', 0)) { store.set('audioOnly', false); store.del('dimAu'); }
+  let dimTimer = null;
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(dimTimer);
+    if (document.hidden) {
+      if (!optOf(DIM_MODES, 'dimMode').v) return;
+      dimTimer = setTimeout(() => {
+        if (!document.hidden || view !== 'player' || !current || !twp || !curVideo() || audioOnly() || !isPlaying()) return;
+        store.set('dimAu', 1); $('audio-btn').click();
+      }, 15000);
+    } else if (store.get('dimAu', 0)) {
+      store.del('dimAu');
+      if (!store.get('audioOnly', false)) return; // video already turned back on with the button
+      if (view === 'player' && current && twp) $('audio-btn').click(); else { store.set('audioOnly', false); setAudioBtn(); }
+    }
+  });
+  // 9. Device battery (Battery API, where the browser gives it): 'Device battery: 20% left' at 20% and again at 10%
+  //    while not charging, with a hint when video plays ('Audio only (headphones button) saves power').
+  if (navigator.getBattery) navigator.getBattery().then((b) => {
+    let warned = 100;
+    const chk = () => {
+      const p = Math.round(b.level * 100);
+      if (b.charging) { warned = 100; return; }
+      const step = p <= 10 ? 10 : p <= 20 ? 20 : 100;
+      if (step >= warned) return; warned = step;
+      toast('Device battery: ' + p + '% left' + (view === 'player' && current && !audioOnly() ? ' · Audio only (headphones button) saves power' : ''), 6000);
+    };
+    b.addEventListener('levelchange', chk); b.addEventListener('chargingchange', chk); chk();
+  }).catch(() => {});
+  // 10. Data notices: 'Data used by this stream: 250 MB', then at 500 MB, 1 GB, 2 GB… (the pieces the app downloads
+  //     itself, the same count as '· Data' after the quality line), so a long session on the phone's data is noticed.
+  const dataMs = { key: '', next: 250e6 };
+  const fmtData = (b) => (b >= 1e9 ? +(b / 1e9).toFixed(1) + ' GB' : Math.round(b / 1e6) + ' MB');
+  setInterval(() => {
+    if (dataMs.key !== dataUsed.key) { dataMs.key = dataUsed.key; dataMs.next = 250e6; }
+    if (view !== 'player' || !current || dataUsed.bytes < dataMs.next) return;
+    let at = dataMs.next; while (dataMs.next <= dataUsed.bytes) { at = dataMs.next; dataMs.next *= 2; }
+    toast('Data used by this stream: ' + fmtData(at), 4000);
+  }, 5000);
 
   // ================= start =================
   setTimeout(() => { if (CFG.advancedPlayer) loadTwitchJS().catch(() => {}); else loadHls().catch(() => {}); }, 1200); // ready before the first stream is opened
@@ -4716,7 +5809,7 @@
   // Keep the sign-in fresh in the background so it never expires while the app is open.
   setInterval(() => { if (auth && Date.now() > auth.exp - 15 * 60000) refreshAuth().catch(() => {}); }, 5 * 60000);
   // Refresh the home screen every 2 minutes while it is visible.
-  setInterval(() => { if (view === 'home' && document.visibilityState === 'visible') loadHome(); }, 120000);
+  setInterval(() => { if (view === 'home' && document.visibilityState === 'visible' && qol10MenuDue()) loadHome(); }, 120000); // area 10 (6): slower when untouched
 })();
 </script>
 <script>
