@@ -698,6 +698,8 @@ async function liveBack(pf, src) {
     return Math.max(3, n);
   } catch (e) { return 3; }
 }
+// a start whose session was stopped or replaced while its source was looked up must not start an encoder
+function stillWanted(key, s) { if (sessions.get(key) !== s) throw new Error('stream replaced while starting'); }
 async function liveSession(pf, id, tierName) {
   const key = `live/${pf}/${id}/${tierName}`;
   let s = sessions.get(key);
@@ -753,7 +755,7 @@ async function liveSession(pf, id, tierName) {
   try { src = await sourceVariant('live', pf, id, { ...tier, capH: pref.capH }); } catch (e) { if (sessions.get(key) === s) stopSession(s); refusedNote('live', pf, id, e); await guardFail(e.message); throw e; }
   const srcInfo = lastSrc, back = await liveBack(pf, src);
   // left or replaced while the source was looked up: starting now would leave an encoder nobody can stop
-  if (sessions.get(key) !== s) throw new Error('stream replaced while starting');
+  stillWanted(key, s);
   measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding'; s.spawnedAt = Date.now();
   // a stuck connection ends after 10 s instead of hanging (and holding the source) forever
   // one keyframe per 4 s piece (was every 2 s: a second, costly full picture in each piece for no benefit; videos
@@ -832,7 +834,7 @@ async function vodSession(pf, id, tierName) {
   s.ready = (async () => {
     try { s.src = await sourceVariant('vod', pf, id, { ...tier, big: false }); /* videos read at 2.5x: keep the small source */ s.dur = await mediaDuration(s.src); } catch (e) { if (sessions.get(key) === s) stopSession(s); refusedNote('vod', pf, id, e); await guardFail(e.message); throw e; }
     // left or replaced while the source was looked up (another stream started): no encoder for it
-    if (sessions.get(key) !== s) throw new Error('stream replaced while starting');
+    stillWanted(key, s);
     measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding';
     s.count = Math.ceil(s.dur / SEG);
     log('vod', key, Math.round(s.dur / 60) + ' min', ENCODER);
