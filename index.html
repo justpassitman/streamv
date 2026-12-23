@@ -189,7 +189,10 @@
   /* QoL round 5 · area 4 */
   /* @qol5-css-4 */
   /* QoL round 5 · area 5 */
-  /* @qol5-css-5 */
+  /* @qol5-css-5 · watched tag in video lists, extra line of the seek preview */
+  .tag.seen{left:8px;top:8px;background:rgba(0,0,0,.8);color:#fff;letter-spacing:.4px}
+  #seek-x{font-size:16px;font-weight:600;color:#fff;margin-top:2px}
+  #seek-x:empty{display:none}
   /* QoL round 5 · area 6 */
   /* @qol5-css-6 */
   /* QoL round 5 · area 7 */
@@ -1392,7 +1395,7 @@
         if (my !== seq) return;
         if (btn) btn.remove(); else list.textContent = '';
         const first = list.children.length;
-        r.items.forEach((v) => { v.avatar = avatar; list.appendChild(vodRow(v, playVod)); });
+        r.items.forEach((v) => { v.avatar = avatar; list.appendChild(vodMark(vodRow(v, playVod), v)); }); // vodMark: QoL round 5 area 5
         total += r.items.length; cursor = r.cursor;
         if (!total) notice(list, null, tab.empty);
         if (cursor) {
@@ -3726,6 +3729,7 @@
     destroyPlayer();
     streamVol = START_VOL; // each new stream starts at 20%
     setupPlayerUI(it); rememberChannel(it); // QoL 12-23 d (1)
+    vodStart(it); // QoL round 5 area 5
     lastFocus.player = null;
     go('player');
     showUI();
@@ -4328,6 +4332,7 @@
   //     any press cancels. Twitch and Kick.
   async function upNext(it) {
     const next = await nextBroadcast(it);
+    if (!next && current === it) vodLatestEnd(it); // QoL round 5 area 5 (10)
     if (!next || current !== it) return;
     countdown(it, (n) => 'Up next in ' + n + ' s: ' + (next.title || 'next broadcast') + ' · press anything to stay', () => startPlayer(next), () => toast('Up next cancelled', 1500));
   }
@@ -4550,7 +4555,123 @@
   // ===== QoL round 5 · area 4: Live watching (agent 4) =====
   // @qol5-js-4
   // ===== QoL round 5 · area 5: Past broadcasts and videos (agent 5) =====
-  // @qol5-js-5
+  // @qol5-js-5 · Past broadcasts and videos: 10 improvements (round 5, area 5)
+  // Per video: what the app learned about it (Twitch: helix videos by id for muted parts / type / views, GQL chapters).
+  const vq = { vid: '', type: '', views: null, muted: [], chapters: [], inMuted: -1, chapter: -1 };
+  const vodDone = () => store.get('vodDone', {});
+  // 1. Muted parts: Twitch mutes parts of some broadcasts (copyright music). Entering one says so and when the sound is
+  //    back ('Muted by Twitch: ... sound back at 1:23:45'), so a silent stretch isn't taken for a broken sound.
+  const mutedAt = (t) => vq.muted.findIndex((m) => t >= m.offset && t < m.offset + m.duration);
+  // 2. Video info in the player: when it was streamed (date and hour) and its views, after the channel name.
+  function vodInfoLine(it) {
+    if (!it || !it.vod || current !== it) return;
+    const views = vq.vid === it.vid && vq.views != null ? vq.views : it.views, d = it.created ? new Date(it.created) : null;
+    const lab = it.pf === 'tw' && /^(highlight|upload)$/.test(vq.vid === it.vid ? vq.type : '') ? 'Published: ' : 'Streamed: ';
+    const when = d && !isNaN(d) ? lab + d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + hhmm(d) + ' (' + ago(it.created) + ')' : '';
+    $('p-sub').textContent = [it.name, when, views != null ? 'Views: ' + compact(views) : ''].filter(Boolean).join(' · ');
+  }
+  // 3 + 4. The seek preview also says when that spot was aired ('Aired: 21:34', broadcasts only), the chapter there
+  //    ('Chapter: Elden Ring', Twitch) and whether Twitch muted it.
+  const seekX = el('div'); seekX.id = 'seek-x'; $('seek-pop').appendChild(seekX);
+  function chapterAt(t) { let k = -1; vq.chapters.forEach((c, i) => { if (t >= c.at) k = i; }); return k; }
+  function seekExtra() {
+    const it = current, t = sk.target; if (!it || !it.vod || t == null) { seekX.textContent = ''; return; }
+    const mine = vq.vid === it.vid, c = mine ? chapterAt(t) : -1, broadcast = !(mine && /^(highlight|upload)$/.test(vq.type)) && !it.startNearEnd;
+    const aired = broadcast && it.created && tparse(it.created) ? 'Aired: ' + hhmm(new Date(tparse(it.created) + t * 1000)) : '';
+    seekX.textContent = [aired, c >= 0 && vq.chapters.length > 1 ? 'Chapter: ' + vq.chapters[c].name : '', mine && mutedAt(t) >= 0 ? 'Muted by Twitch here' : ''].filter(Boolean).join(' · ');
+  }
+  new MutationObserver(seekExtra).observe($('seek-t'), { childList: true, characterData: true, subtree: true });
+  async function vodChapters(it) {
+    const q = 'query{video(id:"' + String(it.vid).replace(/\D/g, '') + '"){moments(momentRequestType:VIDEO_CHAPTER_MARKERS){edges{node{positionMilliseconds description details{...on GameChangeMomentDetails{game{displayName}}}}}}}}';
+    try {
+      const r = await fetchT('https://gql.twitch.tv/gql', { method: 'POST', headers: { 'Client-ID': TW_WEB_CLIENT }, body: JSON.stringify({ query: q }) }, 6000);
+      const e = (((((await r.json()) || {}).data || {}).video || {}).moments || {}).edges || [];
+      return e.map((x) => x.node || {}).map((n) => ({ at: (+n.positionMilliseconds || 0) / 1000, name: (n.details && n.details.game && n.details.game.displayName) || n.description || '' }))
+        .filter((c) => c.name).sort((a, b) => a.at - b.at);
+    } catch (e) { return []; }
+  }
+  async function vodMeta(it) {
+    Object.assign(vq, { vid: it.vid, type: '', views: null, muted: [], chapters: [], inMuted: -1, chapter: -1 });
+    if (it.pf !== 'tw') return;
+    const [m, ch] = await Promise.all([twReady() && auth ? helix('videos', { id: it.vid }).catch(() => null) : null, vodChapters(it)]);
+    if (vq.vid !== it.vid) return;
+    const v = m && m.data && m.data[0];
+    if (v) { vq.type = v.type || ''; vq.views = v.view_count; vq.muted = (v.muted_segments || []).filter((s) => s && s.duration > 0); }
+    vq.chapters = ch; vodInfoLine(it);
+  }
+  // 4. Chapters while playing: entering the next chapter of a broadcast says so ('Chapter 3/5: Elden Ring').
+  // 6. Watched: a video played to its last 30 s is remembered as watched (the lists mark it, 5-6 below).
+  setInterval(() => {
+    const it = current; if (view !== 'player' || !it || !it.vod || !twp) return;
+    let t = 0, d = 0; try { t = twp.getCurrentTime(); d = seekDur(); } catch (e) { return; }
+    const len = +it.seconds || d; // the video's real length first (a Mac relay's list can still be growing)
+    if (len > 0 && t > len - Math.min(30, len / 10) && !vodDone()[it.vid]) { const w = vodDone(); w[it.vid] = Date.now(); const ks = Object.keys(w); if (ks.length > 300) ks.sort((a, b) => w[a] - w[b]).slice(0, ks.length - 300).forEach((k) => delete w[k]); store.set('vodDone', w); }
+    if (vq.vid !== it.vid || document.hidden || sk.target != null || !(t > 0)) return;
+    const mi = mutedAt(t);
+    if (mi !== vq.inMuted) { vq.inMuted = mi; if (mi >= 0) { const m = vq.muted[mi]; toast('Muted by Twitch: this part (copyright) · sound back at ' + fmtTime(m.offset + m.duration), 5000); } }
+    const c = vq.chapters.length > 1 ? chapterAt(t) : -1;
+    if (c !== vq.chapter) { if (vq.chapter !== -1 && c >= 0) toast('Chapter ' + (c + 1) + '/' + vq.chapters.length + ': ' + vq.chapters[c].name, 3000); vq.chapter = c; }
+  }, 1000);
+  // 5 + 6. Channel video lists: a video you started says what is left ('Left: 38 min · ...'), a watched one is
+  //    marked WATCHED (with a full bar), so you see at a glance where you are in a channel's broadcasts.
+  function vodMark(b, v) {
+    if (v.nowLive) return b;
+    const th = b.querySelector('.thumb'), t2 = b.querySelector('.t2'), pos = getPos(v.vid), left = v.seconds && pos ? v.seconds - pos : 0;
+    if (left > 60 && t2) t2.textContent = 'Left: ' + fmtLeft(left) + (t2.textContent ? ' · ' + t2.textContent : '');
+    if (vodDone()[v.vid] && th) {
+      th.appendChild(el('span', 'tag seen', 'WATCHED'));
+      if (!pos) { const w = el('div', 'watched'); w.style.width = '100%'; th.appendChild(w); }
+    }
+    return b;
+  }
+  // 7. Start over: ⏮ in a video's controls goes back to 0:00 (resuming put you mid-video; before, it took many ⏪ jumps).
+  const startBtn = el('button', 'ctl'); startBtn.type = 'button'; startBtn.id = 'vstart-btn'; startBtn.hidden = true;
+  startBtn.setAttribute('aria-label', 'Start over'); startBtn.innerHTML = S('<path d="M6.5 6v12" ' + st + '/><path d="M19 6.5v11L9.5 12z" fill="currentColor"/>');
+  $('speed-btn').before(startBtn);
+  new MutationObserver(() => { startBtn.hidden = $('speed-btn').hidden; }).observe($('speed-btn'), { attributes: true, attributeFilter: ['hidden'] });
+  startBtn.addEventListener('click', () => {
+    if (!twp || !current || !current.vod) return;
+    clearTimeout(sk.timer); sk.target = null; seekAt = Date.now(); vq.inMuted = -1; vq.chapter = chapterAt(0);
+    try { twp.seek(0); } catch (e) { /* ignore */ }
+    savePos(current.vid, 0, seekDur(), 'user'); updateProgress(0, seekDur());
+    try { if (!userPaused && !isPlaying()) twp.play(); } catch (e) { /* ignore */ }
+    toast('Start over: from 0:00', 1500); holdUI(4000);
+  });
+  // 8. Video lists load the next page by themselves when the focus reaches 'Load more' (no pinch needed).
+  document.addEventListener('focusin', (e) => {
+    const b = e.target;
+    if (b && b.classList && b.classList.contains('big-btn') && !b.disabled && b.parentElement && b.parentElement.classList.contains('vlist') && /Load more/.test(b.textContent)) b.click();
+  });
+  // 9. Resuming a video left more than 10 min ago starts 10 s before the spot, to pick the thread up again
+  //    (once per stop: the same stop is never moved back twice).
+  function vodRewind(it) {
+    const p = getPos(it.vid), at = store.get('posAt', {})[it.vid] || 0, done = store.get('posRew', {});
+    if (p <= 20 || !at || Date.now() - at < 600000 || done.vid === it.vid && done.at === at) return;
+    const pos = store.get('pos', {}); pos[it.vid] = p - 10; store.set('pos', pos); store.set('posRew', { vid: it.vid, at });
+  }
+  // called by startPlayer for every stream (live ones are ignored)
+  function vodStart(it) {
+    if (!it || !it.vod) return;
+    if (!it.startNearEnd) vodRewind(it);
+    vodMeta(it); vodInfoLine(it);
+  }
+  // 10. The end of a channel's latest video: if the channel is live now, its live stream starts after 10 s (any press
+  //     stays); otherwise the player says there is no later broadcast (before: nothing happened).
+  async function liveItemOf(it) {
+    try {
+      if (it.pf === 'kk') { delete kickCache[it.login]; const d = await kickInfo(it.login); return d.known && d.live ? kickItem(it.login, d) : null; }
+      if (!auth || !twReady()) return null;
+      const s = ((await helix('streams', it.id ? { user_id: it.id } : { user_login: it.login })).data || [])[0];
+      return s ? Object.assign(streamToItem(s), { avatar: it.avatar }) : null;
+    } catch (e) { return null; }
+  }
+  async function vodLatestEnd(it) {
+    const lv = await liveItemOf(it);
+    if (current !== it || view !== 'player') return;
+    if (!lv) { setPlayerMsg('The end: no later broadcast from ' + it.name + ' · Back goes to the menu'); return; }
+    countdown(it, (n) => 'The end · Live now: ' + it.name + (lv.game ? ' · ' + lv.game : '') + '. Live in ' + n + ' s · press anything to stay',
+      () => startPlayer(lv), () => setPlayerMsg('Live now: ' + it.name + ' · Back goes to the menu, open the channel to watch'));
+  }
   // ===== QoL round 5 · area 6: Favorites and channel pages (agent 6) =====
   // @qol5-js-6
   // ===== QoL round 5 · area 7: Accounts and settings (agent 7) =====
