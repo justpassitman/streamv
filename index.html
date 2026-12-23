@@ -4870,7 +4870,7 @@
       if (to && to !== a) { e.preventDefault(); e.stopPropagation(); showUI(); focusEl(to); }
       return;
     }
-    if ((k === 'Escape' || k === 'Backspace') && qa3Vod() && qa3.from != null && (sk.target != null || Date.now() - seekAt < 6000)) {
+    if ((k === 'Escape' || k === 'Backspace') && qa3Vod() && qa3.from != null && (sk.target != null || (Date.now() - seekAt < 6000 && seekAt - qa3.last < 3000))) {
       let now = 0; try { now = sk.target != null ? sk.target : twp.getCurrentTime(); } catch (x) { return; }
       if (Math.abs(now - qa3.from) < 5) return;
       e.preventDefault(); e.stopPropagation();
@@ -4945,7 +4945,7 @@
     if (!qa3Vod() || !v) { buf.style.width = '0'; return; }
     const dur = seekDur(), end = qa3Ahead(v);
     buf.style.width = dur && end ? Math.min(100, end / dur * 100) + '%' : '0';
-    if (seekAt && seekAt !== qa3SeekSeen) { qa3SeekSeen = seekAt; if (qa3.from != null && Math.abs(twp.getCurrentTime() - qa3.from) >= 60) toast('Jumped: Back within 6 s returns to ' + fmtTime(qa3.from), 2500); }
+    if (seekAt && seekAt !== qa3SeekSeen) { qa3SeekSeen = seekAt; if (qa3.from != null && seekAt - qa3.last < 3000 && Math.abs(twp.getCurrentTime() - qa3.from) >= 60) toast('Jumped: Back within 6 s returns to ' + fmtTime(qa3.from), 2500); }
   }, 1000);
   // ===== QoL round 5 · area 4: Live watching (agent 4) =====
   // Per live stream (lw): what the live line showed last (1-3), seconds really watched (6), the 'Live now' channel
@@ -4958,7 +4958,8 @@
     const k = chKey(it), t = it.title || '', st = it.started || '';
     if (k === lw.seen && !it.ended) {
       const gameNew = !!it.game && !!lw.game && it.game !== lw.game;
-      if (t && lw.title && t !== lw.title) toast('Title changed: ' + (t.length > 90 ? t.slice(0, 88) + '…' : t) + (gameNew ? ' · Category: ' + it.game : ''), 5000);
+      const qs = qol10Toast.s, said = () => { if (gameNew && qs && qs.cur && qs.cur.text === 'Category changed: ' + it.game) qs.cur = null; }; // gameChange's notice doesn't come back after this one (area 10)
+      if (t && lw.title && t !== lw.title) said(), toast('Title changed: ' + (t.length > 90 ? t.slice(0, 88) + '…' : t) + (gameNew ? ' · Category: ' + it.game : ''), 5000);
       else if (st && lw.started && tparse(st) - tparse(lw.started) > 60000) toast('New stream: ' + it.name + ' restarted the stream', 4000);
     }
     Object.assign(lw, { seen: k, title: t || lw.title, game: it.game || lw.game, started: st || lw.started });
@@ -5004,7 +5005,7 @@
     const sub = $('p-sub'), parts = ['Ended'];
     if (it.started) parts.push('Lasted: ' + uptime(it.started));
     if (lw.watched >= 60) parts.push('You watched: ' + fmtLeft(lw.watched));
-    sub.textContent = ''; sub.appendChild(el('span', 'lv', parts.shift())); sub.appendChild(document.createTextNode(' ' + it.name + ' · ' + parts.join(' · ')));
+    sub.textContent = ''; sub.appendChild(el('span', 'lv', parts.shift())); sub.appendChild(document.createTextNode(' ' + [it.name].concat(parts).join(' · ')));
     if (it.pf !== 'tw' || !it.id || !auth || !twReady()) return;
     const tmp = el('div'); await nextScheduled(it.id, tmp, chSeq);
     if (current === it && it.ended && tmp.textContent) sub.appendChild(document.createTextNode(' · ' + tmp.textContent));
@@ -5140,6 +5141,7 @@
   startBtn.addEventListener('click', () => {
     if (!twp || !current || !current.vod) return;
     clearTimeout(sk.timer); sk.target = null; seekAt = Date.now(); vq.inMuted = -1; vq.chapter = chapterAt(0);
+    try { qa3.from = twp.getCurrentTime(); qa3.last = seekAt; } catch (e) { qa3.from = null; } // Back within 6 s undoes it, like a jump (area 3, 5)
     try { twp.seek(0); } catch (e) { /* ignore */ }
     savePos(current.vid, 0, seekDur(), 'user'); updateProgress(0, seekDur());
     try { if (!userPaused && !isPlaying()) twp.play(); } catch (e) { /* ignore */ }
@@ -5325,7 +5327,7 @@
   // 8. Clear watch history (Continue watching places, Recently watched, Back to), with the counts.
   // 9. Clear search history, with the count. The Data section says how much the app stores on the glasses.
   // 10. Check for update: compares with the online version.json; a newer one loads with one more pinch.
-  const Q7_DEFAULTS = { autoStop: 0, picSize: 0, hideAfter: 0, textSize: 0, liveSort: 0, popLang: 0, vodSpeed: 1, audioOnly: false };
+  const Q7_DEFAULTS = { autoStop: 0, picSize: 0, hideAfter: 0, textSize: 0, textContrast: 0, liveSort: 0, popLang: 0, dimMode: 0, vodSpeed: 1, audioOnly: false };
   const Q7_HELP = [
     ['Sign out', 'Signs StreamLens out of Twitch. Signing in again needs your phone.'],
     ['Sign-in check', 'Asks Twitch if your sign-in still works and lets StreamLens read the channels you follow.'],
@@ -5333,6 +5335,8 @@
     ['Picture size', 'How big the video is in the player. Smaller leaves more of the world around it.'],
     ['Controls hide after', 'How long the player buttons stay on screen after a press.'],
     ['Text size', 'Size of the words in the menus. The player keeps its layout.'],
+    ['Text contrast', 'High makes the grey texts brighter and bolder, easier to read on the see-through lens.'],
+    ['Display off', 'Sound only: 15 s after the display is switched off during a stream, it goes on as sound only (less data and battery); the video comes back with the display.'],
     ['Live order', 'Order of the Live now wheel on the menu.'],
     ['Popular in', 'Language of the Popular on Twitch wheel on the menu.'],
     ['Default quality', 'Picture quality a Twitch stream starts at.'],
@@ -5398,7 +5402,7 @@
     const n = q7Changed(), rs = bigButton(el('div'), 'grey', 'Reset player settings: ' + (n ? n + ' changed' : 'all default'), null, () => {
       if (!q7Changed()) { toast('Player settings: already the defaults', 1800); return; }
       Object.keys(Q7_DEFAULTS).forEach((k) => store.del(k));
-      qPref = q7Quality(); store.del('quality'); applyPicSize(); applyTextSize(); setAudioBtn(); homeStamp = 0;
+      qPref = q7Quality(); store.del('quality'); applyPicSize(); applyTextSize(); applyContrast(); setAudioBtn(); homeStamp = 0;
       toast('Player settings: back to the defaults', 2000); renderAccount(); q7FocusText('Reset player settings');
     });
     if (n) q7Confirm(rs, 'reset ' + n + ' setting' + (n > 1 ? 's' : ''));
@@ -5542,7 +5546,7 @@
     const tip = $('nav-tip') || $('app').appendChild(Object.assign(el('div', null), { id: 'nav-tip', hidden: true }));
     clearTimeout(navTipT); tip.hidden = true;
     const name = e && e.getAttribute && e.getAttribute('aria-label');
-    if (!name || (e.textContent || '').trim().length > 2 || (view === 'player' && uiHidden)) return;
+    if (!name || (e.textContent || '').trim().length > 2 || (view === 'player' && uiHidden) || e.id === 'relay-chip') return; // the R chip says more in a notice (area 9, 1)
     tip.textContent = name; tip.hidden = false;
     const a = $('app').getBoundingClientRect(), r = e.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
     const below = r.top - a.top < a.height / 2;
@@ -5625,12 +5629,12 @@
   let q9Wait = null;
   function q9WaitLink(it) {
     if (q9Wait) clearTimeout(q9Wait.t);
-    const w = q9Wait = { it, ms: 2000, t: 0 };
+    const w = q9Wait = { it, ms: 2000, t: 0, t0: Date.now() };
     w.step = async () => {
       clearTimeout(w.t);
       if (q9Wait !== w) return;
-      if (current !== it || retryIt !== it || twp || view !== 'player') { q9Wait = null; return; }
-      if (await q9Online()) {
+      if (current !== it || retryIt !== it || twp || view !== 'player' || Date.now() - w.t0 > 30 * 60000) { q9Wait = null; return; } // 30 min at most
+      if (!document.hidden && await q9Online()) { // display off: no check (battery, data); the 'online' event or the next step does it
         if (q9Wait !== w || current !== it || retryIt !== it || twp || view !== 'player') return;
         q9Wait = null; toast('Connection back · starting the stream', 2500); $('play-btn').click(); return;
       }
@@ -5639,6 +5643,7 @@
     w.t = setTimeout(w.step, w.ms);
   }
   window.addEventListener('online', () => { if (q9Wait) q9Wait.step(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && q9Wait) q9Wait.step(); });
   // (9) no connection / paused by the phone: the message counts how long it has been waiting
   setInterval(() => {
     const m = $('player-msg'), since = link.down ? link.since : link.held;
@@ -5671,13 +5676,15 @@
   function qol10Toast(text, ms) {
     const s = qol10Toast.s; if (!s) return false;
     text = String(text == null ? '' : text);
-    const imp = (ms || 2000) >= 3000, dur = Math.min(10000, Math.max(ms || 2000, 1000 + 60 * text.length));
     const vm = /^Volume (\d+)%$/.exec(text); if (vm) text = volText(+vm[1]);
-    const subj = (x) => (/^(Volume|Data used|Device battery)\b/.exec(x) || [x])[0]; // a newer notice on these replaces the older one
-    if (document.hidden && (ms || 0) >= 2500) { s.missed = s.missed.filter((x) => subj(x) !== subj(text)); s.missed.push(text); if (s.missed.length > 4) s.missed.shift(); }
+    const imp = (ms || 2000) >= 3000, dur = Math.min(10000, Math.max(ms || 2000, 1000 + 60 * text.length));
+    // a newer notice on the same subject, or one that repeats an older one and adds to it ('Live now: X' then
+    // 'Live now: X · ⏭ plays it'), replaces the older one: it never comes back with an old volume or twice
+    const subj = (x) => (/^(Volume|Data used|Device battery)\b/.exec(x) || [x])[0], old = (x) => subj(x) === subj(text) || (!!x && text.startsWith(x));
+    if (document.hidden && (ms || 0) >= 2500) { s.missed = s.missed.filter((x) => !old(x)); s.missed.push(text); if (s.missed.length > 4) s.missed.shift(); }
     const cur = s.cur, now = Date.now();
-    s.stack = s.stack.filter((x) => x.text !== text && !(imp && subj(x.text) === subj(text)));
-    if (cur && cur.text !== text && !(imp && subj(cur.text) === subj(text)) && cur.imp && cur.until - now > 1200) { s.stack.push({ text: cur.text, left: cur.until - now, at: cur.at || now }); if (s.stack.length > 3) s.stack.shift(); }
+    s.stack = s.stack.filter((x) => !old(x.text));
+    if (cur && !old(cur.text) && cur.imp && cur.until - now > 1200) { s.stack.push({ text: cur.text, left: cur.until - now, at: cur.at || now }); if (s.stack.length > 3) s.stack.shift(); }
     toastShow(text, dur, imp);
     return true;
   }
