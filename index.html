@@ -163,7 +163,7 @@
 
   /* player */
   #screen-player{background:#000}
-  .video-wrap{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);aspect-ratio:16/9;background:#000}
+  .video-wrap{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%) scale(var(--psz,1));aspect-ratio:16/9;background:#000}
   #pl-box,#pl-box iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
   .ui{position:absolute;inset:0;transition:opacity .35s,visibility 0s;pointer-events:none}
   .ui button{pointer-events:auto}
@@ -782,6 +782,8 @@
           <button class="ctl" id="touch-btn" type="button" aria-label="Use the Twitch player buttons"></button>
           <button class="ctl" id="audio-btn" type="button" aria-label="Audio only"></button>
           <button class="ctl" id="fav-btn" type="button" aria-label="Favorite"></button>
+          <button class="ctl" id="next-btn" type="button" aria-label="Next live channel" hidden></button>
+          <button class="ctl" id="speed-btn" type="button" aria-label="Replay speed" hidden>1×</button>
           <button class="ctl live" id="live-btn" type="button" aria-label="Back to live" hidden>LIVE</button>
           <button class="ctl q" id="q-btn" type="button" aria-label="Video quality"></button>
         </div>
@@ -799,8 +801,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-23 b';
-  const APP_TIME = '05:56'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-23 c';
+  const APP_TIME = '09:04'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -830,7 +832,8 @@
     bksp: S('<path d="M8.5 5.5H20v13H8.5L3 12z" ' + st + '/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5" ' + st + '/>'),
     clear: S('<path d="M6 6l12 12M18 6L6 18" ' + st + '/>'),
     clock: S('<circle cx="12" cy="12" r="8.5" ' + st + '/><path d="M12 7.5V12l3 2" ' + st + '/>'),
-    refresh: S('<path d="M19 12a7 7 0 1 1-2.1-5" ' + st + '/><path d="M19 4.5V9h-4.5" ' + st + '/>')
+    refresh: S('<path d="M19 12a7 7 0 1 1-2.1-5" ' + st + '/><path d="M19 4.5V9h-4.5" ' + st + '/>'),
+    next: S('<path d="M5 6.5v11l8.5-5.5z" fill="currentColor"/><path d="M17.5 6v12" ' + st + '/>')
   };
   const setIcon = (id, name) => { $(id).innerHTML = ICON[name]; };
   // logo + the running version and its update date (2 small lines): APP_VERSION is 'YYYY-MM-DD name'
@@ -844,7 +847,7 @@
   })();
   setIcon('home-favs', 'starOn'); setIcon('home-search', 'search'); setIcon('home-account', 'user');
   ['search-back', 'results-back', 'channel-back', 'account-back', 'login-back', 'favs-back', 'relay-back', 'back-btn'].forEach((id) => setIcon(id, 'back'));
-  setIcon('rew-btn', 'rew'); setIcon('play-btn', 'pause'); setIcon('fwd-btn', 'fwd');
+  setIcon('rew-btn', 'rew'); setIcon('play-btn', 'pause'); setIcon('fwd-btn', 'fwd'); setIcon('next-btn', 'next');
   setIcon('touch-btn', 'hand'); setIcon('vdown-btn', 'volDown'); setIcon('vup-btn', 'volUp'); setIcon('mute-btn', 'mute');
 
   // ================= helpers =================
@@ -1513,7 +1516,11 @@
     if (view === 'player') {
       // controls hidden on a video: swipe left/right seeks straight away (no need to wake the controls first)
       if (uiHidden && current && current.vod && twp && (k === 'ArrowLeft' || k === 'ArrowRight')) { e.preventDefault(); focusEl($('p-bar')); seekStep(k === 'ArrowRight' ? 1 : -1); return; }
-      if (uiHidden && NAV_KEYS.includes(k)) { e.preventDefault(); showUI(); return; } // first press only wakes the controls
+      if (uiHidden && NAV_KEYS.includes(k)) { // first press wakes the controls; a pinch (Enter) also pauses / resumes (QoL 12-23 b, 5)
+        e.preventDefault(); showUI();
+        if (k === 'Enter' && twp && !touching && visible($('play-btn')) && !current.ended) { $('play-btn').click(); focusEl($('play-btn')); } // the next pinch resumes
+        return;
+      }
       showUI();
     }
     if (view === 'player' && document.activeElement === $('p-bar') && (k === 'ArrowLeft' || k === 'ArrowRight')) { e.preventDefault(); seekStep(k === 'ArrowRight' ? 1 : -1); return; }
@@ -1646,7 +1653,7 @@
       section(box, 'Following', off.length);
       off.forEach((c) => { const b = channelRow(c, 'Offline', openChannel); b.dataset.k = 'f' + itKey(c); box.appendChild(b); });
     }
-    backToBtn(); liveAlerts(liveAll);
+    backToBtn(); liveAlerts(liveAll); liveOrder = liveAll; // QoL 12-23 b (1)
     requestAnimationFrame(turnWheels);
     if (!favs.length && !twReady()) notice(box, 'Kick', 'Search a Kick channel name and add it to your favorites.');
     if (view === 'home' && (hadFocus || !$('screen-home').contains(document.activeElement) || document.activeElement === $('home-search'))) {
@@ -1796,6 +1803,7 @@
     t.appendChild(el('div', 'ch-name', user.name));
     t.appendChild(el('div', 'ch-sub', live ? 'Live · ' + compact(live.viewers) + ' viewers' : 'Offline · Twitch'));
     head.appendChild(t);
+    if (!live) nextScheduled(user.id, t, seq); // QoL 12-23 b (8)
     box.appendChild(head);
     const row = el('div', 'btn-row');
     favButton(row, isTwFav(user.id), () => toggleTwFav(user));
@@ -1958,6 +1966,8 @@
       const i = (AUTO_STOP.indexOf(+store.get('autoStop', 0)) + 1) % AUTO_STOP.length; store.set('autoStop', AUTO_STOP[i]);
       this.querySelector('span').textContent = 'Auto stop: ' + autoStopLabel();
     });
+    cycleButton(box, 'Picture size', PIC_SIZES, 'picSize', applyPicSize); // QoL 12-23 b (6)
+    cycleButton(box, 'Controls hide after', HIDE_DELAYS, 'hideAfter'); // QoL 12-23 b (7)
     bigButton(box, 'grey', 'Default quality: ' + QUALITY_LABEL[qPref], null, function () {
       qPref = Q_ORDER[(Q_ORDER.indexOf(qPref) + 1) % Q_ORDER.length]; store.set('quality', qPref);
       this.querySelector('span').textContent = 'Default quality: ' + QUALITY_LABEL[qPref];
@@ -1999,7 +2009,7 @@
       focusEl(lastCtl && lastCtl.isConnected && visible(lastCtl) ? lastCtl : (visible($('play-btn')) ? $('play-btn') : $('back-btn')));
     }
     clearTimeout(uiTimer);
-    if (current && (isPlaying() || (!twp && (current.pf === 'kk' || !CFG.advancedPlayer)))) uiTimer = setTimeout(hideUI, 3500);
+    if (current && (isPlaying() || (!twp && (current.pf === 'kk' || !CFG.advancedPlayer)))) uiTimer = setTimeout(hideUI, hideDelay());
   }
   function hideUI() {
     if (view !== 'player' || !current) return;
@@ -2252,7 +2262,7 @@
     if (v.playbackRate !== 0) return; // this browser can't: let the video resume by itself
     smooth.holding = true; load.need = sec; setLoading(true);
     const t0 = Date.now();
-    const done = () => { clearInterval(wait); smooth.holding = false; try { v.playbackRate = 1; } catch (e) { /* ignore */ } if (!v.paused && v.readyState >= 3) setLoading(false); };
+    const done = () => { clearInterval(wait); smooth.holding = false; try { v.playbackRate = speedNow(); } catch (e) { /* ignore */ } if (!v.paused && v.readyState >= 3) setLoading(false); };
     const wait = setInterval(() => {
       if (!hls || curVideo() !== v) { done(); return; }
       if (aheadOf(v) >= sec || Date.now() - t0 > 15000) done();
@@ -2380,6 +2390,7 @@
   let playT0 = 0; // when the current player's picture started
   // each pause: [s since this player's picture started, load ratio, s behind the live edge]
   function netStall() {
+    speedStall(); // QoL 12-23 b (2)
     net.stalls.push(Date.now()); fb.stalls++;
     let edge = -1; try { if (hls && isFinite(hls.latency)) edge = +hls.latency.toFixed(1); } catch (e) { /* ignore */ }
     if (fb.st.length < 20) fb.st.push([playT0 ? Math.round((Date.now() - playT0) / 1000) : -1, +net.ratio.toFixed(2), edge]);
@@ -2407,6 +2418,7 @@
     if (!fb.t0) fb.t0 = Date.now();
     let h = 0; try { h = hls.levels[level].height || 0; } catch (e) { /* ignore */ }
     fb.pieces.push([h, bytes, Math.round(ttfb), Math.round(total), +(+dur).toFixed(2)]);
+    dataUsed.bytes += +bytes || 0; // QoL 12-23 b (4)
     if (fb.pieces.length > 200) fb.pieces.shift();
     if (Date.now() - (fb.last || fb.t0) > 120000) fbSend();
   }
@@ -3312,7 +3324,7 @@
       handEnd(); if (reloadWhy && diag && !diag.sent) { diag.why = reloadWhy; diag.gap = swapGap >= 0 ? swapGap : Date.now() - lastReload; }
       reloadWhy = ''; playT0 = Date.now(); setLoading(false); if (audioMode) twEvent = ''; if (diag && !diag.sent) { diag.steps.push(['picture', Date.now() - diag.t0]); sendDiag(); } });
     audioLabel = audioMode ? (pureAudio ? 'Audio only' : 'Audio only (video hidden)') : '';
-    v.addEventListener('playing', () => { if (isOld(v)) return; if (boost.gain && boost.ctx && boost.ctx.state !== 'running' && !needsSoundTap) { needsSoundTap = true; toast('Select Vol+ for sound', 3500); focusEl($('vup-btn')); } twEvent = ''; setPlayerMsg(''); $('play-btn').innerHTML = ICON.pause; try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ } showUI(); });
+    v.addEventListener('playing', () => { if (isOld(v)) return; applySpeed(); if (boost.gain && boost.ctx && boost.ctx.state !== 'running' && !needsSoundTap) { needsSoundTap = true; toast('Select Vol+ for sound', 3500); focusEl($('vup-btn')); } twEvent = ''; setPlayerMsg(''); $('play-btn').innerHTML = ICON.pause; try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ } showUI(); });
     v.addEventListener('pause', () => { if (isOld(v) || !v.isConnected || !started || smooth.holding) return; /* ignore pauses while the stream is still loading */ twEvent = 'paused'; setLoading(false); $('play-btn').innerHTML = ICON.play; try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ } showUI(); clearTimeout(uiTimer); });
     v.addEventListener('waiting', () => {
       if (isOld(v)) { if (!handover.dry) { handover.dry = Date.now(); setLoading(true); netStall(); } return; }
@@ -3617,6 +3629,7 @@
     // 2) drifting behind live
     if (!it.vod) {
       const lat = liveLatency();
+      showDelay(lat); // QoL 12-23 b (9)
       if (lat > 60 && now - lastReload > 120000) { reloadStream('catching up to live'); return; }
       try {
         const rate = 1; // never speed up: smoothness first
@@ -3635,6 +3648,7 @@
     $('q-btn').hidden = true;
     $('touch-btn').hidden = full; // the hand is only needed for Twitch's/Kick's own player
     $('audio-btn').hidden = !full;
+    $('next-btn').hidden = !(full && !vod); $('speed-btn').hidden = !(full && vod); qolSetup(it); // QoL 12-23 b (1, 2)
     setAudioBtn();
     $('p-bar').style.visibility = full && vod ? 'visible' : 'hidden';
     $('t-cur').textContent = full && vod ? '0:00' : ''; $('t-dur').textContent = full && vod ? fmtTime(it.seconds) : '';
@@ -3819,7 +3833,7 @@
     const q = qualities().find((x) => x.group === g);
     let state = '';
     try { state = twp.isPaused() ? 'paused' : 'playing'; } catch (e) { state = 'loading'; }
-    $('q-now').textContent = state !== 'playing' ? 'Player: ' + (twEvent || state) : audioLabel ? audioLabel : (current.viaRelay ? 'Mac relay · ' : '') + (q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : 'Playing') + (net.samples >= 2 ? ' · ' + (net.bw / 1e6).toFixed(1) + ' Mb/s' : '');
+    $('q-now').textContent = state !== 'playing' ? 'Player: ' + (twEvent || state) : audioLabel ? audioLabel : (current.viaRelay ? 'Mac relay · ' : '') + (q ? 'Now ' + String(q.name).replace(/\s*\(source\)/i, ' Source') : 'Playing') + (net.samples >= 2 ? ' · ' + (net.bw / 1e6).toFixed(1) + ' Mb/s' : '') + dataLabel();
   }
   $('q-btn').addEventListener('click', () => {
     if ($('q-btn').dataset.mode === 'direct' && retryIt) { const it = retryIt; retryIt = null; $('q-btn').dataset.mode = ''; setPlayerMsg(''); it.forceDirect = true; current = null; startPlayer(it); return; }
@@ -3907,7 +3921,7 @@
     const t = sk.target; sk.target = null;
     seekAt = Date.now(); stallSince = 0; load.stage = 'Loading the new spot';
     // stop a running reserve-hold first, then jump
-    const v = curVideo(); if (v && smooth.holding) { try { v.playbackRate = 1; } catch (e) { /* ignore */ } }
+    const v = curVideo(); if (v && smooth.holding) { try { v.playbackRate = speedNow(); } catch (e) { /* ignore */ } }
     try { twp.seek(t); } catch (e) { /* ignore */ }
     if (current && current.vod) savePos(current.vid, t, seekDur(), 'user');
     try { if (v && v.paused && !userPaused) twp.play(); } catch (e) { /* ignore */ }
@@ -4136,7 +4150,7 @@
     try {
       if (it.pf === 'kk') {
         delete kickCache[it.login]; const d = await kickInfo(it.login);
-        if (d.live && current === it) { Object.assign(it, { viewers: d.viewers, title: d.title || it.title, game: d.game || it.game, started: d.started || it.started }); liveSub(it); $('p-title').textContent = it.title || it.name; }
+        if (d.live && current === it) { gameChange(it, d.game); Object.assign(it, { viewers: d.viewers, title: d.title || it.title, game: d.game || it.game, started: d.started || it.started }); liveSub(it); $('p-title').textContent = it.title || it.name; }
         return;
       }
       if (!auth || !twReady()) return;
@@ -4145,7 +4159,7 @@
       const d = await helix('streams', ids.length ? { user_id: ids, first: 100 } : { user_login: it.login });
       if (current !== it) return;
       const rows = (d.data || []).map(streamToItem), me = rows.find((x) => x.id === it.id || x.login === it.login);
-      if (me) { Object.assign(it, { viewers: me.viewers, title: me.title || it.title, game: me.game || it.game, started: me.started || it.started }); liveSub(it); $('p-title').textContent = it.title || it.name; }
+      if (me) { gameChange(it, me.game); Object.assign(it, { viewers: me.viewers, title: me.title || it.title, game: me.game || it.game, started: me.started || it.started }); liveSub(it); $('p-title').textContent = it.title || it.name; }
       // favorites only here (the menu also sees followed channels); what the menu learnt about the others is kept
       const favSet = new Set(favIds), fresh = rows.filter((x) => favSet.has(x.id) && x.id !== it.id && liveKnown && !liveKnown.has('tw:' + x.id));
       liveToast(fresh);
@@ -4156,7 +4170,8 @@
   function clockTick() {
     const c = $('p-clock'); if (!c || view !== 'player' || document.hidden) return;
     const d = new Date(), t = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-    if (c.dataset.t !== t) { c.dataset.t = t; c.innerHTML = 'Time<b>' + t + '</b>'; }
+    const e = endsAt(), key = t + e; // QoL 12-23 b (3): a video also says when it ends
+    if (c.dataset.t !== key) { c.dataset.t = key; c.innerHTML = 'Time<b>' + t + '</b>' + (e ? ' · Ends<b>' + e + '</b>' : ''); }
   }
   setInterval(clockTick, 5000); document.addEventListener('visibilitychange', clockTick);
   // 3. Stream ended: when a live stream stops and the channel is offline, say so and stop reconnecting (before: it
@@ -4168,7 +4183,8 @@
       it.ended = true;
       try { if (hls) hls.stopLoad(); } catch (e) { /* ignore */ }
       setLoading(false); $('q-now').textContent = 'Stream ended';
-      setPlayerMsg('Offline now: ' + it.name + ' ended the stream. ⟲ opens its replay, Back goes to the menu.');
+      const nx = nextLive(it);
+      setPlayerMsg('Offline now: ' + it.name + ' ended the stream. ⟲ opens its replay' + (nx ? ', ⏭ plays ' + nx.name : '') + ', Back goes to the menu.');
       fbError(['streamEnded', 0, '', 0, 0]);
       showUI(); clearTimeout(uiTimer); focusEl(visible($('rew-btn')) ? $('rew-btn') : $('back-btn'));
     });
@@ -4233,6 +4249,103 @@
     };
     tick();
   }
+
+  // ================= Quality of life, round 2 (12-23 b, owner: 10 more, all different from round 1) =================
+  // Per stream: the data counter and the replay-speed limit start again for each new stream or video.
+  const dataUsed = { bytes: 0, key: '' };
+  let liveOrder = [], speedCap = 9;
+  const chKey = (it) => (it ? it.pf + ':' + (it.id || it.login) + ':' + (it.vid || '') : '');
+  function qolSetup(it) {
+    const k = chKey(it);
+    if (k !== dataUsed.key) { dataUsed.key = k; dataUsed.bytes = 0; speedCap = 9; speedStalls = []; }
+    $('speed-btn').textContent = fmtSpeed(speedNow());
+  }
+  // 1. Next live channel: ⏭ in the player (live) plays the next channel of the menu's 'Live now' wheel (followed +
+  //    favorites, most viewers first, wraps around), without going back to the menu; 'Offline now' offers it too.
+  const sameCh = (a, b) => !!a && !!b && a.pf === b.pf && ((!!a.id && a.id === b.id) || (!!a.login && a.login === b.login));
+  function nextLive(it) {
+    const L = liveOrder.filter((x) => x.live !== false); if (!L.length) return null;
+    const nx = L[(L.findIndex((x) => sameCh(x, it)) + 1) % L.length];
+    return sameCh(nx, it) ? null : nx;
+  }
+  $('next-btn').addEventListener('click', () => {
+    const it = current, nx = it && nextLive(it);
+    if (!nx) { toast('Next live: none of your other channels is live', 2500); return; }
+    toast('Next live: ' + nx.name + (nx.game ? ' · ' + nx.game : ''), 2000);
+    noteLeft(); startPlayer(Object.assign({}, nx)); // 'Back to' in the menu still reaches the one you left
+  });
+  // 2. Replay speed (videos): 1× → 1.25× → 1.5× → 2×, remembered. If the video can't keep up at that speed (2 pauses
+  //    within a minute: the link or the Mac's encoder is too slow for it), this video steps down one speed and says so.
+  const SPEEDS = [1, 1.25, 1.5, 2];
+  let speedStalls = [];
+  const fmtSpeed = (r) => String(r).replace(/^(\d)$/, '$1') + '×';
+  function speedNow() { return current && current.vod ? Math.min(+store.get('vodSpeed', 1) || 1, speedCap) : 1; }
+  function applySpeed() {
+    const r = speedNow(), v = curVideo();
+    try { if (ivs && ivs.setPlaybackRate) { if (ivs.getPlaybackRate() !== r) ivs.setPlaybackRate(r); } else if (v && !smooth.holding && v.playbackRate !== r) v.playbackRate = r; } catch (e) { /* ignore */ }
+    $('speed-btn').textContent = fmtSpeed(r); clockTick();
+  }
+  $('speed-btn').addEventListener('click', () => {
+    const cur = +store.get('vodSpeed', 1) || 1, nx = SPEEDS[(SPEEDS.indexOf(cur) + 1) % SPEEDS.length];
+    store.set('vodSpeed', nx); speedCap = 9; speedStalls = [];
+    applySpeed(); toast('Speed: ' + fmtSpeed(nx), 1400);
+  });
+  function speedStall() {
+    if (!current || !current.vod || speedNow() <= 1) return;
+    const now = Date.now(); speedStalls = speedStalls.filter((t) => now - t < 60000).concat(now);
+    if (speedStalls.length < 2) return;
+    speedStalls = [];
+    const r = speedNow(), lower = SPEEDS.filter((x) => x < r).pop() || 1;
+    speedCap = lower; fbError(['speedDown', 0, String(r), 0, Math.round(lower * 100)]);
+    applySpeed(); toast('Speed: ' + fmtSpeed(lower) + ' (the video could not keep up at ' + fmtSpeed(r) + ')', 3500);
+  }
+  // 3. A video says when it ends, at the current speed: 'Time 14:32 · Ends 15:47' in the player's top bar.
+  const hhmm = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  function endsAt() {
+    if (!current || !current.vod || !twp) return '';
+    let cur = 0, dur = 0; try { cur = twp.getCurrentTime(); dur = seekDur(); } catch (e) { return ''; }
+    return dur > cur + 30 ? hhmm(new Date(Date.now() + (dur - cur) / speedNow() * 1000)) : '';
+  }
+  // 4. Data used by this stream, after the quality line ('· Data 42 MB'): on mobile data it shows what a session costs.
+  //    Counts the pieces the app downloads itself (Mac relay and direct streams it plays), not Twitch's own player.
+  function dataLabel() { const mb = dataUsed.bytes / 1e6; return mb >= 1 ? ' · Data ' + (mb < 10 ? mb.toFixed(1) : Math.round(mb)) + ' MB' : ''; }
+  // 5. One pinch pauses / resumes when the controls are hidden (it only woke them before: two pinches): see keydown.
+  // 6. Picture size (Accounts > Player): Large / Medium / Small, to see more of the world around a smaller video.
+  // 7. Controls hide after (Accounts > Player): 3.5 s (as before) / 6 s / 10 s.
+  const PIC_SIZES = [{ v: 1, l: 'Large' }, { v: 0.85, l: 'Medium' }, { v: 0.7, l: 'Small' }];
+  const HIDE_DELAYS = [{ v: 3500, l: '3.5 s' }, { v: 6000, l: '6 s' }, { v: 10000, l: '10 s' }];
+  const optOf = (opts, key) => opts[Math.min(opts.length - 1, Math.max(0, +store.get(key, 0) || 0))];
+  function applyPicSize() { document.documentElement.style.setProperty('--psz', String(optOf(PIC_SIZES, 'picSize').v)); }
+  function hideDelay() { return optOf(HIDE_DELAYS, 'hideAfter').v; }
+  function cycleButton(box, label, opts, key, onChange) {
+    bigButton(box, 'grey', label + ': ' + optOf(opts, key).l, null, function () {
+      store.set(key, (opts.indexOf(optOf(opts, key)) + 1) % opts.length);
+      this.querySelector('span').textContent = label + ': ' + optOf(opts, key).l;
+      if (onChange) onChange();
+    });
+  }
+  applyPicSize();
+  // 8. An offline Twitch channel's page shows its next scheduled stream ('Next stream: Tomorrow 20:00 · Just Chatting'),
+  //    or 'Away until 2 Jan' when the streamer set a vacation. Nothing when the channel has no schedule.
+  async function nextScheduled(id, box, seq) {
+    let d = null; try { d = await helix('schedule', { broadcaster_id: id, first: 1 }); } catch (e) { return; }
+    if (seq !== chSeq || !d || !d.data) return;
+    const vac = d.data.vacation, seg = (d.data.segments || [])[0], now = new Date();
+    const day = (t) => { const x = new Date(t), dd = Math.round((new Date(x.toDateString()) - new Date(now.toDateString())) / 86400000);
+      return dd === 0 ? 'Today' : dd === 1 ? 'Tomorrow' : x.toLocaleDateString('en-GB', dd < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'short' }); };
+    let txt = '';
+    if (vac && vac.end_time && new Date(vac.end_time) > now) txt = 'Away until ' + new Date(vac.end_time).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    else if (seg && seg.start_time && new Date(seg.start_time) > now) txt = 'Next stream: ' + day(seg.start_time) + ' ' + hhmm(new Date(seg.start_time)) + (seg.category && seg.category.name ? ' · ' + seg.category.name : '');
+    if (txt) box.appendChild(el('div', 'ch-sub', txt));
+  }
+  // 9. Live: how far behind live you are, when it is more than 15 s ('Delay 23 s' where a video shows its length).
+  function showDelay(lat) {
+    if (!current || current.vod) return;
+    const t = lat > 15 ? 'Delay ' + Math.round(lat) + ' s' : '', td = $('t-dur');
+    if (td.textContent !== t) td.textContent = t;
+  }
+  // 10. The streamer switches game/category while you watch: 'Category changed: Elden Ring' (from the 2-min refresh).
+  function gameChange(it, g) { if (g && it.game && g !== it.game) toast('Category changed: ' + g, 3500); }
 
   // ================= start =================
   setTimeout(() => { if (CFG.advancedPlayer) loadTwitchJS().catch(() => {}); else loadHls().catch(() => {}); }, 1200); // ready before the first stream is opened

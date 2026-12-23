@@ -1,172 +1,172 @@
 {
-  "updated": "2026-12-22T19:50:00Z",
-  "metrics": [
-    {
-      "key": "pauses",
-      "label": "Pauses per 10 min",
-      "now": 4.1,
-      "before": 6.8,
-      "unit": "",
-      "better": "down"
-    },
-    {
-      "key": "start",
-      "label": "Time to picture",
-      "now": 9.2,
-      "before": 20.0,
-      "unit": "s",
-      "better": "down"
-    },
-    {
-      "key": "top",
-      "label": "At top quality",
-      "now": 57,
-      "before": 13,
-      "unit": "%",
-      "better": "up"
-    },
-    {
-      "key": "failed",
-      "label": "Failed starts",
-      "now": 17,
-      "before": 82,
-      "unit": "%",
-      "better": "down"
-    }
-  ],
-  "watched": {
-    "now": 327,
-    "before": 480
+ "updated": "2026-12-22T19:50:00Z",
+ "metrics": [
+  {
+   "key": "pauses",
+   "label": "Pauses per 10 min",
+   "now": 4.1,
+   "before": 6.8,
+   "unit": "",
+   "better": "down"
   },
-  "days": [
-    {
-      "d": "2026-12-10",
-      "min": 73,
-      "pauses": 17.7
-    },
-    {
-      "d": "2026-12-11",
-      "min": 90,
-      "pauses": 7.1
-    },
-    {
-      "d": "2026-12-12",
-      "min": 21,
-      "pauses": 0.5
-    },
-    {
-      "d": "2026-12-14",
-      "min": 152,
-      "pauses": 0.3
-    },
-    {
-      "d": "2026-12-15",
-      "min": 145,
-      "pauses": 8.8
-    },
-    {
-      "d": "2026-12-16",
-      "min": 55,
-      "pauses": 1.5
-    },
-    {
-      "d": "2026-12-17",
-      "min": 62,
-      "pauses": 15.6
-    },
-    {
-      "d": "2026-12-18",
-      "min": 58,
-      "pauses": 0.9
-    },
-    {
-      "d": "2026-12-19",
-      "min": 53,
-      "pauses": 0.8
-    },
-    {
-      "d": "2026-12-21",
-      "min": 87,
-      "pauses": 2.1
-    },
-    {
-      "d": "2026-12-22",
-      "min": 12,
-      "pauses": 0.9
-    }
-  ],
-  "live": [
-    {
-      "text": "App 12-23 b",
-      "state": "live"
-    },
-    {
-      "text": "Relay 12-23 a",
-      "state": "live on the Mac"
-    },
-    {
-      "text": "Server 12-22",
-      "state": "live"
-    }
-  ],
-  "wins": [
-    {
-      "date": "2026-12-23",
-      "text": "10 QoL extras",
-      "result": "measuring",
-      "state": "Live",
-      "part": "App",
-      "v": "12-23 b",
-      "measured": false
-    },
-    {
-      "date": "2026-12-23",
-      "text": "Leaner relay",
-      "result": "measuring",
-      "state": "Live",
-      "part": "Relay",
-      "v": "12-23 a",
-      "measured": false
-    },
-    {
-      "date": "2026-12-22",
-      "text": "Lighter 1st pic",
-      "result": "measuring",
-      "state": "Live",
-      "part": "App",
-      "v": "12-22 h",
-      "measured": false
-    },
-    {
-      "date": "2026-12-22",
-      "text": "Gave-up starts",
-      "result": "measuring",
-      "state": "Live",
-      "part": "App",
-      "v": "12-22 g",
-      "measured": false
-    },
-    {
-      "date": "2026-12-22",
-      "text": "Faster pieces",
-      "result": "measuring",
-      "state": "Live",
-      "part": "App",
-      "v": "12-22 f",
-      "measured": false
-    },
-    {
-      "date": "2026-12-22",
-      "text": "Lighter starts",
-      "result": "measuring",
-      "state": "Live",
-      "part": "App",
-      "v": "12-22 d",
-      "measured": false
-    }
-  ],
-  "next": {
-    "text": "Quicker Mac src",
-    "why": "start 818: 2.6 s for the Mac to get Twitch's stream address and 3 s to encode the first piece, before any download"
+  {
+   "key": "start",
+   "label": "Time to picture",
+   "now": 9.2,
+   "before": 20.0,
+   "unit": "s",
+   "better": "down"
+  },
+  {
+   "key": "top",
+   "label": "At top quality",
+   "now": 57,
+   "before": 13,
+   "unit": "%",
+   "better": "up"
+  },
+  {
+   "key": "failed",
+   "label": "Failed starts",
+   "now": 17,
+   "before": 82,
+   "unit": "%",
+   "better": "down"
   }
+ ],
+ "watched": {
+  "now": 327,
+  "before": 480
+ },
+ "days": [
+  {
+   "d": "2026-12-10",
+   "min": 73,
+   "pauses": 17.7
+  },
+  {
+   "d": "2026-12-11",
+   "min": 90,
+   "pauses": 7.1
+  },
+  {
+   "d": "2026-12-12",
+   "min": 21,
+   "pauses": 0.5
+  },
+  {
+   "d": "2026-12-14",
+   "min": 152,
+   "pauses": 0.3
+  },
+  {
+   "d": "2026-12-15",
+   "min": 145,
+   "pauses": 8.8
+  },
+  {
+   "d": "2026-12-16",
+   "min": 55,
+   "pauses": 1.5
+  },
+  {
+   "d": "2026-12-17",
+   "min": 62,
+   "pauses": 15.6
+  },
+  {
+   "d": "2026-12-18",
+   "min": 58,
+   "pauses": 0.9
+  },
+  {
+   "d": "2026-12-19",
+   "min": 53,
+   "pauses": 0.8
+  },
+  {
+   "d": "2026-12-21",
+   "min": 87,
+   "pauses": 2.1
+  },
+  {
+   "d": "2026-12-22",
+   "min": 12,
+   "pauses": 0.9
+  }
+ ],
+ "live": [
+  {
+   "text": "App 12-23 b",
+   "state": "live"
+  },
+  {
+   "text": "Relay 12-23 a",
+   "state": "live on the Mac"
+  },
+  {
+   "text": "Server 12-22",
+   "state": "live"
+  }
+ ],
+ "wins": [
+  {
+   "date": "2026-12-23",
+   "text": "10 more QoL",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "App",
+   "v": "12-23 c",
+   "measured": false
+  },
+  {
+   "date": "2026-12-23",
+   "text": "10 QoL extras",
+   "result": "measuring",
+   "state": "Live",
+   "part": "App",
+   "v": "12-23 b",
+   "measured": false
+  },
+  {
+   "date": "2026-12-23",
+   "text": "Leaner relay",
+   "result": "measuring",
+   "state": "Live",
+   "part": "Relay",
+   "v": "12-23 a",
+   "measured": false
+  },
+  {
+   "date": "2026-12-22",
+   "text": "Lighter 1st pic",
+   "result": "measuring",
+   "state": "Live",
+   "part": "App",
+   "v": "12-22 h",
+   "measured": false
+  },
+  {
+   "date": "2026-12-22",
+   "text": "Gave-up starts",
+   "result": "measuring",
+   "state": "Live",
+   "part": "App",
+   "v": "12-22 g",
+   "measured": false
+  },
+  {
+   "date": "2026-12-22",
+   "text": "Faster pieces",
+   "result": "measuring",
+   "state": "Live",
+   "part": "App",
+   "v": "12-22 f",
+   "measured": false
+  }
+ ],
+ "next": {
+  "text": "Quicker Mac src",
+  "why": "start 818: 2.6 s for the Mac to get Twitch's stream address and 3 s to encode the first piece, before any download"
+ }
 }
