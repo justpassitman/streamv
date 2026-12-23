@@ -16,7 +16,7 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 | 7 Accounts and settings | 7 | live in app 2026-12-23 h |
 | 8 Navigation, focus and readability | 8 | working |
 | 9 Connection, Mac relay status and errors (app side) | 9 | live in app 2026-12-23 k |
-| 10 Sound, battery, display-off and notices | 10 | working |
+| 10 Sound, battery, display-off and notices | 10 | live in app 2026-12-23 m |
 
 ## Improvements by area
 (filled in as each agent reports)
@@ -80,3 +80,15 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 8. Live now cards: 'NEW' on streams started less than 10 min ago
 9. Live now cards: the stream's title
 10. Following rows: 'Watched: 2 days ago' instead of 'Offline' for channels you watched
+
+### Area 10: Sound, battery, display-off and notices (live in app 2026-12-23 m)
+1. Readable notice times: a notice stays at least 1 s + 60 ms per character (max 10 s)
+2. Notices don't erase each other: an important notice cut off by a short one ('Volume 25%') comes back for the rest of its time
+3. Notices missed while the display was off come back: 'While the display was off (4 min): …'
+4. Volume bar and limits: 'Volume 5% ■□□□□□□□□□ · lowest (Mute for silence)', '· Vol+ again: boost', '· maximum'
+5. Fast volume: from the 3rd quick press in a row, steps of 10% instead of 5% (streams still start at 20%)
+6. Menu left untouched 15 min: refreshes every 10 min instead of 2 (battery, data); the first press brings back 2 min
+7. 'Sound: muted' in the corner while muted and the controls are hidden
+8. Accounts > Player 'Display off: Keep video / Sound only' (default Keep video): sound only 15 s after the display goes off, video back when it's on
+9. Device battery notices at 20% and 10% (where the browser tells it), with the Audio only hint
+10. Data notices: 'Data used by this stream: 250 MB', 500 MB, 1 GB, 2 GB…
