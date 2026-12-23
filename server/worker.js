@@ -46,6 +46,7 @@ async function pushRelayUpdate(env, force, asked) { // asked: /relay/notify (no 
   // each StreamLens close calls this: GitHub and Pages are read at most every 10 min (12-23 t), unless forced
   const chk = await env.DB.prepare("SELECT v FROM meta WHERE k = 'relayCheckAt'").first();
   if (!force && !asked && chk && Date.now() - +chk.v < 600000) return;
+  if ((force || asked) && chk && Date.now() - +chk.v < 60000) return; // anyone can call /relay/notify: at most one push a minute to the Macs (12-23 review)
   await note('relayCheckAt', Date.now());
   const v = await publishedRelayVersion();
   if (!v) { await note('cronLastError', 'no version'); return; }
@@ -235,6 +236,8 @@ export default {
       const H = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': '*', 'Cache-Control': 'no-store' };
       const mm = url.pathname.match(/^\/hub\/([A-Z2-9]{6,12})(\/.*)$/);
       if (!mm || req.method !== 'GET') return new Response('bad request', { status: 400, headers: H });
+      // a registered relay only (12-23 review: any code created a Durable Object); same 503 as an offline Mac
+      if (!(await env.DB.prepare('SELECT 1 FROM relays WHERE code = ?').bind(mm[1]).first())) return new Response('unknown relay', { status: 503, headers: H });
       const stub = env.HUB.get(env.HUB.idFromName(mm[1]));
       // the hub restarting (each server deploy resets it) threw here: a 500 without CORS headers, which the
       // glasses see as a network failure; a 503 is the same 'Mac not reachable now' as an offline hub
@@ -251,13 +254,16 @@ export default {
       const ok = /^[A-Z2-9]{6,12}$/.test(code) && await env.DB.prepare('SELECT code FROM relays WHERE code = ?').bind(code).first();
       if (!ok) return new Response('unknown relay code', { status: 403, headers: H });
       if (url.pathname === '/sample') {
-        const row = await env.DB.prepare("SELECT data FROM reports WHERE id = ? AND app = 'relay' AND label = 'sample'").bind(+url.searchParams.get('id') || 0).first();
-        let d = {}; try { d = JSON.parse(row ? row.data : '{}'); } catch (e) { /* bad row */ }
-        const b64 = d.code === code ? d[url.searchParams.get('w') === 'ref' ? 'ref' : 'jpg'] : '';
-        if (!b64) return new Response('no picture', { status: 404, headers: H });
-        return new Response(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), { headers: { ...H, 'Content-Type': 'image/jpeg' } });
+        // 12-23 review (measured): parsing the whole row + Uint8Array.from(atob, cb) took 14-16 ms of the 10 ms CPU limit:
+        // the picture is extracted in SQL and decoded with a plain loop
+        const w = url.searchParams.get('w') === 'ref' ? '$.ref' : '$.jpg';
+        const row = await env.DB.prepare("SELECT json_extract(data, ?) AS b FROM reports WHERE id = ? AND app = 'relay' AND label = 'sample' AND json_valid(data) AND json_extract(data, '$.code') = ?").bind(w, +url.searchParams.get('id') || 0, code).first();
+        const b64 = row && row.b; if (!b64) return new Response('no picture', { status: 404, headers: H });
+        const bin = atob(b64), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return new Response(out, { headers: { ...H, 'Content-Type': 'image/jpeg' } });
       }
-      const rows = (await env.DB.prepare("SELECT id, ts, data FROM reports WHERE app = 'relay' AND label = 'sample' ORDER BY id DESC LIMIT 30").all()).results || [];
+      // only the small fields, this relay's rows, from SQL (12-23 review: 30 full rows with their pictures, ~12 MB, were parsed)
+      const rows = (await env.DB.prepare("SELECT id, ts, json_object('code', json_extract(data, '$.code'), 'tier', json_extract(data, '$.tier'), 'src', json(json_extract(data, '$.src')), 'kbps', json_extract(data, '$.kbps'), 'ssim', json_extract(data, '$.ssim'), 'psnr', json_extract(data, '$.psnr'), 'v', json_extract(data, '$.v'), 'ref', json_extract(data, '$.ref') IS NOT NULL) AS data FROM reports WHERE app = 'relay' AND label = 'sample' AND json_valid(data) AND json_extract(data, '$.code') = ? ORDER BY id DESC LIMIT 30").bind(code).all()).results || [];
       const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
       let html = '<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>StreamLens quality samples</title><style>body{background:#05070d;color:#cfe8ff;font:14px system-ui;margin:12px}h1{font-size:18px;color:#1ea7ff}.s{margin:0 0 22px}.p{display:flex;gap:6px;flex-wrap:wrap}.p div{flex:1;min-width:280px}img{width:100%;display:block;border:1px solid #1ea7ff44}small{color:#8aa}</style><h1>StreamLens quality samples</h1><p><small>Left: the picture the Mac\'s encoder was given. Right: the same picture as sent to the glasses. SSIM 1.0 = identical.</small></p>';
       for (const r of rows) {
