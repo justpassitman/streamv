@@ -180,8 +180,6 @@
   /* QoL 12-23: the time, top right of the player (left of the R/D chip) */
   #p-clock{margin-left:auto;flex:none;font-size:15px;color:#adadb8;white-space:nowrap;padding-top:2px}
   #p-clock b{color:#fff;font-weight:600;margin-left:5px}
-  /* QoL round 5 · area 1 */
-  /* @qol5-css-1 */
   /* QoL round 5 · area 2: search (✕ beside a recent search, next-letter hints, ★ in results) */
   .sugline2{flex:none;display:flex;gap:6px}
   .sugline2 .sug:first-child{flex:1;min-width:0}
@@ -704,6 +702,16 @@
   :root[data-season=winter] .sbg .gnd::before{height:18px;right:0; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='18'%3E%3Cpath d='M0 10 Q18 2 38 8 T80 6 T120 9 T150 7 V18 H0Z' fill='%23e8f8ff' fill-opacity='.85'/%3E%3C/svg%3E") repeat-x 0 0/150px 18px}
   :root[data-season=winter] .sbg .gnd::after{height:100%;right:0;top:-554px;bottom:auto;height:600px;opacity:.5; background:radial-gradient(70px 70px at 0 0,rgba(191,233,255,.35),transparent),radial-gradient(70px 70px at 100% 0,rgba(191,233,255,.35),transparent)}
 
+  /* @qol5-css-1 QoL round 5 · area 1: home menu */
+  .home-upd{padding:0 2px}
+  .home-end .big-btn.top{flex:none;padding:0 20px}
+  .cw-row{flex:none;display:flex;align-items:center;gap:8px}
+  .cw-row .vrow{flex:1;min-width:0}
+  .cw-x{flex:none;width:44px;padding:0;display:flex;align-items:center;justify-content:center}
+  .cw-x svg{width:20px;height:20px}
+  .wcard .tag.wnew{left:7.5%;top:calc(9% + 26px);background:var(--y);color:#000}
+  .wcard .ov .text{min-width:0}
+  .wcard .ov .t3{font-size:12px;margin-top:1px}
 </style>
 </head>
 <body>
@@ -1303,6 +1311,7 @@
     const t = el('div', 'text');
     t.appendChild(el('div', 't1', it.name + (it.viewers != null ? ' · ' + compact(it.viewers) : '')));
     t.appendChild(el('div', 't2', [it.game, it.started ? uptime(it.started) : ''].filter(Boolean).join(' · ') || it.title || ''));
+    wheelExtras(th, t, it); // QoL 5.1 (8, 9)
     ov.appendChild(t); th.appendChild(ov);
     b.appendChild(th);
     b.setAttribute('aria-label', it.name + ', ' + (it.title || '') + (it.game ? ', ' + it.game : ''));
@@ -1625,7 +1634,7 @@
     const box = $('home-feed'), seq = ++homeSeq;
     homeStamp = Date.now();
     const hadFocus = $('screen-home').contains(document.activeElement) && document.activeElement !== $('home-search');
-    if (!box.children.length) skeletons(box, 2);
+    if (!box.children.length && !homeFromCache(box)) skeletons(box, 2); // QoL 5.1 (2)
     const signedIn = !!(twReady() && auth && auth.user);
     const favs = kickFavs();
     const [live, all, top, kicks] = await Promise.allSettled([
@@ -1671,6 +1680,7 @@
 
     const resume = store.get('recentVods', []).filter((r) => getPos(r.vid) >= 30).slice(0, 4);
     if (resume.length) { section(box, 'Continue watching', resume.length); resume.forEach((v) => { const b = vodRow(v, playVod), left = v.seconds ? v.seconds - getPos(v.vid) : 0; if (left > 60) { const t2 = b.querySelector('.t2'); if (t2) t2.textContent = 'Left: ' + fmtLeft(left) + (t2.textContent ? ' · ' + t2.textContent : ''); } box.appendChild(b); }); }
+    if (resume.length) resumeExtras(box, resume); // QoL 5.1 (6, 7)
 
     recentSection(box, liveAll); // QoL 12-23 d (1)
     if (!twReady()) notice(box, 'Twitch is not set up yet', 'Add your Twitch Client ID to config.js (see README).');
@@ -1691,6 +1701,7 @@
       off.forEach((c) => { const b = channelRow(c, 'Offline', openChannel); b.dataset.k = 'f' + itKey(c); box.appendChild(b); });
     }
     backToBtn(); liveAlerts(liveAll); liveOrder = liveAll; // QoL 12-23 b (1)
+    homeAfter(box, orbItems, liveAll, off, live.status === 'fulfilled'); // QoL 5.1 (2, 3, 5, 10)
     requestAnimationFrame(turnWheels);
     if (!favs.length && !twReady()) notice(box, 'Kick', 'Search a Kick channel name and add it to your favorites.');
     if (view === 'home' && (hadFocus || !$('screen-home').contains(document.activeElement) || document.activeElement === $('home-search'))) {
@@ -4563,7 +4574,94 @@
   }
 
   // ===== QoL round 5 · area 1: Home menu (agent 1) =====
-  // @qol5-js-1
+  // @qol5-js-1 ================= Quality of life, round 5 · area 1: the home menu (12-23) =================
+  // 2. Instant menu at opening: the last menu (favorites + Live now, at most 30 min old) shows at once, marked
+  //    'Updated: 4 minutes ago · refreshing', until Twitch/Kick answer (before: empty cards for several seconds).
+  const homeCacheIt = (x) => { const o = Object.assign({}, x); delete o.src; delete o.ended; return o; }; // no stale stream address
+  function homeSave(orbs, live) { store.set('homeCache', { t: Date.now(), orbs: orbs.slice(0, 30).map(homeCacheIt), live: live.slice(0, 30).map(homeCacheIt) }); }
+  function homeFromCache(box) {
+    const c = store.get('homeCache', null); if (!c || !(Date.now() - c.t < 30 * 60000) || !(c.orbs.length || c.live.length)) return false;
+    box.appendChild(el('div', 'ch-sub home-upd', 'Updated: ' + ago(new Date(c.t).toISOString()) + ' · refreshing…'));
+    if (c.orbs.length) { const o = el('div', 'orbs'); c.orbs.forEach((it) => { const b = orb(it); b.dataset.k = 'o' + itKey(it); o.appendChild(b); }); box.appendChild(o); }
+    const n = section(box, 'Live now', c.live.length, true); if (c.live.length) wheel(box, c.live, 'live', n);
+    requestAnimationFrame(turnWheels); return true;
+  }
+  // 3 + 5. End of the menu: 'Refresh · updated 14:32' (reloads now, keeps your place, says how many are live) and
+  //    'Top' (back to the favorites at the top: the Following list can be long to swipe back up).
+  function homeEnd(box) {
+    const r = el('div', 'btn-row home-end');
+    const rb = bigButton(r, 'grey', 'Refresh · updated ' + hhmm(new Date()), 'refresh', async () => {
+      if (rb._busy) return; rb._busy = true; rb.querySelector('span').textContent = 'Refreshing…'; // not disabled: focus stays on it
+      await loadHome(); toast('Menu updated: ' + liveOrder.length + ' live', 2000);
+    });
+    rb.dataset.k = 'zrefresh';
+    const tb = bigButton(r, 'grey top', 'Top', null, () => { box.scrollTop = 0; defaultFocus(); }); tb.dataset.k = 'ztop';
+    box.appendChild(r);
+  }
+  // 4. Screen back on after more than 2 min: the menu refreshes at once (the 2-min timer sleeps while the screen is
+  //    off, so the menu showed old live channels for up to 2 more minutes).
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && view === 'home' && Date.now() - homeStamp > 120000) loadHome(); });
+  // 6 + 7. Continue watching: each video says whose it is ('TestChan · Left: 38 min · …'), and ✕ beside it removes it
+  //    from the list (a video you won't finish stayed there until it was pushed out by 12 newer ones).
+  function resumeExtras(box, resume) {
+    const rows = Array.from(box.querySelectorAll(':scope > .vrow')).slice(-resume.length);
+    rows.forEach((b, i) => {
+      const v = resume[i], t2 = b.querySelector('.t2'); if (!v) return;
+      if (t2 && v.name) t2.textContent = v.name + (t2.textContent ? ' · ' + t2.textContent : '');
+      b.dataset.k = 'c' + v.vid;
+      const w = el('div', 'cw-row'); b.replaceWith(w); w.appendChild(b);
+      const x = el('button', 'chip cw-x'); x.type = 'button'; x.innerHTML = ICON.clear; x.dataset.k = 'x' + v.vid;
+      x.setAttribute('aria-label', 'Remove from Continue watching: ' + (v.title || v.name || ''));
+      x.addEventListener('click', () => {
+        store.set('recentVods', store.get('recentVods', []).filter((r) => r.vid !== v.vid));
+        const sec = Array.from(box.querySelectorAll('.section')).find((s) => s.textContent.startsWith('Continue watching'));
+        const nx = [w.nextElementSibling, w.previousElementSibling].find((e) => e && e.classList.contains('cw-row'));
+        w.remove(); toast('Removed from Continue watching: ' + (v.title || v.name || ''), 2500);
+        const left = box.querySelectorAll('.cw-row').length; if (sec) { if (left) sec.querySelector('.count').textContent = String(left); else sec.remove(); }
+        if (nx) focusEl(nx.querySelector('.vrow')); else defaultFocus();
+      });
+      w.appendChild(x);
+    });
+  }
+  // 8 + 9. Live now cards: 'NEW' on a stream that started less than 10 min ago (as on the favorites' orbs), and the
+  //    stream's title on the card (it only showed name, viewers, game and uptime: the title says what is happening).
+  function wheelExtras(th, t, it) {
+    if (it.started && Date.now() - tparse(it.started) < 10 * 60000) th.appendChild(el('span', 'tag wnew', 'NEW'));
+    if (it.title && it.title !== t.lastChild.textContent) t.appendChild(el('div', 't3', it.title));
+  }
+  // 10. Following: a channel you watched says when ('Watched: 2 days ago' instead of 'Offline'), so the channels you
+  //    really watch stand out in a long list. Counted on this device while a stream plays (per channel login).
+  setInterval(() => {
+    if (view !== 'player' || !current || !current.login || document.hidden || !isPlaying()) return;
+    const w = store.get('lastWatch', {}); w[current.pf + ':' + String(current.login).toLowerCase()] = Date.now();
+    const ks = Object.keys(w); if (ks.length > 300) ks.sort((a, b) => w[a] - w[b]).slice(0, ks.length - 300).forEach((k) => delete w[k]);
+    store.set('lastWatch', w);
+  }, 30000);
+  function followWatched(box, off) {
+    const w = store.get('lastWatch', {}), rows = new Map(Array.from(box.querySelectorAll('.row[data-k^="f"]')).map((b) => [b.dataset.k, b]));
+    off.forEach((c) => { const t = w[c.pf + ':' + String(c.login || '').toLowerCase()], b = rows.get('f' + itKey(c)), s = b && b.querySelector('.side'); if (b) b._w = t || 0; if (t && s) s.textContent = 'Watched: ' + ago(new Date(t).toISOString()); });
+    followOrder(box, off.map((c) => rows.get('f' + itKey(c))).filter(Boolean));
+  }
+  // 1. Following order: a chip on the Following list switches 'Order: A–Z' (as before) / 'Order: Last watched'
+  //    (the channels you watched most recently first, from 10), remembered.
+  const FOLLOW_ORDERS = [{ v: 'az', l: 'A–Z' }, { v: 'watched', l: 'Last watched' }];
+  function followOrder(box, rows) {
+    const sec = Array.from(box.querySelectorAll('.section')).find((s) => s.textContent.startsWith('Following'));
+    if (!sec || rows.length < 2) return;
+    const chips = el('div', 'chips'), c = el('button', 'chip'); c.type = 'button'; c.dataset.k = 'zorder'; chips.appendChild(c); sec.after(chips);
+    const put = () => {
+      const o = optOf(FOLLOW_ORDERS, 'followOrder'); c.textContent = 'Order: ' + o.l;
+      const sorted = o.v === 'watched' ? rows.slice().sort((a, b) => (b._w - a._w) || rows.indexOf(a) - rows.indexOf(b)) : rows;
+      let at = chips; sorted.forEach((r) => { at.after(r); at = r; });
+    };
+    c.addEventListener('click', () => { store.set('followOrder', (FOLLOW_ORDERS.indexOf(optOf(FOLLOW_ORDERS, 'followOrder')) + 1) % FOLLOW_ORDERS.length); put(); focusEl(c); });
+    put();
+  }
+  // after every menu build (loadHome): save it for the next opening (2), Following times and order (10, 1), the end row (3, 5)
+  function homeAfter(box, orbs, live, off, ok) {
+    if (ok) homeSave(orbs, live); // a failed load doesn't overwrite the last good menu
+    followWatched(box, off); homeEnd(box);
+  }
   // ===== QoL round 5 · area 2: Search and keyboard (agent 2) =====
   //  1. Recent searches: a ✕ beside each one removes it (a typo stayed in the list of 10 before).
   //  2. A recent search that names one of your channels live now shows LIVE + its game; a pinch opens that channel.
