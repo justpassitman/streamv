@@ -8,7 +8,7 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 | Area | Agent | Status |
 |---|---|---|
 | 1 Home menu | 1 | working |
-| 2 Search and keyboard | 2 | working |
+| 2 Search and keyboard | 2 | live in app 2026-12-23 i |
 | 3 Player controls and on-screen info | 3 | working |
 | 4 Live watching | 4 | working |
 | 5 Past broadcasts and videos | 5 | working |
@@ -32,3 +32,15 @@ tested in the agent's branch, not merged yet), **idea** (found, not built).
 8. Clear watch history (Continue watching, Recently watched, Back to), with counts; watch time and favorites kept
 9. Clear search history, with count, and 'Stored on the glasses: N KB'
 10. Check for update: 'up to date (12-23 g)' or 'Update ready: … · pinch to load it'
+
+### Area 2: Search and keyboard (live in app 2026-12-23 i)
+1. Remove one recent search: a ✕ beside each recent search deletes it
+2. Live recent searches: a recent search that is live now shows LIVE and its game, and opens the channel
+3. Undo Clear: after Clear, Delete on the empty box brings the text back
+4. Next-letter hints: keys that continue a channel name you know are underlined in the theme colour
+5. Layout key AZ / QW: switches the keyboard between AZERTY (default) and QWERTY, remembered
+6. Exact match first: the channel named exactly what you typed comes first in results, then live ones
+7. Live info in results: viewers and 'Live: 1h 2m · title' for live channels (one Twitch request)
+8. Marks in results: ★ for favorites, 'Following · …' for followed channels
+9. More results: loads 20 more Twitch channels at a time, up to 100
+10. Categories in results: matching Twitch categories; opening one lists its live channels (your 'Popular in' language), pinch to play
