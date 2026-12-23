@@ -187,7 +187,8 @@
   /* QoL round 5 · area 3 */
   /* @qol5-css-3 */
   /* QoL round 5 · area 4 */
-  /* @qol5-css-4 */
+  /* the ad-break line on a direct Twitch stream (QoL 5 area 4, 4): top right, under the clock, also with the controls hidden */
+  #lw-ad{position:absolute;top:78px;right:14px;z-index:5;padding:5px 10px;background:#000;color:var(--bl,#7fd8ff);font-family:var(--font,inherit);font-size:15px;font-weight:700;letter-spacing:.5px;pointer-events:none}
   /* QoL round 5 · area 5 */
   /* @qol5-css-5 */
   /* QoL round 5 · area 6 */
@@ -4212,6 +4213,7 @@
     sub.appendChild(el('span', 'lv', 'LIVE'));
     const up = it.started ? uptime(it.started) : '';
     sub.appendChild(document.createTextNode(' ' + it.name + (it.viewers != null ? ' · ' + compact(it.viewers) + ' viewers' : '') + (up ? ' · live for ' + up : '') + (it.game ? ' · ' + it.game : '')));
+    lwSeen(it); // QoL 5 area 4 (1, 3): title changed / stream restarted
   }
   // Is this channel live right now? true / false, or null when it can't be told (signed out, no answer).
   async function liveNow(it) {
@@ -4254,6 +4256,7 @@
       // favorites only here (the menu also sees followed channels); what the menu learnt about the others is kept
       const favSet = new Set(favIds), fresh = rows.filter((x) => favSet.has(x.id) && x.id !== it.id && liveKnown && !liveKnown.has('tw:' + x.id));
       liveToast(fresh);
+      lwJumpOffer(fresh); // QoL 5 area 4 (9): ⏭ plays it
       if (liveKnown) rows.forEach((x) => liveKnown.add('tw:' + x.id));
     } catch (e) { /* offline or signed out: next time */ }
   }, 120000);
@@ -4346,6 +4349,7 @@
   //    favorites, most viewers first, wraps around), without going back to the menu; 'Offline now' offers it too.
   const sameCh = (a, b) => !!a && !!b && a.pf === b.pf && ((!!a.id && a.id === b.id) || (!!a.login && a.login === b.login));
   function nextLive(it) {
+    const j = lwJumpTo(it); if (j) return j; // QoL 5 area 4 (9)
     const L = liveOrder.filter((x) => x.live !== false); if (!L.length) return null;
     const nx = L[(L.findIndex((x) => sameCh(x, it)) + 1) % L.length];
     return sameCh(nx, it) ? null : nx;
@@ -4355,7 +4359,7 @@
     const it = current, nx = it && nextLive(it);
     if (!nx) { toast('Next live: none of your other channels is live', 2500); return; }
     toast('Next live: ' + nx.name + (nx.game ? ' · ' + nx.game : ''), 2000);
-    noteLeft(); startPlayer(Object.assign({}, nx)); // 'Back to' in the menu still reaches the one you left
+    lwPlayNext(it, nx); // QoL 5 area 4 (10): skips one that went offline; 'Back to' in the menu still reaches the one you left
   });
   // 2. Replay speed (videos): 1× → 1.25× → 1.5× → 2×, remembered. If the video can't keep up at that speed (2 pauses
   //    within a minute: the link or the Mac's encoder is too slow for it), this video steps down one speed and says so.
@@ -4521,7 +4525,7 @@
   // 9. A live stream that ended: the next live channel starts by itself after 10 s (any press stays).
   function autoNextLive(it, nx) {
     countdown(it, (n) => 'Offline now: ' + it.name + ' ended the stream. Next live in ' + n + ' s: ' + nx.name + ' · press anything to stay',
-      () => startPlayer(Object.assign({}, nx)),
+      () => lwPlayNext(it, nx), // QoL 5 area 4 (10)
       () => setPlayerMsg('Offline now: ' + it.name + ' ended the stream. ⟲ opens its replay, ⏭ plays ' + nx.name + ', Back goes to the menu.'));
   }
   // 10. ⏭ on a video: the channel's next broadcast (the following one), any time, not only at the end.
@@ -4548,7 +4552,119 @@
   // ===== QoL round 5 · area 3: Player controls and on-screen info (agent 3) =====
   // @qol5-js-3
   // ===== QoL round 5 · area 4: Live watching (agent 4) =====
-  // @qol5-js-4
+  // Per live stream (lw): what the live line showed last (1-3), seconds really watched (6), the 'Live now' channel
+  // that ⏭ plays (9), the checks for a stream that stopped (5, 8).
+  const lw = { key: '', seen: '', title: '', game: '', started: '', up: '', watched: 0, endKey: '', jump: null, stallChk: 0, back: 0, backN: 0, ad: '' };
+  // 1. Title changed while you watch: 'Title changed: …' (with the new category when it changed at the same time),
+  //    from the 2-min refresh (no extra request). 3. The streamer restarted the stream (new start time): 'New stream:
+  //    name restarted the stream' (the uptime starts again). Called by liveSub, which every live-line update goes through.
+  function lwSeen(it) {
+    const k = chKey(it), t = it.title || '', st = it.started || '';
+    if (k === lw.seen && !it.ended) {
+      const gameNew = !!it.game && !!lw.game && it.game !== lw.game;
+      if (t && lw.title && t !== lw.title) toast('Title changed: ' + (t.length > 90 ? t.slice(0, 88) + '…' : t) + (gameNew ? ' · Category: ' + it.game : ''), 5000);
+      else if (st && lw.started && tparse(st) - tparse(lw.started) > 60000) toast('New stream: ' + it.name + ' restarted the stream', 4000);
+    }
+    Object.assign(lw, { seen: k, title: t || lw.title, game: it.game || lw.game, started: st || lw.started });
+  }
+  // 4. Ad break on a direct Twitch stream (the Mac relay's Turbo login has none): 'Ad break: 25 s left', from the
+  //    stream's own ad markers (#EXT-X-DATERANGE twitch-stitched-ad) and the time of the piece playing.
+  function adLeft() {
+    const it = current;
+    if (!it || it.vod || it.viaRelay || it.pf !== 'tw' || !hls || view !== 'player') return 0;
+    try {
+      const lv = hls.levels[hls.currentLevel >= 0 ? hls.currentLevel : hls.loadLevel], dr = lv && lv.details && lv.details.dateRanges, now = +hls.playingDate;
+      if (!dr || !now) return 0;
+      const ads = Object.keys(dr).map((id) => dr[id]).filter((d) => /stitched-ad/i.test((d.class || (d.attr && d.attr.CLASS) || '') + ' ' + d.id) && d.startDate && d.duration > 0)
+        .map((d) => [+d.startDate, +d.startDate + d.duration * 1000]).sort((a, b) => a[0] - b[0]);
+      let end = 0;
+      for (const [s, e] of ads) { if (end ? s <= end + 1000 : s <= now && e > now) end = Math.max(end, e); } // one break = ads back to back
+      return end > now ? Math.ceil((end - now) / 1000) : 0;
+    } catch (e) { return 0; }
+  }
+  function adTick() {
+    const s = adLeft(); let b = $('lw-ad');
+    const t = s ? 'Ad break: ' + (s >= 60 ? fmtTime(s) : s + ' s') + ' left' : '';
+    if (t === lw.ad) return;
+    if (t && !lw.ad) fbError(['adBreak', 0, '', 0, s]);
+    lw.ad = t;
+    if (!b) { b = el('div'); b.id = 'lw-ad'; $('screen-player').appendChild(b); }
+    b.textContent = t; b.hidden = !t;
+  }
+  // 5. A live stream that stops (stalled 8 s) is checked at once: when the channel went offline, 'Stream ended' comes
+  //    within seconds (it waited 25-30 s for a reconnect before). At most one check per 30 s; a stream that started
+  //    less than 3 min ago is left to the usual reconnect (Twitch can list it late).
+  function stallCheck(now) {
+    const it = playingIt;
+    if (!it || it !== current || it.vod || it.ended || !twp || reloading || link.down || view !== 'player') return;
+    const v = curVideo(); if (!v || (v.paused && !smooth.holding)) return; // a pause you asked for is not a stall (a hold for reserve is)
+    const stalled = (stallSince && now - stallSince > 8000) || (lastProgress && now - lastProgress > 10000);
+    if (!stalled || now - lw.stallChk < 30000 || (it.started && now - tparse(it.started) < 180000)) return;
+    lw.stallChk = now; endedOr(it, () => {});
+  }
+  // 6. When a live stream ends, the top line says how long it lasted and how long you watched it ('Ended · Lasted:
+  //    4h 12m · You watched: 35 min'); 7. with the channel's next scheduled stream when it has one (Twitch schedule).
+  async function endedLine(it) {
+    const sub = $('p-sub'), parts = ['Ended'];
+    if (it.started) parts.push('Lasted: ' + uptime(it.started));
+    if (lw.watched >= 60) parts.push('You watched: ' + fmtLeft(lw.watched));
+    sub.textContent = ''; sub.appendChild(el('span', 'lv', parts.shift())); sub.appendChild(document.createTextNode(' ' + it.name + ' · ' + parts.join(' · ')));
+    if (it.pf !== 'tw' || !it.id || !auth || !twReady()) return;
+    const tmp = el('div'); await nextScheduled(it.id, tmp, chSeq);
+    if (current === it && it.ended && tmp.textContent) sub.appendChild(document.createTextNode(' · ' + tmp.textContent));
+  }
+  // 8. Back live: after 'Stream ended', while you stay on it, the channel is checked every minute (30 min at most);
+  //    when the streamer is back (a crash, a restart) the stream starts again by itself: 'Back live: name'.
+  async function backLiveCheck(it, now) {
+    if (!lw.back || now - lw.back < 60000 || lw.backN >= 30 || document.hidden) return;
+    lw.back = now; lw.backN++;
+    if (await liveNow(it) !== true || current !== it || !it.ended || view !== 'player') return;
+    if (it.pf === 'tw' && it.id) { try { const d = await twChannelLive(it.id); if (d) Object.assign(it, { title: d.title || it.title, game: d.game || it.game, viewers: d.viewers, started: d.started || it.started }); } catch (e) { /* the 2-min refresh */ } }
+    if (current !== it || !it.ended) return;
+    toast('Back live: ' + it.name + (it.game ? ' · ' + it.game : ''), 3500);
+    delete it.ended; lw.seen = ''; startPlayer(it); // no 'title changed' / 'new stream' toast over this one
+  }
+  // 9. 'Live now: name' while you watch: for 2 min, ⏭ (and the next live after a stream ends) plays that channel first.
+  function lwJumpOffer(fresh) {
+    if (view !== 'player' || !fresh.length || !current) return;
+    const f = fresh[0]; lw.jump = { it: f, t: Date.now() };
+    toast('Live now: ' + f.name + (f.game ? ' · ' + f.game : '') + ' · ⏭ plays it', 6000);
+  }
+  function lwJumpTo(it) {
+    const j = lw.jump; if (!j || Date.now() - j.t > 120000 || sameCh(j.it, it)) return null;
+    return liveOrder.find((x) => sameCh(x, j.it)) || j.it;
+  }
+  // 10. ⏭ and the next live after a stream ends check that the next channel is still live (the menu's list can be an
+  //     hour old while you watch): one that went offline is skipped ('Next live: name went offline · trying …').
+  async function lwPlayNext(from, nx) {
+    for (let i = 0; i < 4 && nx; i++) {
+      const on = await liveNow(nx);
+      if (current !== from) return;
+      if (on !== false) { noteLeftIf(from); startPlayer(Object.assign({}, nx)); return; }
+      liveOrder.forEach((x) => { if (sameCh(x, nx)) x.live = false; });
+      if (lw.jump && sameCh(lw.jump.it, nx)) lw.jump = null;
+      const n2 = nextLive(from);
+      toast('Next live: ' + nx.name + ' went offline' + (n2 ? ' · trying ' + n2.name : ''), 2500);
+      nx = n2;
+    }
+    if (!nx) toast('Next live: none of your other channels is live', 2500);
+  }
+  const noteLeftIf = (it) => { if (!it.ended) noteLeft(); }; // 'Back to' in the menu reaches the stream you left (not one that ended)
+  // one tick a second: watched seconds (6), the live line's uptime (2), the ad break (4), the checks (5, 8), the end line (6, 7)
+  setInterval(() => {
+    const it = current, now = Date.now();
+    if (!it || it.vod) { if (lw.ad) adTick(); return; }
+    const k = chKey(it);
+    if (k !== lw.key) Object.assign(lw, { key: k, watched: 0, endKey: '', stallChk: 0, back: 0, backN: 0 });
+    if (lw.jump && sameCh(lw.jump.it, it)) lw.jump = null;
+    if (view !== 'player') return;
+    if (isPlaying() && !document.hidden && !it.ended) lw.watched++;
+    // 2. The live line's 'live for 1h 23m' moves on every minute (it changed only at the 2-min refresh)
+    if (!it.ended && it.started && !document.hidden) { const up = uptime(it.started); if (up !== lw.up) { lw.up = up; liveSub(it); } }
+    adTick(); stallCheck(now);
+    if (it.ended && lw.endKey !== k + it.started) { lw.endKey = k + it.started; lw.back = now; lw.backN = 0; endedLine(it); }
+    if (!it.ended) lw.back = 0; else backLiveCheck(it, now);
+  }, 1000);
   // ===== QoL round 5 · area 5: Past broadcasts and videos (agent 5) =====
   // @qol5-js-5
   // ===== QoL round 5 · area 6: Favorites and channel pages (agent 6) =====
