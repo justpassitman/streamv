@@ -199,7 +199,8 @@
   /* QoL round 5 · area 9 */
   /* @qol5-css-9 */
   /* QoL round 5 · area 10 */
-  /* @qol5-css-10 */
+  #mute-tag{display:none;position:absolute;right:16px;top:14px;padding:3px 8px;font-size:15px;color:#adadb8;background:rgba(0,0,0,.55);pointer-events:none}
+  #screen-player:has(#mute-btn.on) .ui.off ~ #mute-tag{display:block}
   .ui-mid{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;justify-content:center;align-items:center;gap:44px;pointer-events:none}
   .ui-mid button{pointer-events:auto}
   .round{width:60px;height:60px;border-radius:50%;background:rgba(0,0,0,.55);display:grid;place-items:center;color:#fff}
@@ -920,6 +921,7 @@
   }
   let toastTimer = null;
   function toast(text, ms) {
+    if (qol10Toast(text, ms)) return; // QoL round 5 · area 10 (1-4)
     const t = $('toast'); t.textContent = text; t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms || 2000);
   }
@@ -2002,6 +2004,7 @@
     cycleButton(box, 'Live order', LIVE_SORTS, 'liveSort', () => { homeStamp = 0; }); // QoL 12-23 d (7)
     cycleButton(box, 'Popular in', POP_LANGS, 'popLang', () => { homeStamp = 0; }); // QoL 12-23 d (4)
     box.appendChild(el('div', 't3', watchTimeLine())); // QoL 12-23 d (8)
+    cycleButton(box, 'Display off', DIM_MODES, 'dimMode'); // QoL round 5 · area 10 (8)
     bigButton(box, 'grey', 'Default quality: ' + QUALITY_LABEL[qPref], null, function () {
       qPref = Q_ORDER[(Q_ORDER.indexOf(qPref) + 1) % Q_ORDER.length]; store.set('quality', qPref);
       this.querySelector('span').textContent = 'Default quality: ' + QUALITY_LABEL[qPref];
@@ -4075,7 +4078,7 @@
     else setPlayerMsg('Sound: none in this stream, even after a restart (the source may be silent) · Back and reopen to try again');
   }, 2000);
   function volume(d) {
-    if (!twp) return;
+    if (!twp) return; d = qol10VolStep(d); // QoL round 5 · area 10 (5)
     if (muteLock) { toast('Muted: press the mute button to hear it', 1800); return; }
     if (needsSoundTap) { needsSoundTap = false; try { if (boost.ctx) boost.ctx.resume(); twp.setMuted(false); twp.play(); } catch (e) { /* ignore */ } toast('Sound on', 1200); return; }
     try {
@@ -4560,7 +4563,115 @@
   // ===== QoL round 5 · area 9: Connection, Mac relay status and error messages (agent 9) =====
   // @qol5-js-9
   // ===== QoL round 5 · area 10: Sound, battery, display-off and notices (agent 10) =====
-  // @qol5-js-10
+  // 1. Notices stay up long enough to read: at least 1 s + 60 ms per character (max 10 s). Long hints such as the
+  //    boost one (85 characters in 3 s) vanished before they could be read on the glasses.
+  // 2. Notices no longer erase each other: an important one (3 s or more) interrupted by a short one ('Volume 25%')
+  //    comes back for the rest of its time (within 20 s; a newer important volume, data or battery notice replaces
+  //    an older one); up to 3 wait in turn, the newest first.
+  // 3. Notices shown while the display was off (double tap) are shown again when it comes back on:
+  //    'While the display was off (4 min): Live now: …', then the others one after the other (max 4).
+  // toast() calls qol10Toast first (state on the function itself: toast() may run before this block).
+  function qol10Toast(text, ms) {
+    const s = qol10Toast.s; if (!s) return false;
+    text = String(text == null ? '' : text);
+    const imp = (ms || 2000) >= 3000, dur = Math.min(10000, Math.max(ms || 2000, 1000 + 60 * text.length));
+    const vm = /^Volume (\d+)%$/.exec(text); if (vm) text = volText(+vm[1]);
+    const subj = (x) => (/^(Volume|Data used|Device battery)\b/.exec(x) || [x])[0]; // a newer notice on these replaces the older one
+    if (document.hidden && (ms || 0) >= 2500) { s.missed = s.missed.filter((x) => subj(x) !== subj(text)); s.missed.push(text); if (s.missed.length > 4) s.missed.shift(); }
+    const cur = s.cur, now = Date.now();
+    s.stack = s.stack.filter((x) => x.text !== text && !(imp && subj(x.text) === subj(text)));
+    if (cur && cur.text !== text && !(imp && subj(cur.text) === subj(text)) && cur.imp && cur.until - now > 1200) { s.stack.push({ text: cur.text, left: cur.until - now, at: cur.at || now }); if (s.stack.length > 3) s.stack.shift(); }
+    toastShow(text, dur, imp);
+    return true;
+  }
+  function toastShow(text, dur, imp, at) {
+    const s = qol10Toast.s, t = $('toast'); t.textContent = text; t.hidden = false;
+    s.cur = { text, until: Date.now() + dur, imp, at: at || Date.now() };
+    clearTimeout(s.timer);
+    s.timer = setTimeout(() => {
+      s.stack = s.stack.filter((x) => Date.now() - x.at < 20000); // a notice first shown over 20 s ago is old news
+      const n = s.stack.pop(); if (n) toastShow(n.text, Math.max(1500, n.left), true, n.at); else { t.hidden = true; s.cur = null; }
+    }, dur);
+  }
+  qol10Toast.s = { cur: null, stack: [], timer: null, missed: [], hiddenAt: 0 };
+  document.addEventListener('visibilitychange', () => {
+    const s = qol10Toast.s;
+    if (document.hidden) { s.hiddenAt = Date.now(); s.missed = []; return; }
+    const off = s.hiddenAt ? Math.round((Date.now() - s.hiddenAt) / 60000) : 0, list = s.missed.filter((x) => !(s.cur && s.cur.text === x));
+    s.missed = []; if (!list.length) return;
+    setTimeout(() => {
+      s.stack = list.slice(1).reverse().map((x) => ({ text: x, left: Math.min(10000, 1000 + 60 * x.length), at: Date.now() + 40000 }));
+      const first = 'While the display was off' + (off ? ' (' + off + ' min)' : '') + ': ' + list[0];
+      toastShow(first, Math.min(10000, 1000 + 60 * first.length), true);
+    }, 700);
+  });
+  // 4. The volume notice shows the level as a bar and says the limits: 'Volume 5% ■□□□□□□□□□ · lowest (Mute for
+  //    silence)', 'Volume 100% ■■■■■■■■■■ · Vol+ again: boost', and the bar counts to 200% once the boost is on.
+  function volText(p) {
+    const top = boost.gain ? 200 : 100, n = Math.max(0, Math.min(10, Math.round(p / top * 10)));
+    const lim = boost.gain ? (p >= 200 ? ' · maximum' : '') : p <= 5 ? ' · lowest (Mute for silence)' : p >= 100 ? ' · Vol+ again: boost' : '';
+    return 'Volume ' + p + '% ' + '■'.repeat(n) + '□'.repeat(10 - n) + lim;
+  }
+  // 5. Fast volume: from the 3rd Vol+ (or Vol-) press in a row less than 0.7 s apart, steps are 10% instead of 5%
+  //    (20% to 100% took 16 presses). Single presses keep the 5% steps.
+  const volFast = { t: 0, d: 0, n: 0 };
+  function qol10VolStep(d) {
+    const now = Date.now(), dir = Math.sign(d);
+    volFast.n = dir === volFast.d && now - volFast.t < 700 ? volFast.n + 1 : 1; volFast.t = now; volFast.d = dir;
+    return volFast.n >= 3 ? d * 2 : d;
+  }
+  // 6. Menu left untouched: after 15 min without a press the menu refreshes every 10 min instead of every 2 (helix
+  //    requests and thumbnails on the glasses' battery and data for nobody); the first press brings back the 2-min refresh.
+  let menuPress = Date.now();
+  for (const t of ['keydown', 'pointerdown']) window.addEventListener(t, () => { menuPress = Date.now(); }, { capture: true, passive: true });
+  function qol10MenuDue() { return Date.now() - menuPress < 15 * 60000 || Date.now() - homeStamp > 10 * 60000; }
+  // 7. Muted tag: with the mute button on, 'Sound: muted' stays in the corner while the controls are hidden, so a
+  //    silent stream is never a mystery (CSS only: shown by #mute-btn.on while #ui is off).
+  { const m = el('div', null, 'Sound: muted'); m.id = 'mute-tag'; $('screen-player').appendChild(m); }
+  // 8. Display off: Keep video (as before) / Sound only (Accounts > Player). With 'Sound only', 15 s after the display
+  //    is switched off (double tap) during a playing stream, it goes on as sound only (the Mac's ~0.04 Mb/s sound list
+  //    or Twitch's audio-only list: far less data and decoding), and the video comes back when the display does.
+  //    Not kept as the Audio only setting: an app closed while the display was off opens with video as usual.
+  const DIM_MODES = [{ v: 0, l: 'Keep video' }, { v: 1, l: 'Sound only' }];
+  if (store.get('dimAu', 0)) { store.set('audioOnly', false); store.del('dimAu'); }
+  let dimTimer = null;
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(dimTimer);
+    if (document.hidden) {
+      if (!optOf(DIM_MODES, 'dimMode').v) return;
+      dimTimer = setTimeout(() => {
+        if (!document.hidden || view !== 'player' || !current || !twp || !curVideo() || audioOnly() || !isPlaying()) return;
+        store.set('dimAu', 1); $('audio-btn').click();
+      }, 15000);
+    } else if (store.get('dimAu', 0)) {
+      store.del('dimAu');
+      if (!store.get('audioOnly', false)) return; // video already turned back on with the button
+      if (view === 'player' && current && twp) $('audio-btn').click(); else { store.set('audioOnly', false); setAudioBtn(); }
+    }
+  });
+  // 9. Device battery (Battery API, where the browser gives it): 'Device battery: 20% left' at 20% and again at 10%
+  //    while not charging, with a hint when video plays ('Audio only (headphones button) saves power').
+  if (navigator.getBattery) navigator.getBattery().then((b) => {
+    let warned = 100;
+    const chk = () => {
+      const p = Math.round(b.level * 100);
+      if (b.charging) { warned = 100; return; }
+      const step = p <= 10 ? 10 : p <= 20 ? 20 : 100;
+      if (step >= warned) return; warned = step;
+      toast('Device battery: ' + p + '% left' + (view === 'player' && current && !audioOnly() ? ' · Audio only (headphones button) saves power' : ''), 6000);
+    };
+    b.addEventListener('levelchange', chk); b.addEventListener('chargingchange', chk); chk();
+  }).catch(() => {});
+  // 10. Data notices: 'Data used by this stream: 250 MB', then at 500 MB, 1 GB, 2 GB… (the pieces the app downloads
+  //     itself, the same count as '· Data' after the quality line), so a long session on the phone's data is noticed.
+  const dataMs = { key: '', next: 250e6 };
+  const fmtData = (b) => (b >= 1e9 ? +(b / 1e9).toFixed(1) + ' GB' : Math.round(b / 1e6) + ' MB');
+  setInterval(() => {
+    if (dataMs.key !== dataUsed.key) { dataMs.key = dataUsed.key; dataMs.next = 250e6; }
+    if (view !== 'player' || !current || dataUsed.bytes < dataMs.next) return;
+    let at = dataMs.next; while (dataMs.next <= dataUsed.bytes) { at = dataMs.next; dataMs.next *= 2; }
+    toast('Data used by this stream: ' + fmtData(at), 4000);
+  }, 5000);
 
   // ================= start =================
   setTimeout(() => { if (CFG.advancedPlayer) loadTwitchJS().catch(() => {}); else loadHls().catch(() => {}); }, 1200); // ready before the first stream is opened
@@ -4572,7 +4683,7 @@
   // Keep the sign-in fresh in the background so it never expires while the app is open.
   setInterval(() => { if (auth && Date.now() > auth.exp - 15 * 60000) refreshAuth().catch(() => {}); }, 5 * 60000);
   // Refresh the home screen every 2 minutes while it is visible.
-  setInterval(() => { if (view === 'home' && document.visibilityState === 'visible') loadHome(); }, 120000);
+  setInterval(() => { if (view === 'home' && document.visibilityState === 'visible' && qol10MenuDue()) loadHome(); }, 120000); // area 10 (6): slower when untouched
 })();
 </script>
 <script>
