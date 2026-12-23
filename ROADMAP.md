@@ -143,7 +143,7 @@ All 100 are live (app 2026-12-23 h to 2026-12-23 q). Area 3 first had 3 items th
 
 ## Code review ideas (2026-12-23, 6 review agents; not built yet)
 The review's bug fixes are live (app 12-23 r and s, relay 12-23 c, server 12-23). These improvement ideas came with it:
-1. One per-stream reset (ramp, smooth, link, sndChk, pausedAt, lw, it.* flags) called from destroyPlayer, in check.js's SHARED list: most bugs found were state left over between streams.
+1. **Built (app 12-23 u, relay 12-23 e)** One per-stream reset (onStreamReset registry, endSession on the relay), guarded by check.js.
 2. One 1-second player tick (areas 3, 4, 5, 9 each run their own) that stops outside the player and while the display is off (battery).
 3. Merge the per-channel trackers (watch time, lastWatch, seenLive, vodDone) into one record with one timer (fewer storage writes).
 4. Merge the press trackers (lastPress, lastNavInput, menuPress).
@@ -159,3 +159,15 @@ The review's bug fixes are live (app 12-23 r and s, relay 12-23 c, server 12-23)
 14. Menu: all Twitch favorites checked **built (app 2026-12-23 t)**; cap Kick status requests at 4 at a time.
 15. Docs: CLAUDE.md says the relay rests 3 min after StreamLens closes; the relay uses at least 10 min (owner's 12-15 wish). Align at the owner's choice.
 
+## Deep review 12-23 (8 agents): found, not built yet
+Full findings: one file per area, written by the reviewers (player, netclient, ui, data, relaystream, relayops, server, perf).
+1. Security: the relay code is the only credential (anyone with it can take the hub, answer a wake with another address, switch the relay off): give the Mac its own secret for /relay/hub and POST /relay (needs install.sh rerun). /report accepts unlimited writes (Origin is easy to fake).
+2. Relay: a live encoder restart starts its pieces again at s0 / MEDIA-SEQUENCE 0 (a 'seamless' big-source step becomes a stall): carry -start_number over + discont_start.
+3. Relay: the two speed meters read a missing CPU reading opposite ways (live: download problem, video: CPU); work folder not cleaned at start after a hard crash.
+4. Relay: a fresh install / deleted relays row deadlocks (rests without a tunnel, never registers, server answers 404 to its hub).
+5. App: a level switch is recorded before the restart happens; lvRate keyed by level index survives a direct->relay switch.
+6. App: link guard pings only the StreamLens server (a server outage looks like the phone offline); 'watching' reports only sent when a piece arrives (frozen stretches unreported).
+7. App: 'Load more' auto-click on restored focus; 'Clear watch history' leaves watchSec/watchDays/lastWatch/vodDone/posRew/seenLive.
+8. CI: check.js only compiles: add an undeclared-name check or a headless smoke load; unknown tuning.json keys pass; CHANGES rule passes on an edited old line.
+9. Startup: the 440 KB inline script is parsed and re-downloaded at every change: app.js?v=APP_VERSION would cache it; config.js cache-buster stale.
+10. Idle home runs ~17.6 timer callbacks/s (26 permanent intervals): one player clock; netTick drawing while the display is off.

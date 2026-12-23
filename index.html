@@ -870,8 +870,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-23 t';
-  const APP_TIME = '21:29'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-23 u';
+  const APP_TIME = '22:00'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -1008,8 +1008,9 @@
   function refreshAuth() {
     if (!auth || !auth.refresh) return Promise.reject(Object.assign(new Error('signed out'), { reason: 'signedout' }));
     if (!refreshing) {
+      const was = auth; // signed out (or in again) while this ran: its tokens must not bring the old sign-in back (12-23 deep review)
       refreshing = twToken({ grant_type: 'refresh_token', refresh_token: auth.refresh })
-        .then(saveTokens)
+        .then((d) => { if (auth === was) saveTokens(d); })
         .catch((e) => {
           if (e.status === 400 || e.status === 401) signOut(true); // refresh token expired: sign in again
           throw e;
@@ -1216,9 +1217,7 @@
     if (c && Date.now() - c.t < 90000) return c.d;
     let d = null;
     try {
-      const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 6000);
-      const r = await fetch('https://kick.com/api/v2/channels/' + encodeURIComponent(slug), { signal: ctl.signal, credentials: 'omit' });
-      clearTimeout(to);
+      const r = await fetchT('https://kick.com/api/v2/channels/' + encodeURIComponent(slug), {}, 6000); // the 6 s covers the body too (12-23 deep review)
       if (r.ok) {
         const j = await r.json();
         const ls = j.livestream;
@@ -1665,6 +1664,7 @@
   // ================= HOME =================
   let homeStamp = 0, homeSeq = 0;
   async function loadHome() {
+    fixHalfSignIn();
     const box = $('home-feed'), seq = ++homeSeq;
     homeStamp = Date.now();
     const hadFocus = $('screen-home').contains(document.activeElement) && document.activeElement !== $('home-search');
@@ -1679,6 +1679,7 @@
     ]);
     if (seq !== homeSeq) return;
     const twLive = live.status === 'fulfilled' ? live.value : [];
+    let twFail = signedIn && live.status !== 'fulfilled'; // a failed Twitch answer is not 'all offline' (see liveAlerts below)
     const twAll = all.status === 'fulfilled' ? all.value : [];
     const twTop = top.status === 'fulfilled' ? top.value : [];
     const kk = kicks.status === 'fulfilled' ? kicks.value : [];
@@ -1690,7 +1691,7 @@
     const twF = twFavs(), followedLive = new Set(twLive.map((x) => x.id));
     let favLive = [];
     const ask = twF.filter((f) => !followedLive.has(f.id)).map((f) => f.id);
-    if (twReady() && auth && ask.length) { try { favLive = []; for (let i = 0; i < ask.length; i += 100) { const d = await helix('streams', { user_id: ask.slice(i, i + 100), first: 100 }); favLive.push(...(d.data || []).map(streamToItem)); } } catch (e) { /* (12-23 t: all favorites, 100 per request; it asked for the first 100 only) offline */ } }
+    if (twReady() && auth && ask.length) { try { favLive = []; for (let i = 0; i < ask.length; i += 100) { const d = await helix('streams', { user_id: ask.slice(i, i + 100), first: 100 }); favLive.push(...(d.data || []).map(streamToItem)); } } catch (e) { twFail = true; /* (12-23 t: all favorites, 100 per request; it asked for the first 100 only) offline */ } }
     if (seq !== homeSeq) return;
     const liveById = new Map(twLive.concat(favLive).map((x) => [x.id, x]));
 
@@ -1734,7 +1735,7 @@
       section(box, 'Following', off.length);
       off.forEach((c) => { const b = channelRow(c, 'Offline', openChannel); b.dataset.k = 'f' + itKey(c); box.appendChild(b); });
     }
-    backToBtn(); liveAlerts(liveAll); liveOrder = liveAll; // QoL 12-23 b (1)
+    backToBtn(); if (!twFail) liveAlerts(liveAll); liveOrder = liveAll; // QoL 12-23 b (1); 12-23 deep review: after a failed Twitch answer the next good one toasted every live favorite as 'Live now'
     requestAnimationFrame(turnWheels);
     if (!favs.length && !twReady()) notice(box, 'Kick', 'Search a Kick channel name and add it to your favorites.');
     homeAfter(box, orbItems, liveAll, off, live.status === 'fulfilled'); // QoL 5.1 (2, 3, 5, 10); last: its Refresh/Top row ends the menu
@@ -2175,9 +2176,13 @@
     }
     return hlsLoaded;
   }
+  // the time limit covers the body too (12-23 deep review, confirmed by test): it stopped at the headers, so a reply that
+  // stalled mid-body (weak link) hung r.json() for ever, and the shared token refresh / relay wake waiting on it with it
   async function fetchT(url, opts, ms) {
     const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), ms || 6000);
-    try { return await fetch(url, Object.assign({ signal: ctl.signal, credentials: 'omit' }, opts || {})); } finally { clearTimeout(to); }
+    let r; try { r = await fetch(url, Object.assign({ signal: ctl.signal, credentials: 'omit' }, opts || {})); } catch (e) { clearTimeout(to); throw e; }
+    for (const k of ['json', 'text', 'arrayBuffer', 'blob']) { const f = r[k].bind(r); r[k] = () => f().finally(() => clearTimeout(to)); }
+    return r;
   }
   async function twitchHlsUrl(it) {
     const query = 'query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $vodID: ID!, $isVod: Boolean!, $playerType: String!) {' +
@@ -2414,6 +2419,7 @@
     if (current && current.viaRelay && !current.vod && !audioOnly()) {
       const now = Date.now(), up = pos > smooth.pos;
       if ((!(urgent && !up) && now - relaySwitchAt < (up ? TUNE.relayUpHoldSec : TUNE.relayDownHoldSec) * 1000) || reloading) return;
+      if (userPaused || link.down) return; // 12-23 deep review: a switch while paused restarted the stream and played it (and the Mac encoded for nobody); with the link down the restart bailed after the switch was already recorded
       relaySwitchAt = now; relayTierPref = pos; smooth.pos = pos; smooth.goodSince = 0;
       const rel = relay.url, it = current; relayTierRemember(it, pos);
       if (!rel) { reloadStream(up ? 'better quality' : 'lighter quality'); return; }
@@ -2865,7 +2871,9 @@
     return relayLookup;
   }
   // what a relay /health answer says about the Mac (one place for both lookup paths)
-  function relayInfo(hj) { relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.vt = hj.vt || ''; relay.av1 = !!hj.av1; relay.guard = +hj.guard || 0; }
+  function relayInfo(hj) { // 12-23 deep review: relay.off (set from the registry) never cleared once the relay was back on: a Mac that answers awake is not off
+    if (hj.mode === 'off') relay.off = true; else if (!hj.paused) relay.off = false;
+    relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.vt = hj.vt || ''; relay.av1 = !!hj.av1; relay.guard = +hj.guard || 0; }
   async function relayLookupRun(code) {
     let ok = false, lookupUrl = ''; // relay.ok changes only once the answer is in (it is read meanwhile)
     const t0 = relay.t; // a wake answered meanwhile ('ready hub', see relayWake) is newer: a 'no' from this look must not undo it
@@ -3964,8 +3972,9 @@
       try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ }
       showUI(); clearTimeout(uiTimer);
     });
-    twp.addEventListener(P.ENDED, () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1, 'end'); showUI(); clearTimeout(uiTimer); });
-    twp.addEventListener(P.OFFLINE, () => { if (!it.vod) { setPlayerMsg(it.name + ' is offline right now.'); showUI(); } });
+    // the same end handling as the other players (12-23 deep review: the Old player had no Up next / auto next live / 'Stream ended')
+    twp.addEventListener(P.ENDED, () => { $('play-btn').innerHTML = ICON.play; if (it.vod) savePos(it.vid, 0, 1, 'end'); showUI(); clearTimeout(uiTimer); if (it.vod && current === it) upNext(it); });
+    twp.addEventListener(P.OFFLINE, () => { if (!it.vod && current === it) { setPlayerMsg(it.name + ' is offline right now.'); showUI(); endedOr(it, () => {}); } });
     twp.addEventListener(P.ONLINE, () => setPlayerMsg(''));
   }
 
@@ -5881,7 +5890,9 @@
   refreshSuggest();
   // 12-23 t: a sign-in saved with its tokens but without the account (an older version lost it on a weak link) left the
   // menu with neither your channels nor a Sign-in button: ask Twitch who it is once, then the menu is complete
-  if (twReady() && auth && auth.refresh && !(auth.user && auth.user.id)) {
+  function fixHalfSignIn() { // also from loadHome (12-23 deep review: a name request failing during sign-in left it half for the whole session)
+    if (!(twReady() && auth && auth.refresh && !(auth.user && auth.user.id)) || Date.now() - (fixHalfSignIn.at || 0) < 300000) return;
+    fixHalfSignIn.at = Date.now(); // a property, not a let: loadHome may run before this line
     helix('users', {}).then((me) => {
       const u = (me.data || [])[0]; if (!u || !auth) return;
       auth.user = userOf(u);
@@ -5889,6 +5900,7 @@
       if (view === 'home') loadHome();
     }).catch(() => {});
   }
+  fixHalfSignIn();
   loadHome();
   defaultFocus();
   // Keep the sign-in fresh in the background so it never expires while the app is open.

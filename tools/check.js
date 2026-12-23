@@ -93,7 +93,15 @@ const SHARED = [
   ['relay/relay.js', /await guardRecover\(\);\s*guardCheck\(\);/g, 'use await guardGate()'],
   ['relay/relay.js', /execFileSync\(|execSync\(|spawnSync\(/g, 'a synchronous child process blocks every stream the relay serves: use the async run() / spawn'],
   ['relay/relay.js', /setInterval\(/g, 'a new timer on the Mac: hook into an existing loop if you can (the Mac must stay quiet)'],
+  ['index.html', /!== [a-zA-Z0-9]+\.(it|key)\)/g, 'per-stream state: register its reset with onStreamReset(() => ...) next to its declaration instead of detecting a new stream'],
+  ['relay/relay.js', /sessions\.delete\(/g, 'a session ends through endSession(s, why) (clears all its state)'],
 ];
+// the one per-stream reset (12-23 u): destroyPlayer must run streamReset(), after the reports, before the teardown
+{
+  const h = read('index.html'), i = h.indexOf('function destroyPlayer()'), body = i < 0 ? '' : h.slice(i, h.indexOf('\n  }\n', i));
+  if (!/streamReset\(\)/.test(body)) fail('index.html: destroyPlayer() no longer calls streamReset() (the one reset of all per-stream state)');
+  else if (body.indexOf('fbSend()') > body.indexOf('streamReset()')) fail("index.html: destroyPlayer() resets before fbSend(): the stream's last report would carry reset values");
+}
 // duplicated long lines (normalized): copy-pasted logic that should be one helper. Comments and closing lines ignored.
 function dupLines(text) {
   const seen = new Map();
