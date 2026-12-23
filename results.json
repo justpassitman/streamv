@@ -1,26 +1,26 @@
 {
- "updated": "2026-12-22T19:50:00Z",
+ "updated": "2026-12-23T11:19:57Z",
  "metrics": [
   {
    "key": "pauses",
    "label": "Pauses per 10 min",
-   "now": 4.1,
-   "before": 6.8,
+   "now": 4.4,
+   "before": 6.4,
    "unit": "",
    "better": "down"
   },
   {
    "key": "start",
    "label": "Time to picture",
-   "now": 9.2,
-   "before": 20.0,
+   "now": 8.6,
+   "before": 17.9,
    "unit": "s",
    "better": "down"
   },
   {
    "key": "top",
    "label": "At top quality",
-   "now": 57,
+   "now": 61,
    "before": 13,
    "unit": "%",
    "better": "up"
@@ -29,14 +29,14 @@
    "key": "failed",
    "label": "Failed starts",
    "now": 17,
-   "before": 82,
+   "before": 74,
    "unit": "%",
    "better": "down"
   }
  ],
  "watched": {
-  "now": 327,
-  "before": 480
+  "now": 282,
+  "before": 525
  },
  "days": [
   {
@@ -112,6 +112,24 @@
  "wins": [
   {
    "date": "2026-12-23",
+   "text": "No hung starts",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "Relay",
+   "v": "12-23 b",
+   "measured": false
+  },
+  {
+   "date": "2026-12-23",
+   "text": "No menu hang",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "App",
+   "v": "12-23 e",
+   "measured": false
+  },
+  {
+   "date": "2026-12-23",
    "text": "10 QoL round 3",
    "result": "measuring",
    "state": "Live",
@@ -144,24 +162,6 @@
    "state": "Live",
    "part": "Relay",
    "v": "12-23 a",
-   "measured": false
-  },
-  {
-   "date": "2026-12-22",
-   "text": "Lighter 1st pic",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-22 h",
-   "measured": false
-  },
-  {
-   "date": "2026-12-22",
-   "text": "Gave-up starts",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-22 g",
    "measured": false
   }
  ],

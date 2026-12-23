@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-23 a';
-const VERSION_TIME = '05:31'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-23 b';
+const VERSION_TIME = '13:05'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -120,7 +120,7 @@ function noteExit(why) {
 function logTail(n) { try { return fs.readFileSync(path.join(HOME, 'relay.log'), 'utf8').split('\n').slice(-n).join('\n'); } catch (e) { return ''; } }
 async function report(event, extra) {
   try {
-    await fetch('https://streamlens.sy91es.workers.dev/report', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://streamlens.pages.dev' },
+    await fetch('https://streamlens.sy91es.workers.dev/report', { method: 'POST', signal: AbortSignal.timeout(10000), headers: { 'Content-Type': 'application/json', Origin: 'https://streamlens.pages.dev' },
       body: JSON.stringify({ app: 'relay', label: event, v: VERSION, vt: VERSION_TIME, code: CODE, node: process.version, mac: os.release(), freeMemMB: Math.round(os.freemem() / 1e6), ...extra }) });
   } catch (e) { /* offline */ }
 }
@@ -170,7 +170,9 @@ const CODECS = ENCODER === 'libx264' ? 'avc1.4D401F,opus' : 'hvc1.1.6.L90.B0,opu
 const audioArgs = (t) => ['-c:a', 'libopus', '-b:a', t.ab + 'k', '-vbr', 'constrained', '-ac', '2', '-ar', '48000'];
 
 // ---------- source playlists (through the StreamLens worker, which already handles Twitch/Kick) ----------
-async function text(u) { const r = await fetch(u, { headers: { 'User-Agent': 'StreamLens-relay' } }); if (!r.ok) throw new Error(`source ${r.status}: ${(await r.text()).slice(0, 120)}`); return r.text(); }
+// 12-23 b: every request of the relay has a time limit (a hung request held a stream start, a wake or the update check
+// for up to 5 min, Node's own limit, e.g. when the VPN half-drops): sources 10 s
+async function text(u) { const r = await fetch(u, { headers: { 'User-Agent': 'StreamLens-relay' }, signal: AbortSignal.timeout(10000) }); if (!r.ok) throw new Error(`source ${r.status}: ${(await r.text()).slice(0, 120)}`); return r.text(); }
 // Kick live: the glasses pass the stream address they got from Kick (?src=); Kick answers the server's own
 // request with 403. Only Kick/IVS stream hosts are accepted.
 const srcHint = new Map();
@@ -231,7 +233,7 @@ function runFf(args) {
   });
 }
 async function topLiveChannel() {
-  const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST', headers: { 'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko' },
+  const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST', signal: AbortSignal.timeout(8000), headers: { 'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko' },
     body: JSON.stringify({ query: 'query { streams(first: 10) { edges { node { broadcaster { login } } } } }' }) });
   const j = await r.json();
   const L = ((j.data && j.data.streams && j.data.streams.edges) || []).map((e) => e.node.broadcaster.login);
@@ -326,7 +328,8 @@ async function twitchAsYou(kind, id) {
   const query = 'query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $vodID: ID!, $isVod: Boolean!, $playerType: String!) {' +
     ' streamPlaybackAccessToken(channelName: $login, params: {platform: "web", playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isLive) { value signature __typename }' +
     ' videoPlaybackAccessToken(id: $vodID, params: {platform: "web", playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isVod) { value signature __typename } }';
-  const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST',
+  // 6 s limit: past it the stream starts the normal way (sourceList) instead of waiting on Twitch's login service
+  const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST', signal: AbortSignal.timeout(6000),
     headers: { 'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko', Authorization: 'OAuth ' + CONF.twitchAuth, 'Content-Type': 'text/plain;charset=UTF-8',
       'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' },
     body: JSON.stringify({ operationName: 'PlaybackAccessToken_Template', query, variables: { isLive: !vod, login: vod ? '' : id, isVod: vod, vodID: vod ? id : '', playerType: 'site' } }) });
@@ -912,7 +915,7 @@ function control(q) {
 }
 setInterval(() => { if (mode === 'auto' && awake && !sessions.size && Date.now() - lastUse > 3600 * 1000) { awake = false; apply('unused for an hour'); } }, 5 * 60 * 1000);
 async function readSwitch() {
-  try { const r = await fetch(REGISTRY + '?code=' + CODE); const j = await r.json(); if (j && j.mode) { mode = j.mode; apply('server'); } } catch (e) { /* offline */ }
+  try { const r = await fetch(REGISTRY + '?code=' + CODE, { signal: AbortSignal.timeout(8000) }); const j = await r.json(); if (j && j.mode) { mode = j.mode; apply('server'); } } catch (e) { /* offline */ }
 }
 // a restart while StreamLens is open (update, watchdog, crash) comes back awake, so the stream continues
 if (prevExit && prevExit.awake && Date.now() - Date.parse(prevExit.at) < 5 * 60 * 1000) { awake = true; apply('restarted while StreamLens was open'); }
@@ -1081,9 +1084,15 @@ server.listen(PORT, '127.0.0.1', () => log(`StreamLens relay ${VERSION} on 127.0
 
 // ---------- Cloudflare quick tunnel: a public https address for the glasses, re-registered when it changes ----------
 let tunnelUrl = '';
+function reRegister(p, url, wait) {
+  setTimeout(async () => {
+    if (tunnelProc !== p || tunnelUrl !== url || exitReason) return; // a newer tunnel registers itself
+    if (!(await register()) && wait < 480000) reRegister(p, url, wait * 4);
+  }, wait);
+}
 async function register() {
   const url = tunnelUrl; if (!url) return false;
-  try { const r = await fetch(REGISTRY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: CODE, url }) }); log('registered', url, r.status); return r.ok; } catch (e) { log('register failed', e.message); return false; }
+  try { const r = await fetch(REGISTRY, { method: 'POST', signal: AbortSignal.timeout(10000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: CODE, url }) }); log('registered', url, r.status); return r.ok; } catch (e) { log('register failed', e.message); return false; }
 }
 // Is this Mac online at all? (one tiny request) Used before blaming the tunnel, so a VPN or network drop
 // never makes the relay churn tunnels (12-11: a tunnel restarted every 20 s for 37 minutes while offline).
@@ -1106,7 +1115,9 @@ function tunnel() {
     const m = String(d).match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/);
     if (m && m[0] !== tunnelUrl && tunnelProc === p) {
       tunnelUrl = m[0];
-      if (!(await register())) return;
+      // 12-23 b: a failed registration no longer stops here: 'ready' carries the address itself (or the hub path),
+      // so this wake still gets its answer; the registration is tried again in the background (30 s, 2 min, 8 min)
+      if (!(await register())) reRegister(p, m[0], 30000);
       // a new tunnel takes a few seconds before it answers from outside: say 'ready' only once it does (up to
       // 20 s), so the glasses don't try it too early and fall back to direct (12-11 06:01)
       const t0 = Date.now();
@@ -1262,7 +1273,7 @@ const HELPERS = [['menubar.sh', 'menubar/streamlens.5s.sh'], ['watchdog.sh', 'wa
 async function updateHelpers() {
   for (const [src, dst] of HELPERS) {
     try {
-      const r = await fetch('https://streamlens.pages.dev/relay/' + src + '?' + Date.now()); if (!r.ok) continue;
+      const r = await fetch('https://streamlens.pages.dev/relay/' + src + '?' + Date.now(), { signal: AbortSignal.timeout(15000) }); if (!r.ok) continue;
       const code = await r.text(); if (!code.startsWith('#!/bin/bash')) continue;
       const f = path.join(HOME, dst); let old = ''; try { old = fs.readFileSync(f, 'utf8'); } catch (e) { /* new */ }
       if (code !== old) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f + '.new', code, { mode: 0o755 }); fs.renameSync(f + '.new', f); log('updated helper', dst); }
@@ -1347,7 +1358,7 @@ async function checkUpdate(manual) {
   if (!auto && !manual) return;
   await updateHelpers();
   try {
-    const r = await fetch('https://streamlens.pages.dev/relay/relay.js?' + Date.now());
+    const r = await fetch('https://streamlens.pages.dev/relay/relay.js?' + Date.now(), { signal: AbortSignal.timeout(15000) });
     if (!r.ok) return;
     const code = await r.text();
     const me = fs.readFileSync(__filename, 'utf8');

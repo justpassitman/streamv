@@ -803,8 +803,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-23 d';
-  const APP_TIME = '09:38'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-23 e';
+  const APP_TIME = '13:05'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -919,10 +919,10 @@
   async function twToken(body) {
     let r;
     try {
-      r = await fetch('https://id.twitch.tv/oauth2/token', {
+      r = await fetchT('https://id.twitch.tv/oauth2/token', { // 12-23 e: 10 s limit, like every Twitch request below
         method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams(Object.assign({ client_id: TW_ID }, body))
-      });
+      }, 10000);
     } catch (e) { const er = new Error('network'); er.reason = 'network'; throw er; }
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { const er = new Error(d.message || 'HTTP ' + r.status); er.status = r.status; er.reason = d.message || ''; throw er; }
@@ -961,7 +961,9 @@
     Object.entries(params || {}).forEach(([k, v]) => { (Array.isArray(v) ? v : [v]).forEach((x) => qs.append(k, x)); });
     let r;
     try {
-      r = await fetch('https://api.twitch.tv/helix/' + path + '?' + qs, { headers: { 'Client-Id': TW_ID, Authorization: 'Bearer ' + auth.access } });
+      // 12-23 e: 10 s limit. Without one, a request lost on a weak mobile link (no answer, no error) left the menu,
+      // a channel page or the 2-min live refresh waiting for minutes; now it fails like any network error and is retried
+      r = await fetchT('https://api.twitch.tv/helix/' + path + '?' + qs, { headers: { 'Client-Id': TW_ID, Authorization: 'Bearer ' + auth.access } }, 10000);
     } catch (e) { throw Object.assign(new Error('network'), { reason: 'network' }); }
     if (r.status === 401 && !retried) { await refreshAuth(); return helix(path, params, true); }
     const d = await r.json().catch(() => ({}));
@@ -987,10 +989,10 @@
     if (!twReady()) { box.textContent = ''; box.appendChild(el('div', 'step', 'Add your Twitch Client ID to config.js first (see README).')); return; }
     let dev;
     try {
-      const r = await fetch('https://id.twitch.tv/oauth2/device', {
+      const r = await fetchT('https://id.twitch.tv/oauth2/device', {
         method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ client_id: TW_ID, scopes: 'user:read:follows' })
-      });
+      }, 10000);
       dev = await r.json();
       if (!r.ok) throw new Error(dev.message || 'HTTP ' + r.status);
     } catch (e) {
