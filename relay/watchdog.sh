@@ -10,7 +10,7 @@ PLIST="$HOME/Library/LaunchAgents/com.streamlens.relay.plist"
 LOG="$D/relay.log"
 STATE="$D/watchdog.state"   # "<failures in a row> <restarts in the last hour, as timestamps>"
 PORT="$(sed -nE 's/.*"port": *([0-9]+).*/\1/p' "$D/config.json" 2>/dev/null)"; PORT="${PORT:-8789}"
-CODE="$(sed -E 's/.*"code": *"([A-Z0-9]+)".*/\1/' "$D/config.json" 2>/dev/null)"
+CODE="$(sed -nE 's/.*"code": *"([A-Z0-9]+)".*/\1/p' "$D/config.json" 2>/dev/null)"
 NOW="$(date +%s)"
 
 [ -f "$D/stopped-by-you" ] && exit 0     # you stopped it from the menu: leave it stopped

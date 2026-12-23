@@ -18,7 +18,7 @@ if [ ! -f "$D/config.json" ]; then
   CODE="$(LC_ALL=C tr -dc 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' </dev/urandom | head -c 8)"
   printf '{"code":"%s","port":8789}\n' "$CODE" > "$D/config.json"
 fi
-CODE="$(sed -E 's/.*"code": *"([A-Z0-9]+)".*/\1/' "$D/config.json")"
+CODE="$(sed -nE 's/.*"code": *"([A-Z0-9]+)".*/\1/p' "$D/config.json")"
 
 PLIST="$HOME/Library/LaunchAgents/com.streamlens.relay.plist"
 mkdir -p "$HOME/Library/LaunchAgents"

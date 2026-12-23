@@ -125,7 +125,15 @@ async function report(event, extra) {
   } catch (e) { /* offline */ }
 }
 // a bug in one request must never take the whole relay down: log it with its stack and keep serving
-process.on('uncaughtException', (e) => { log('ERROR (kept running):', e && e.stack || e); report('error', { error: String(e && e.stack || e).slice(0, 2000) }); });
+let booted = false, lastErrReport = 0; // booted: the whole file ran (set on its last line)
+process.on('uncaughtException', (e) => {
+  // during start-up (the file did not run to its end) a relay that keeps running is half alive: /health answers, so the
+  // watchdog never rolls back, but the hub and updates never started (12-23 review, confirmed). Exit instead: the
+  // watchdog restarts it and rolls a broken update back.
+  if (!booted) { log('ERROR at start (exiting):', e && e.stack || e); try { noteExit('start error: ' + String(e && e.message || e).slice(0, 120)); } catch (x) { /* ignore */ } process.exit(1); }
+  if (Date.now() - lastErrReport > 60000) { lastErrReport = Date.now(); report('error', { error: String(e && e.stack || e).slice(0, 2000) }); }
+  log('ERROR (kept running):', e && e.stack || e);
+});
 process.on('unhandledRejection', (e) => { log('ERROR in a promise (kept running):', e && e.stack || e); });
 for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { log('stopping: got', sig, '(from launchd: Stop/Restart in the menu, logout, or an update)'); noteExit(sig); shutdown(0); });
 let prevExit = null;
@@ -441,7 +449,10 @@ function measured(k, sec) { if (!(sec > 0)) return; TIMES[k] = TIMES[k] * 0.6 + 
 // live encoder progress from ffmpeg's -progress file: seconds of video encoded so far, and speed (x real time)
 function progressOf(s) {
   try {
-    const t = fs.readFileSync(path.join(s.dir, 'progress.txt'), 'utf8');
+    // its end only (12-23 review: the file grows ~1.2 MB an hour and was read whole every 3 s on the main thread)
+    const f = path.join(s.dir, 'progress.txt'), fd = fs.openSync(f, 'r'), size = fs.fstatSync(fd).size, n = Math.min(size, 4096), b = Buffer.alloc(n);
+    try { fs.readSync(fd, b, 0, n, size - n); } finally { fs.closeSync(fd); }
+    const t = b.toString('utf8');
     const us = t.match(/out_time_us=(\d+)/g), sp = t.match(/speed=\s*([\d.]+)x/g);
     return { enc: us ? +us[us.length - 1].slice(12) / 1e6 : 0, speed: sp ? parseFloat(sp[sp.length - 1].slice(6)) : 0 };
   } catch (e) { return { enc: 0, speed: 0 }; }
@@ -480,7 +491,10 @@ function endSession(s, why) {
   const vid = s.key.split('/').slice(1, 3).join('/').toLowerCase();
   if (s.kind === 'vod' && ![...sessions.keys()].some((k) => k.toLowerCase().startsWith('vod/' + vid + '/')) && (vodStartAt.get(vid) || {}).t <= s.started) vodStartAt.delete(vid);
   if (!sessions.size && pendingUpdate) { pendingUpdate = false; setTimeout(updateWhenIdle, 2000); }
-  fs.rm(s.dir, { recursive: true, force: true }, () => {});
+  // renamed first (12-23 review, confirmed): a restart on the same key re-creates the same folder at once, and the
+  // asynchronous delete of the old one removed the NEW encoder's folder (ffmpeg: 'Failed to open s0.m4s'), restart loop
+  const gone = s.dir + '.gone-' + Date.now();
+  fs.rename(s.dir, gone, (e) => fs.rm(e ? s.dir : gone, { recursive: true, force: true }, () => {}));
   log('stop', s.key, '(' + s.ended + ')'); keepAwake();
 }
 // ---------- Quality samples of the real stream (12-19 h, owner: "do you capture some part of the actual pushed stream
@@ -739,7 +753,9 @@ async function liveSession(pf, id, tierName) {
       // 12-19 i: say why (14:37: a live encoder stopped ~1 min in, no reason recorded). Encoders with the quality
       // sample output: samples off until the relay restarts, in case that output is what stopped it.
       const err = String(s.err || '').trim();
-      if (s.smp) sampleBroken = true;
+      // samples off only when the stop looks like the sample output itself (12-23 review: any stop, a VPN blip
+      // included, turned them off for days)
+      if (s.smp && !NET_ERR.test(err) && /fps_mode|image2|png|ref_|Unrecognized|filter|split|select/i.test(err)) sampleBroken = true;
       // a big source whose encoder stopped: its download failing, or a second stop within 3 min -> one rung lower
       if (s.srcInfo && s.srcInfo.h > 480) {
         const p = prefOf(key); p.stops = p.stops.filter((t) => Date.now() - t < 180000).concat(Date.now());
@@ -748,8 +764,8 @@ async function liveSession(pf, id, tierName) {
         // source; only a second stop within 3 min steps down
         if (p.stops.length >= 2) stepDown(s, 'encoder stopped twice in 3 min: ' + (err || s.exited), net ? 'download' : 'stops');
       }
-      if (Date.now() - lastStopReport > 60000) { lastStopReport = Date.now(); report('encoder-stop', { key, code: s.exited, err: err.slice(-300), upSec: Math.round((Date.now() - s.started) / 1000), samples: !!s.smp, log: logTail(30) }); }
-      log('live encoder stopped (' + s.exited + '): ' + (err || 'no message') + (s.smp ? ' (quality samples now off)' : ''));
+      if (Date.now() - lastStopReport > 60000) { lastStopReport = Date.now(); report('encoder-stop', { key, exit: s.exited, err: err.slice(-300), upSec: Math.round((Date.now() - s.started) / 1000), samples: !!s.smp, log: logTail(30) }); }
+      log('live encoder stopped (' + s.exited + '): ' + (err || 'no message') + (s.smp && sampleBroken ? ' (quality samples now off)' : ''));
       // only a source download failing is network trouble; an encoder that stopped for another reason just restarts
       if (NET_ERR.test(err)) await guardFail('encoder stopped: ' + err);
     }
@@ -883,12 +899,13 @@ async function vodSession(pf, id, tierName) {
 }
 function vodEncodeFrom(s, k) {
   if (s.ended) return; // ended while its request waited (another stream, guard, rest): no encoder nobody can stop
+  guardCheck(); // 12-23 review: video restarts skipped the network guard (no start limit, no pause): each one is a new download
   stopEncoder(s);
   s.from = k; s.exited = undefined; s.spawnedAt = Date.now(); s.firstDone = false; s.parked = false;
   try { fs.unlinkSync(path.join(s.dir, 'progress.txt')); } catch (e) { /* none */ }
   const t0 = k * SEG;
   // read the source a bit faster than real time so a reserve builds up, without racing hours ahead
-  s.ff = ffmpeg([...HW, '-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...mapArgs(s.tier, undefined, false, s.preset), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
+  s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...mapArgs(s.tier, undefined, false, s.preset), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
     ...(s.tier.audio ? [] : ['-force_key_frames', `expr:gte(t,n_forced*${SEG})`]), '-output_ts_offset', String(t0),
     ...audioArgs(s.tier),
     ...hlsOut(s, ['-start_number', String(k), '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments',
@@ -1101,7 +1118,7 @@ async function handle(req, res) {
   while (Date.now() < end) {
     if (fs.existsSync(f) && (produced(s) >= k || (!s.ff && s.exited === 0))) break;
     if (Date.now() - checked > 4000) { checked = Date.now(); vodSpeedCheck(s, k); }
-    if (s.ended || (!s.ff && s.exited && s.exited !== 0)) break;
+    if (s.ended || (!s.ff && s.exited && s.exited !== 0)) { if (!s.ended && NET_ERR.test(String(s.err || ''))) await guardFail('video encoder stopped: ' + s.err); break; }
     await sleep(150);
   }
   if (!fs.existsSync(f)) return send(res, 503, 'piece not ready' + (s.err ? ': ' + s.err : ''));
@@ -1256,7 +1273,7 @@ function sayReady() {
 }
 function hubConnect() {
   if (exitReason || typeof WebSocket === 'undefined') return;
-  let ws;
+  let ws; const connAt = Date.now();
   try { ws = new WebSocket(REGISTRY.replace(/^http/, 'ws') + '/hub?code=' + CODE); } catch (e) { setTimeout(hubConnect, hubBackoff); return; }
   hubWs = ws;
   ws.onopen = () => {
@@ -1282,7 +1299,8 @@ function hubConnect() {
   ws.onclose = async () => {
     clearInterval(hubPing); if (hubWs === ws) hubWs = null;
     if (exitReason) return;
-    hubBackoff = Date.now() - hubOpenedAt > 300000 ? 5000 : Math.min(300000, hubBackoff * 2);
+    // a connection that never opened doubles the wait too (12-23 review: the server refusing the hub meant a retry every 5 s, for ever)
+    hubBackoff = hubOpenedAt > connAt && Date.now() - hubOpenedAt > 300000 ? 5000 : Math.min(300000, hubBackoff * 2);
     if (!(await online())) hubBackoff = Math.max(hubBackoff, 60000);
     setTimeout(hubConnect, hubBackoff);
   };
@@ -1326,7 +1344,12 @@ async function updateHelpers() {
       const r = await fetch('https://streamlens.pages.dev/relay/' + src + '?' + Date.now(), { signal: AbortSignal.timeout(15000) }); if (!r.ok) continue;
       const code = await r.text(); if (!code.startsWith('#!/bin/bash')) continue;
       const f = path.join(HOME, dst); let old = ''; try { old = fs.readFileSync(f, 'utf8'); } catch (e) { /* new */ }
-      if (code !== old) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f + '.new', code, { mode: 0o755 }); fs.renameSync(f + '.new', f); log('updated helper', dst); }
+      if (code !== old) {
+        fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f + '.new', code, { mode: 0o755 });
+        // a script that doesn't parse never replaces a working one (12-23 review: only its first line was checked)
+        const ok = await new Promise((res) => execFile('bash', ['-n', f + '.new'], { timeout: 10000 }, (e) => res(!e)));
+        if (ok) { fs.renameSync(f + '.new', f); log('updated helper', dst); } else { fs.unlink(f + '.new', () => {}); log('helper', dst, 'does not parse: kept the old one'); }
+      }
     } catch (e) { /* offline */ }
   }
   if (process.platform !== 'darwin') return;
@@ -1402,6 +1425,8 @@ function rollback(tok) {
 setInterval(() => {
   try { for (const x of fs.readdirSync(HOME)) { const m = x.match(/^rollback-to-(.+)$/); if (m) { fs.unlinkSync(path.join(HOME, x)); log('menu:', rollback(m[1])); } } } catch (e) { /* ignore */ }
 }, 3000);
+// versions read 'YYYY-MM-DD x' (x = a..z, then aa..): comparable text
+const relVer = (v) => String(v).replace(/ ([a-z]+)$/, (m, l) => ' ' + String(l.length).padStart(2, '0') + l);
 async function checkUpdate(manual) {
   if (sessions.size) return;
   const auto = CONF.autoUpdate !== false;
@@ -1414,6 +1439,15 @@ async function checkUpdate(manual) {
     const me = fs.readFileSync(__filename, 'utf8');
     const v = (code.match(/const VERSION = '([^']+)'/) || [])[1];
     if (!v || !code.includes('StreamLens Mac relay') || code === me) return;
+    // 12-23 review: only a NEWER version (a stale Pages copy downgraded the Mac), and only code that compiles (the
+    // rollback already checked; the update did not)
+    // the copy the watchdog rolled back from (relay.js.broken) is never installed again: it looped crash -> rollback -> update
+    try { if (code === fs.readFileSync(__filename + '.broken', 'utf8')) { log('update skipped: published ' + v + ' is the copy rolled back as broken'); return; } } catch (e) { /* none */ }
+    if (relVer(v) < relVer(VERSION) && !manual) { log('update skipped: published ' + v + ' is older than ' + VERSION); return; }
+    fs.writeFileSync(__filename + '.chk.js', code);
+    const ok = await new Promise((res) => execFile(process.execPath, ['--check', __filename + '.chk.js'], { timeout: 20000 }, (e) => res(!e)));
+    fs.unlink(__filename + '.chk.js', () => {});
+    if (!ok) { log('update skipped: published ' + v + ' does not compile'); report('error', { error: 'update ' + v + ' does not compile: skipped' }); return; }
     fs.writeFileSync(__filename + '.bak', me);
     fs.writeFileSync(__filename + '.new', code); fs.renameSync(__filename + '.new', __filename);
     log('updated', VERSION, '->', v);
@@ -1454,3 +1488,4 @@ function shutdown(code) {
 setTimeout(() => report('start', { prevExit, log: prevExit && prevExit.why !== 'update' ? logTail(80) : '' }), 8000);
 // the menu bar's "Send log to Claude" touches this file
 setInterval(() => { const f = path.join(HOME, 'send-log'); if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch (e) { /* ignore */ } report('log', { log: logTail(300), status: (() => { try { return fs.readFileSync(path.join(HOME, 'status.txt'), 'utf8'); } catch (e) { return ''; } })() }).then(() => log('log sent to the StreamLens server')); } }, 3000);
+booted = true; // keep this the last line: see uncaughtException

@@ -9,7 +9,7 @@
 D="$HOME/.streamlens-relay"
 PLIST="$HOME/Library/LaunchAgents/com.streamlens.relay.plist"
 UID_="$(id -u)"
-CODE="$(sed -E 's/.*"code": *"([A-Z0-9]+)".*/\1/' "$D/config.json" 2>/dev/null)"
+CODE="$(sed -nE 's/.*"code": *"([A-Z0-9]+)".*/\1/p' "$D/config.json" 2>/dev/null)"
 RUNNING=""
 launchctl print "gui/$UID_/com.streamlens.relay" 2>/dev/null | grep -q "state = running" && RUNNING=1
 STATUS="$(cat "$D/status.txt" 2>/dev/null)"
