@@ -870,8 +870,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-24 d';
-  const APP_TIME = '09:24'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-24 e';
+  const APP_TIME = '09:32'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -1139,7 +1139,9 @@
       } catch (e) { /* optional */ }
     }
   }
-  const twThumb = (u, w, h) => (u || '').replace('{width}', w).replace('{height}', h).replace('%{width}', w).replace('%{height}', h);
+  // live previews use {width}x{height}, past broadcasts %{width}x%{height}: the plain form was replaced first and left
+  // the '%' behind ('thumb0-%320x%180.jpg'), so every past-broadcast thumbnail failed to load (owner, 12-24)
+  const twThumb = (u, w, h) => (u || '').replace(/%?\{width\}/g, w).replace(/%?\{height\}/g, h);
   function streamToItem(s) {
     return {
       pf: 'tw', live: true, id: s.user_id, login: s.user_login, name: s.user_name || s.user_login,
@@ -1187,7 +1189,9 @@
       seconds: twDur(v.duration), views: v.view_count, created: v.created_at,
       // an empty thumbnail means the broadcast is still going on right now
       nowLive: !v.thumbnail_url || /_404\//.test(v.thumbnail_url),
-      thumb: v.thumbnail_url && !/_404\//.test(v.thumbnail_url) ? twThumb(v.thumbnail_url, 320, 180) : ''
+      // the broadcast still going on has no picture yet: the channel's live preview instead (refreshed every 2 min)
+      thumb: v.thumbnail_url && !/_404\//.test(v.thumbnail_url) ? twThumb(v.thumbnail_url, 320, 180)
+        : v.user_login ? 'https://static-cdn.jtvnw.net/previews-ttv/live_user_' + encodeURIComponent(v.user_login.toLowerCase()) + '-320x180.jpg?t=' + Math.floor(Date.now() / 120000) : ''
     }));
     return { items, cursor: (d.pagination && d.pagination.cursor) || null };
   }
@@ -1411,6 +1415,9 @@
     b.addEventListener('click', () => onPick(it));
     return b;
   }
+  // saved "Continue watching" cards kept the broken past-broadcast thumbnail address ('-%320x%180.jpg', twThumb before
+  // 12-24 e): repaired once at start
+  try { const rv = store.get('recentVods', []); if (rv.some((r) => /%\d+x%\d+/.test(r.thumb || ''))) store.set('recentVods', rv.map((r) => (r.thumb ? Object.assign(r, { thumb: r.thumb.replace(/%(\d+)x%(\d+)/, '$1x$2') }) : r))); } catch (e) { /* ignore */ }
   function vodRow(v, onPick) {
     const b = el('button', 'vrow'); b.type = 'button'; warmOnFocus(b, v);
     const th = el('div', 'thumb');
