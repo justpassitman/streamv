@@ -870,8 +870,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-24 c';
-  const APP_TIME = '09:12'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-24 d';
+  const APP_TIME = '09:24'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -4183,7 +4183,7 @@
   onStreamReset(() => { streamVol = START_VOL; }); // each new stream starts at 20% (kept through its own restarts)
   // Below 5% (owner, 12-24: 5% was still too loud at night): Vol- goes 4, 3, 2, 1, 0.5, 0.25%. The sound heard is the
   // app's level x the glasses' own volume: these small steps lower it further without touching the glasses' setting
-  // (a web page can't read or change it); at 0.25% the notice says the glasses' volume is the next step down.
+  // (a web page can't read or change it). At 0.25% it simply stays there (owner, 12-24: no hint, mute has its own button).
   const VOL_LOW = [0.0025, 0.005, 0.01, 0.02, 0.03, 0.04, 0.05], VOL_MIN = VOL_LOW[0];
   function wantVol() { return Math.max(VOL_MIN, Math.min(1, streamVol)); } // never 0: silence is the mute button
   // the next level: the low ladder at 5% and under, 5% steps (or the fast 10% steps) above
@@ -5833,11 +5833,10 @@
       toastShow(first, Math.min(10000, 1000 + 60 * first.length), true);
     }, 700);
   });
-  // 4. The volume notice shows the level as a bar and says the limits: 'Volume 5% ■□□□□□□□□□ · lowest (Mute for
-  //    silence)', 'Volume 100% ■■■■■■■■■■ · Vol+ again: boost', and the bar counts to 200% once the boost is on.
+  // 4. The volume notice shows the level as a bar and says the top limits: 'Volume 100% ■■■■■■■■■■ · Vol+ again: boost', and the bar counts to 200% once the boost is on.
   function volText(p) {
     const top = boost.gain ? 200 : 100, n = Math.max(0, Math.min(10, Math.round(p / top * 10)));
-    const lim = boost.gain ? (p >= 200 ? ' · maximum' : '') : p <= VOL_MIN * 100 ? ' · lowest: lower the glasses’ volume for less (Mute for silence)' : p >= 100 ? ' · Vol+ again: boost' : '';
+    const lim = boost.gain ? (p >= 200 ? ' · maximum' : '') : p >= 100 ? ' · Vol+ again: boost' : '';
     return 'Volume ' + p + '% ' + '■'.repeat(n) + '□'.repeat(10 - n) + lim;
   }
   // 5. Fast volume: from the 3rd Vol+ (or Vol-) press in a row less than 0.7 s apart, steps are 10% instead of 5%
