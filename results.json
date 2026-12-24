@@ -122,6 +122,15 @@
  "wins": [
   {
    "date": "2026-12-24",
+   "text": "Faster VOD feed",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "Relay",
+   "v": "12-24 d",
+   "measured": false
+  },
+  {
+   "date": "2026-12-24",
    "text": "Royal blue",
    "result": "measuring",
    "state": "Live",
@@ -164,19 +173,10 @@
    "part": "App",
    "v": "12-24 f",
    "measured": false
-  },
-  {
-   "date": "2026-12-24",
-   "text": "VOD thumbnails",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-24 e",
-   "measured": false
   }
  ],
  "next": {
-  "text": "Faster VOD feed",
-  "why": "vod-slow 951-1000: the Mac's video encoder waited for its Twitch download at 0.3-1.0x real time; 56 of 777 video pieces came 4-31 s late"
+  "text": "Check VOD feed",
+  "why": "relay 12-24 d downloads video pieces 3 at a time; next videos show if the encoder still waits (vod-slow dl, pauses on videos: 4.1 /10 min on 12-24)"
  }
 }

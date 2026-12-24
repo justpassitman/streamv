@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-24 c';
-const VERSION_TIME = '12:40'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-24 d';
+const VERSION_TIME = '15:45'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -441,10 +441,23 @@ function pickVariant(m, mu, tier) {
 }
 const streamPref = new Map(); // live stream -> { capH, preset, at, stops: [] } (measured adjustments, kept 20 min)
 function prefOf(key) { const k = key.split('/').slice(0, 3).join('/').toLowerCase(); for (const [x, v] of streamPref) if (Date.now() - v.at > 1200000) streamPref.delete(x); let v = streamPref.get(k); if (!v) { v = { capH: 1080, preset: '', at: Date.now(), stops: [] }; streamPref.set(k, v); } v.at = Date.now(); return v; }
-async function mediaDuration(u) {
-  const m = await text(u); let d = 0;
-  m.split('\n').forEach((l) => { if (l.startsWith('#EXTINF:')) d += parseFloat(l.slice(8)) || 0; });
-  return d;
+// A video's media playlist: its length, and its pieces when this Mac can download them itself (vodFeed): plain https
+// MPEG-TS pieces (Twitch and Kick videos), no init section, encryption, byte ranges or breaks; else segs is null and
+// ffmpeg reads the playlist itself as before.
+async function mediaPlaylist(u) {
+  const m = await text(u), segs = []; let d = 0, dur = 0, plain = true;
+  for (const raw of m.split('\n')) {
+    const l = raw.trim();
+    if (l.startsWith('#EXTINF:')) dur = parseFloat(l.slice(8)) || 0;
+    else if (/^#EXT-X-(MAP|BYTERANGE|DISCONTINUITY)\b/.test(l) || (/^#EXT-X-KEY\b/.test(l) && !/METHOD=NONE/.test(l))) plain = false;
+    else if (l && !l.startsWith('#')) {
+      let x; try { x = new URL(l, u); } catch (e) { plain = false; continue; }
+      if (x.protocol !== 'https:' && !(NO_TUNNEL && x.protocol === 'http:')) plain = false;
+      if (!/\.ts$/i.test(x.pathname)) plain = false;
+      segs.push({ t: d, d: dur, u: x.href }); d += dur; dur = 0;
+    }
+  }
+  return { dur: d, segs: plain && segs.length ? segs : null };
 }
 
 // ---------- sessions ----------
@@ -653,8 +666,8 @@ function bigCheck(s) {
 }
 
 
-function ffmpeg(args, s) {
-  const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+function ffmpeg(args, s, piped) {
+  const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', ...(piped ? [] : ['-nostdin']), ...args], { stdio: [piped ? 'pipe' : 'ignore', 'ignore', 'pipe'] });
   p.stderr.on('data', (d) => { s.err = String(d).slice(-300); });
   p.on('exit', (c) => { cpuRead.delete(p.pid); if (s.ff === p) { s.ff = null; s.exited = c; } });
   return p;
@@ -881,7 +894,7 @@ function vodSpeedCheck(s, k) {
     log('video encoder slow (' + speed + 'x over ' + Math.round(wall) + ' s, ffmpeg ' + cores + ' cores, load ' + load.toFixed(1) + ' on ' + ncpu + '): ' +
       (step ? from + ' -> ' + s.preset : cause === 'source' ? 'waiting for the source download, preset kept' : 'already at ' + from));
   }
-  if (s.slowCause !== cause) { s.slowCause = cause; report('vod-slow', { key: s.key, cause, speed, ffCores: cores, from, to: s.preset, load1: +load.toFixed(2), cores: ncpu, src: String(s.src || '').split('/')[2] || '' }); }
+  if (s.slowCause !== cause) { s.slowCause = cause; report('vod-slow', { key: s.key, cause, speed, ffCores: cores, from, to: s.preset, load1: +load.toFixed(2), cores: ncpu, src: String(s.src || '').split('/')[2] || '', dl: s.ff && s.dl ? s.dl : null }); }
   if (!step) return false;
   vodEncodeFrom(s, k);
   return true;
@@ -901,7 +914,7 @@ async function vodSession(pf, id, tierName) {
   sessions.set(key, s); keepAwake();
   s.phase = 'source'; const t0 = Date.now();
   s.ready = (async () => {
-    try { s.src = (await sourceVariant('vod', pf, id, { ...tier, big: false })).u; /* videos read at 2.5x: keep the small source */ s.dur = await mediaDuration(s.src); } catch (e) { endSession(s, 'source failed'); refusedNote('vod', pf, id, e); await guardFail(e.message); throw e; }
+    try { s.src = (await sourceVariant('vod', pf, id, { ...tier, big: false })).u; /* videos read at 2.5x: keep the small source */ const mp = await mediaPlaylist(s.src); s.dur = mp.dur; s.segs = CONF.vodFeed === false ? null : mp.segs; } catch (e) { endSession(s, 'source failed'); refusedNote('vod', pf, id, e); await guardFail(e.message); throw e; }
     // left or replaced while the source was looked up (another stream started): no encoder for it
     stillWanted(key, s);
     measured('src', (Date.now() - t0) / 1000); s.phase = 'encoding';
@@ -923,13 +936,72 @@ function vodEncodeFrom(s, k) {
   s.from = k; s.exited = undefined; s.spawnedAt = Date.now(); s.firstDone = false; s.parked = false;
   try { fs.unlinkSync(path.join(s.dir, 'progress.txt')); } catch (e) { /* none */ }
   const t0 = k * SEG;
+  // the source: pieces this Mac downloads itself, 3 at a time, fed to ffmpeg in order (vodFeed); else ffmpeg's own reader
+  let i0 = -1; if (s.segs) { i0 = s.segs.findIndex((x) => x.t + x.d > t0); if (i0 < 0) i0 = s.segs.length - 1; }
+  const input = i0 >= 0 ? ['-f', 'mpegts', '-ss', (t0 - s.segs[i0].t).toFixed(3), '-i', 'pipe:0'] : [...SRC_PROTO, '-rw_timeout', '10000000', '-ss', String(t0), '-i', s.src];
   // read the source a bit faster than real time so a reserve builds up, without racing hours ahead
-  s.ff = ffmpeg([...HW, ...SRC_PROTO, '-rw_timeout', '10000000', '-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...mapArgs(s.tier, undefined, false, s.preset), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
+  s.ff = ffmpeg([...HW, '-readrate', '2.5', '-readrate_initial_burst', '30', ...input, ...mapArgs(s.tier, undefined, false, s.preset), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
     ...(s.tier.audio ? [] : ['-force_key_frames', `expr:gte(t,n_forced*${SEG})`]), '-output_ts_offset', String(t0),
     ...audioArgs(s.tier),
     ...hlsOut(s, ['-start_number', String(k), '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments',
-      '-hls_segment_options', 'movflags=+frag_discont'])], s); // pieces keep their real position in the video
-  log('encode', s.key, 'from', Math.round(t0) + 's', s.preset);
+      '-hls_segment_options', 'movflags=+frag_discont'])], s, i0 >= 0); // pieces keep their real position in the video
+  if (i0 >= 0) vodFeed(s, s.ff, i0);
+  log('encode', s.key, 'from', Math.round(t0) + 's', s.preset, i0 >= 0 ? '(own download)' : '');
+}
+// 12-24 h (owner: 'make the Mac's video download faster'): 17 'vod-slow' reports (951-1000) had the video encoder
+// waiting for its source at 0.3-1.0x real time with ffmpeg using 0.1-0.8 core, so the download, not the processor, was
+// the limit. ffmpeg's playlist reader fetches the video's 10 s pieces one after the other on one connection, each
+// request only once the previous piece is read: through the Mac's VPN every piece paid a full round trip and a cold
+// transfer. Now this Mac downloads the pieces itself, up to 3 at once (the one ffmpeg needs + the next 2), and writes
+// them to ffmpeg in order (MPEG-TS pieces join end to end). Still one source per video at the same 2.5x reading pace
+// (ffmpeg's -readrate holds the pipe, so at most ~3 pieces, ~30 s of source, wait ahead); a failed piece is tried twice
+// more after 1 s and 3 s; a piece the CDN answers 4xx for is then skipped like ffmpeg's reader did (at most 2 per encoder,
+// none before a first piece came: an expired address fails instead), any other failure stops the encoder with the error (the network guard counts it, the glasses' next
+// request restarts it). Speeds go into the vod-slow report (dl) so the next review sees what the download did.
+// Lab (local fake Twitch video, each connection limited to 16 s per 10 s piece + 0.4 s round trip): ffmpeg's reader made
+// 72 s of video in 121 s (0.59x, one piece after the other, like the Mac's 0.3-1.0x), this downloader in 57 s (1.26x),
+// same pieces and timing (piece 13 starts at 52.0 s in both). CONF.vodFeed=false goes back to ffmpeg's reader.
+const FEED_PAR = 3;
+function vodFeed(s, p, i0) {
+  const ac = new AbortController(), st = { kbps: 0, segs: 0, waitS: 0, skipped: 0, from: i0 };
+  s.dl = st; let bytes = 0, ms = 0;
+  p.on('exit', () => ac.abort());
+  p.stdin.on('error', () => { /* ffmpeg gone */ });
+  const get = async (i) => {
+    for (let a = 0; ; a++) {
+      try {
+        const t = Date.now(), r = await fetch(s.segs[i].u, { headers: { 'User-Agent': 'StreamLens-relay' }, signal: AbortSignal.any([ac.signal, AbortSignal.timeout(20000)]) });
+        if (!r.ok) throw Object.assign(new Error('source piece http ' + r.status), { gone: r.status >= 400 && r.status < 500 && r.status !== 429 });
+        const b = Buffer.from(await r.arrayBuffer());
+        bytes += b.length; ms += Date.now() - t; st.segs++; st.kbps = Math.round(bytes * 8 / Math.max(1, ms));
+        return b;
+      } catch (e) {
+        if (ac.signal.aborted) throw e;
+        if (a >= 2) { if (e.gone && ++st.skipped <= 2 + (st.segs ? 0 : -2)) return null; throw e; } // a piece the CDN doesn't have: skipped, as ffmpeg's reader did
+        await sleep(1000 * 3 ** a);
+      }
+    }
+  };
+  (async () => {
+    const pending = new Map();
+    try {
+      for (let i = i0; i < s.segs.length; i++) {
+        for (let j = i; j < Math.min(s.segs.length, i + FEED_PAR); j++) if (!pending.has(j)) { const pr = get(j); pr.catch(() => {}); pending.set(j, pr); }
+        const t = Date.now(), b = await pending.get(i); pending.delete(i);
+        st.waitS = +(st.waitS + (Date.now() - t) / 1000).toFixed(1); // time ffmpeg may have waited for this download
+        if (s.ff !== p) return;
+        if (!b) { log('video', s.key, 'source piece', i, 'missing on the CDN: skipped'); continue; }
+        if (!p.stdin.write(b)) await new Promise((res) => { p.stdin.once('drain', res); p.once('exit', res); });
+        if (s.ff !== p) return;
+      }
+      p.stdin.end();
+    } catch (e) {
+      ac.abort();
+      if (s.ff !== p) return;
+      s.err = 'source download: ' + String(e.message || e).slice(0, 200); log('video', s.key, s.err);
+      stopEncoder(s); s.exited = 1;
+    }
+  })();
 }
 // keep only a window of pieces on disk
 function vodTrim(s, k) {
@@ -1125,8 +1197,10 @@ async function handle(req, res) {
     const f = path.join(s.dir, 'init.mp4');
     // the header is complete once the first piece after it exists
     const end = Date.now() + 20000;
-    while (Date.now() < end && !s.ended && !(fs.existsSync(f) && produced(s) >= 0)) await sleep(150);
-    if (!fs.existsSync(f) || !fs.statSync(f).size) return send(res, 503, 'not ready' + (s.err ? ': ' + s.err : ''));
+    const size = () => { try { return fs.statSync(f).size; } catch (e) { return 0; } };
+    // its size too (12-24 h: it can exist empty for a moment: local tests answered 'not ready' in 4 of 5 runs, old and new source reader alike)
+    while (Date.now() < end && !s.ended && !(size() > 0 && produced(s) >= 0)) await sleep(150);
+    if (!size()) return send(res, 503, 'not ready' + (s.err ? ': ' + s.err : ''));
     return send(res, 200, fs.readFileSync(f), 'video/mp4');
   }
   const k = +segNum; s.wanted = k;
