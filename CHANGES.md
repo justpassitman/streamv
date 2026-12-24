@@ -1,5 +1,6 @@
 # Changes (newest first) · every session adds a line here, see CLAUDE.md
 
+- 2026-12-24 13:21 (Paris) · follow-up · index.html, version.json (2026-12-24 j), results.json · Owner: notices 'more royal blue, darker': the message box goes from ice blue to a royal blue gradient with white text, in every season.
 - 2026-12-24 13:19 (Paris) · follow-up · index.html, version.json (2026-12-24 i), results.json · Owner: 'remove the yellow border when I watch a stream' and 'change the red message box to ice blue gradient'. The padlock's yellow glow is removed (the only yellow edge found in the player; the padlock stays gold); notices (toast) are an ice blue gradient with black text in every season.
 - 2026-12-24 13:14 (Paris) · follow-up · index.html, version.json (2026-12-24 h), results.json · Gold padlock left of the 'S' in the player's top right corner while the watch lock holds the band's presses (owner's request); it disappears at once when unlocked, and never shows with Watch lock: Off. Tested in Chromium.
 - 2026-12-24 12:26 (Paris) · daily · results.json · Verified: Pages serves app 2026-12-24 g; the Mac runs relay 2026-12-24 c (start report 1008, clean update after /relay/notify); /ping ok. Widget: 'Smoother VODs' and 'VOD one source' Live.
