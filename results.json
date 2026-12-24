@@ -111,12 +111,12 @@
    "state": "live"
   },
   {
-   "text": "Relay 12-24 c",
-   "state": "live on the Mac"
-  },
-  {
    "text": "Server 12-24",
    "state": "live"
+  },
+  {
+   "text": "Relay 12-24 d",
+   "state": "live on the Mac"
   }
  ],
  "wins": [
@@ -124,7 +124,7 @@
    "date": "2026-12-24",
    "text": "Faster VOD feed",
    "result": "measuring",
-   "state": "Testing",
+   "state": "Live",
    "part": "Relay",
    "v": "12-24 d",
    "measured": false
