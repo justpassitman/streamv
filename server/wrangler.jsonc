@@ -7,6 +7,8 @@
   "workers_dev": true,
   "observability": { "enabled": true },
   "d1_databases": [{ "binding": "DB", "database_name": "speedlens", "database_id": "ab9afa56-9a56-463e-8c9f-29841ed735d9" }],
+  // reports: at most 120 a minute per address (free rate limiting binding, 12-24)
+  "ratelimits": [{ "name": "RL", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
   "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "RelayHub" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayHub"] }]
 }

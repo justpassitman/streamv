@@ -161,7 +161,7 @@ The review's bug fixes are live (app 12-23 r and s, relay 12-23 c, server 12-23)
 
 ## Deep review 12-23 (8 agents): found, not built yet
 Full findings: one file per area, written by the reviewers (player, netclient, ui, data, relaystream, relayops, server, perf).
-1. Security: the relay code is the only credential (anyone with it can take the hub, answer a wake with another address, switch the relay off): give the Mac its own secret for /relay/hub and POST /relay (needs install.sh rerun). /report accepts unlimited writes (Origin is easy to fake).
+1. **Built (relay 12-24 a + server): Mac key; /report rate limit.** Security: the relay code is the only credential (anyone with it can take the hub, answer a wake with another address, switch the relay off): give the Mac its own secret for /relay/hub and POST /relay (needs install.sh rerun). /report accepts unlimited writes (Origin is easy to fake).
 2. Relay: a live encoder restart starts its pieces again at s0 / MEDIA-SEQUENCE 0 (a 'seamless' big-source step becomes a stall): carry -start_number over + discont_start.
 3. Relay: the two speed meters read a missing CPU reading opposite ways (live: download problem, video: CPU); work folder not cleaned at start after a hard crash.
 4. Relay: a fresh install / deleted relays row deadlocks (rests without a tunnel, never registers, server answers 404 to its hub).

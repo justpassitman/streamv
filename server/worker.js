@@ -14,6 +14,19 @@
 
 const ALLOWED = ['https://streamlens.pages.dev', 'http://localhost:8765'];
 
+// The Mac's key (12-24 security review): the relay code is in every stream address, so it can't be the only proof that
+// a request comes from the owner's Mac. The first key a Mac presents for its code is kept (relays.secret); after that,
+// changing the tunnel address (POST /relay) or holding the hub connection needs it. A relay without a key yet (older
+// relay versions) is let through until its Mac claims one. Lost key: clear relays.secret for that code in D1.
+const KEY_RE = /^[a-f0-9]{48}$/;
+function sameKey(a, b) { a = String(a || ''); b = String(b || ''); if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
+async function macCheck(env, code, key) { // 'unknown' | 'refused' | 'ok'
+  const row = await env.DB.prepare('SELECT secret FROM relays WHERE code = ?').bind(code).first();
+  if (!row) return 'unknown';
+  if (row.secret) return sameKey(row.secret, key) ? 'ok' : 'refused';
+  if (KEY_RE.test(key || '')) await env.DB.prepare('UPDATE relays SET secret = ? WHERE code = ? AND secret IS NULL').bind(key, code).run();
+  return 'ok';
+}
 function cors(req, extra = {}) {
   const o = req.headers.get('Origin');
   return {
@@ -283,6 +296,9 @@ export default {
     if (url.pathname === '/report' && req.method === 'POST') {
       const o = req.headers.get('Origin');
       if (!o || !ALLOWED.includes(o)) return new Response('forbidden', { status: 403, headers: cors(req) });
+      // the Origin check is easy to fake from outside a browser: at most 120 reports a minute per address (12-24 security
+      // review: anyone could fill the free database). RL = a rate limiting binding (free); skipped if it is missing
+      if (env.RL) { const ip = req.headers.get('CF-Connecting-IP') || ''; const { success } = await env.RL.limit({ key: 'report:' + ip }); if (!success) return new Response('slow down', { status: 429, headers: cors(req) }); }
       const text = await req.text();
       if (text.length > (/"label":"sample"/.test(text.slice(0, 300)) ? 450000 : 100000)) return new Response('too big', { status: 413, headers: cors(req) });
       let j; try { j = JSON.parse(text); } catch (e) { return new Response('bad json', { status: 400, headers: cors(req) }); }
@@ -301,8 +317,9 @@ export default {
     if (url.pathname === '/relay/hub') {
       const code = url.searchParams.get('code') || '';
       if (!/^[A-Z2-9]{6,12}$/.test(code)) return new Response('bad code', { status: 400 });
-      const row = await env.DB.prepare('SELECT code FROM relays WHERE code = ?').bind(code).first();
-      if (!row) return new Response('unknown relay', { status: 404 });
+      const mc = await macCheck(env, code, url.searchParams.get('s'));
+      if (mc === 'unknown') return new Response('unknown relay', { status: 404 });
+      if (mc === 'refused') return new Response('wrong Mac key', { status: 403 });
       return env.HUB.get(env.HUB.idFromName(code)).fetch(new Request('https://hub/connect', req));
     }
     if (url.pathname === '/relay/switch' || url.pathname === '/relay/wake' || url.pathname === '/relay/leave') {
@@ -342,9 +359,18 @@ export default {
       const H = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', 'Content-Type': 'application/json' };
       if (req.method === 'POST') {
         let j; try { j = await req.json(); } catch (e) { return new Response('bad json', { status: 400, headers: H }); }
-        const code = String(j.code || ''), u = String(j.url || '');
+        const code = String(j.code || ''), u = String(j.url || ''), key = String(j.secret || '');
         if (!/^[A-Z2-9]{6,12}$/.test(code) || !/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(u) || u === 'https://api.trycloudflare.com') return new Response('bad relay', { status: 400, headers: H });
-        await env.DB.prepare("INSERT INTO relays (code, url, ts) VALUES (?, ?, datetime('now')) ON CONFLICT(code) DO UPDATE SET url = excluded.url, ts = excluded.ts").bind(code, u).run();
+        // only the code's own Mac may change its address (12-24: anyone with the code could point the glasses elsewhere);
+        // a new code needs a key, and at most 20 relays exist (anyone could create codes)
+        const mc = await macCheck(env, code, key);
+        if (mc === 'refused') return new Response('wrong Mac key', { status: 403, headers: H });
+        if (mc === 'unknown') {
+          if (!KEY_RE.test(key)) return new Response('a new relay needs its Mac key', { status: 403, headers: H });
+          const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM relays').first();
+          if (n && n.n >= 20) return new Response('too many relays', { status: 403, headers: H });
+        }
+        await env.DB.prepare("INSERT INTO relays (code, url, ts, secret) VALUES (?, ?, datetime('now'), ?) ON CONFLICT(code) DO UPDATE SET url = excluded.url, ts = excluded.ts").bind(code, u, KEY_RE.test(key) ? key : null).run();
         return new Response('{"ok":true}', { headers: H });
       }
       const code = url.searchParams.get('code') || '';

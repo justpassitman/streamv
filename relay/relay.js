@@ -15,11 +15,21 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-23 e';
-const VERSION_TIME = '22:00'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-24 a';
+const VERSION_TIME = '04:29'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
+// The Mac's own secret (12-24 security review): the relay code is in every stream address the glasses use, so it was
+// the only credential: anyone who had it could register another tunnel address for it (the glasses would play from
+// there) or take the Mac's hub connection. The server now ties the code to this key on first use (POST /relay and the
+// hub); only the Mac holding it can change them. Kept in config.json; if it can't be saved, none is sent (a key that
+// changed at each start would lock this Mac out). Lost key: clear relays.secret for the code in D1.
+const MAC_KEY = (() => {
+  if (/^[a-f0-9]{48}$/.test(CONF.macKey || '')) return CONF.macKey;
+  const k = require('crypto').randomBytes(24).toString('hex');
+  return saveConf({ macKey: k }) ? k : '';
+})();
 const PORT = CONF.port || 8789;
 const SOURCE = (process.env.SL_SOURCE || CONF.source || 'https://streamv.sy91es.workers.dev').replace(/\/+$/, '');
 const REGISTRY = CONF.registry || 'https://streamlens.sy91es.workers.dev/relay';
@@ -253,7 +263,7 @@ async function runLab(ch, secs, set) {
   ch = ch || await topLiveChannel();
   log('lab: recording', secs, 's of', ch);
   const src = (await sourceVariant('live', 'tw', ch, { h: 338, fps: 30 })).u;
-  const rec = await runFf(['-loglevel', 'error', '-i', src, '-t', String(secs), '-map', '0:v:0', '-c', 'copy', path.join(dir, 'src.ts')]);
+  const rec = await runFf(['-loglevel', 'error', ...SRC_PROTO, '-i', src, '-t', String(secs), '-map', '0:v:0', '-c', 'copy', path.join(dir, 'src.ts')]);
   if (rec.code !== 0 || !fs.existsSync(path.join(dir, 'src.ts'))) throw new Error('recording failed: ' + rec.err.slice(-200));
   const filters = execFileSync('ffmpeg', ['-hide_banner', '-filters'], { encoding: 'utf8' });
   const encs = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
@@ -654,6 +664,10 @@ const audioMap = ['-map', '0:v:0', '-map', '0:a:0?'];
 const mapArgs = (t, gopSec, live, preset) => (t.audio ? ['-map', '0:a:0', '-vn'] : [...audioMap, ...videoArgs(t, gopSec, live, preset)]);
 // decode the source with the Mac's video hardware (leaves the processor free for the encoder and your browser)
 const HW = process.platform === 'darwin' ? ['-hwaccel', 'videotoolbox'] : [];
+// what ffmpeg may open for a SOURCE (12-24 security review): sources are https only; a playlist served from an address the
+// glasses passed (any *.cloudfront.net is accepted) could otherwise point ffmpeg at file: (the Mac's files) or plain-http
+// hosts on the Mac's local network. The test mode (--no-tunnel, local test server) also allows http.
+const SRC_PROTO = ['-protocol_whitelist', 'https,tls,tcp,crypto' + (NO_TUNNEL ? ',http' : '')];
 function hlsOut(s, extra) {
   return ['-f', 'hls', '-hls_time', String(SEG), '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4',
     '-hls_segment_filename', path.join(s.dir, 's%d.m4s'), ...extra, path.join(s.dir, 'enc.m3u8')];
@@ -808,7 +822,7 @@ async function liveSession(pf, id, tierName) {
   s.src = src; s.srcInfo = srcInfo; s.tier = tier; s.tierName = tierName;
   s.rc = capOn(tier) ? 'crf' + tier.crf + '/cap' + capKbps(tier) : 'rate';
   const smp = !tier.audio && CONF.samples !== false && ENCODER === 'libx265' && !sampleBroken; s.smp = smp;
-  s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-live_start_index', String(-back), '-i', src, ...(smp ? sampleMapArgs(tier, pref.preset) : mapArgs(tier, SEG, true, pref.preset || undefined)), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
+  s.ff = ffmpeg([...HW, ...SRC_PROTO, '-rw_timeout', '10000000', '-live_start_index', String(-back), '-i', src, ...(smp ? sampleMapArgs(tier, pref.preset) : mapArgs(tier, SEG, true, pref.preset || undefined)), ...audioArgs(tier), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
     ...hlsOut(s, ['-hls_list_size', '10', '-hls_flags', 'delete_segments+independent_segments+omit_endlist']),
     ...(smp ? ['-map', '[rs]', '-fps_mode', 'passthrough', '-c:v', 'png', '-f', 'image2', '-start_number', '0', path.join(s.dir, 'ref_%d.png')] : [])], s);
   // safety: if this Mac's ffmpeg ends at once with the sample output, samples stay off until the relay restarts
@@ -905,7 +919,7 @@ function vodEncodeFrom(s, k) {
   try { fs.unlinkSync(path.join(s.dir, 'progress.txt')); } catch (e) { /* none */ }
   const t0 = k * SEG;
   // read the source a bit faster than real time so a reserve builds up, without racing hours ahead
-  s.ff = ffmpeg([...HW, '-rw_timeout', '10000000', '-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...mapArgs(s.tier, undefined, false, s.preset), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
+  s.ff = ffmpeg([...HW, ...SRC_PROTO, '-rw_timeout', '10000000', '-readrate', '2.5', '-readrate_initial_burst', '30', '-ss', String(t0), '-i', s.src, ...mapArgs(s.tier, undefined, false, s.preset), '-progress', path.join(s.dir, 'progress.txt'), '-stats_period', '0.5',
     ...(s.tier.audio ? [] : ['-force_key_frames', `expr:gte(t,n_forced*${SEG})`]), '-output_ts_offset', String(t0),
     ...audioArgs(s.tier),
     ...hlsOut(s, ['-start_number', String(k), '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments',
@@ -1163,7 +1177,7 @@ function reRegister(p, url, wait) {
 }
 async function register() {
   const url = tunnelUrl; if (!url) return false;
-  try { const r = await fetch(REGISTRY, { method: 'POST', signal: AbortSignal.timeout(10000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: CODE, url }) }); log('registered', url, r.status); return r.ok; } catch (e) { log('register failed', e.message); return false; }
+  try { const r = await fetch(REGISTRY, { method: 'POST', signal: AbortSignal.timeout(10000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: CODE, url, secret: MAC_KEY || undefined }) }); log('registered', url, r.status); return r.ok; } catch (e) { log('register failed', e.message); return false; }
 }
 // Is this Mac online at all? (one tiny request) Used before blaming the tunnel, so a VPN or network drop
 // never makes the relay churn tunnels (12-11: a tunnel restarted every 20 s for 37 minutes while offline).
@@ -1274,7 +1288,7 @@ function sayReady() {
 function hubConnect() {
   if (exitReason || typeof WebSocket === 'undefined') return;
   let ws; const connAt = Date.now();
-  try { ws = new WebSocket(REGISTRY.replace(/^http/, 'ws') + '/hub?code=' + CODE); } catch (e) { setTimeout(hubConnect, hubBackoff); return; }
+  try { ws = new WebSocket(REGISTRY.replace(/^http/, 'ws') + '/hub?code=' + CODE + (MAC_KEY ? '&s=' + MAC_KEY : '')); } catch (e) { setTimeout(hubConnect, hubBackoff); return; }
   hubWs = ws;
   ws.onopen = () => {
     hubOpenedAt = Date.now(); hubChunks = false; log('hub connected');
@@ -1406,7 +1420,11 @@ function listVersions() {
   try { return fs.readdirSync(VDIR).filter((x) => /^relay-.+\.js$/.test(x)).map((x) => ({ tok: x.slice(6, -3), t: fs.statSync(path.join(VDIR, x)).mtimeMs })).sort((a, b) => b.t - a.t).map((o) => o.tok); } catch (e) { return []; }
 }
 function setAutoUpdate(on) {
-  try { const f = path.join(HOME, 'config.json'); const c = JSON.parse(fs.readFileSync(f, 'utf8')); c.autoUpdate = on; fs.writeFileSync(f + '.new', JSON.stringify(c)); fs.chmodSync(f + '.new', 0o600); fs.renameSync(f + '.new', f); CONF.autoUpdate = on; } catch (e) { log('config not saved:', e.message); }
+  if (!saveConf({ autoUpdate: on })) log('config not saved');
+}
+// config.json changes: written whole (0600) then renamed; true once it is on disk
+function saveConf(patch) {
+  try { const f = path.join(HOME, 'config.json'); const c = Object.assign(JSON.parse(fs.readFileSync(f, 'utf8')), patch); fs.writeFileSync(f + '.new', JSON.stringify(c)); fs.chmodSync(f + '.new', 0o600); fs.renameSync(f + '.new', f); Object.assign(CONF, patch); return JSON.parse(fs.readFileSync(f, 'utf8')).macKey === CONF.macKey || !patch.macKey; } catch (e) { return false; }
 }
 function rollback(tok) {
   if (tok === 'latest') { setAutoUpdate(true); log('back to the latest version (automatic updates on)'); setTimeout(() => checkUpdate(true), 500); return 'updating to the latest version'; }
