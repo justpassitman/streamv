@@ -43,6 +43,10 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
      Cloudflare execute tool), `wins` = improvements with their MEASURED effect (newest first, max 6; text <= 15
      characters, result <= 14, e.g. "Pauses -98%" / "was 17.1 /10m"; measured:false + result "measuring" until data
      proves it), `next` = the next idea to improve the app {text <= 15 chars, why}. Never invent numbers.
+     Owner's order 2026-12-24: the widget shows the updates of EVERY conversation. Each session that pushes an
+     improvement (main chat, follow-up, daily) adds it at the top of `wins` in the same push (state "Live" once served,
+     result "measuring"); the daily task keeps the other sessions' wins, measures them like its own, and never drops
+     one because another session wrote it.
      `live` = what is running now, checked (max 3, e.g. {"text":"Relay 12-18 a","state":"live on the Mac"} once its
      'start' report shows that VERSION, {"text":"App 12-17","state":"live"} once version.json serves it). A new win
      carries `state` ("Live" / "Testing") and `v` (short version, e.g. "12-18 a") until it is measured.

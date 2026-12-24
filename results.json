@@ -116,57 +116,57 @@
  ],
  "wins": [
   {
+   "date": "2026-12-24",
+   "text": "VOD thumbnails",
+   "result": "measuring",
+   "state": "Live",
+   "part": "App",
+   "v": "12-24 e",
+   "measured": false
+  },
+  {
+   "date": "2026-12-24",
+   "text": "Volume to 0.25%",
+   "result": "measuring",
+   "state": "Live",
+   "part": "App",
+   "v": "12-24 d",
+   "measured": false
+  },
+  {
+   "date": "2026-12-24",
+   "text": "Security fixes",
+   "result": "measuring",
+   "state": "Live",
+   "part": "Server",
+   "v": "12-24",
+   "measured": false
+  },
+  {
+   "date": "2026-12-23",
+   "text": "Stream resets",
+   "result": "measuring",
+   "state": "Live",
+   "part": "App",
+   "v": "12-23 u",
+   "measured": false
+  },
+  {
+   "date": "2026-12-23",
+   "text": "Review fixes",
+   "result": "measuring",
+   "state": "Live",
+   "part": "Relay",
+   "v": "12-23 e",
+   "measured": false
+  },
+  {
    "date": "2026-12-23",
    "text": "100 QoL extras",
    "result": "measuring",
    "state": "Live",
    "part": "App",
    "v": "12-23 q",
-   "measured": false
-  },
-  {
-   "date": "2026-12-23",
-   "text": "Sound on slump",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-23 g",
-   "measured": false
-  },
-  {
-   "date": "2026-12-23",
-   "text": "No hung starts",
-   "result": "measuring",
-   "state": "Live",
-   "part": "Relay",
-   "v": "12-23 b",
-   "measured": false
-  },
-  {
-   "date": "2026-12-23",
-   "text": "No menu hang",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-23 e",
-   "measured": false
-  },
-  {
-   "date": "2026-12-23",
-   "text": "10 QoL round 3",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-23 d",
-   "measured": false
-  },
-  {
-   "date": "2026-12-23",
-   "text": "10 more QoL",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-23 c",
    "measured": false
   }
  ],
