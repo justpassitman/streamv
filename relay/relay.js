@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-24 b';
-const VERSION_TIME = '04:42'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-24 c';
+const VERSION_TIME = '12:40'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -915,6 +915,11 @@ function vodEncodeFrom(s, k) {
   if (s.ended) return; // ended while its request waited (another stream, guard, rest): no encoder nobody can stop
   guardCheck(); // 12-23 review: video restarts skipped the network guard (no start limit, no pause): each one is a new download
   stopEncoder(s);
+  // 12-24 g (daily): one source download per video. When the glasses change level, the level they left kept encoding
+  // (and downloading its own copy of the source at 2.5x) until its 12 s 'level left' timeout: relay.log 08:56:50-08:57:01
+  // had hin and maxn of the same video running together, and report 961 measured load 6.85 (vod-slow 'cpu') then.
+  // Its pieces already made stay served; it is parked like an encoder far ahead, and restarts if asked again.
+  for (const o of sessions.values()) if (o !== s && o.kind === 'vod' && o.ff && !o.waiting && o.key.slice(0, o.key.lastIndexOf('/')) === s.key.slice(0, s.key.lastIndexOf('/'))) { stopEncoder(o); o.parked = true; log('park', o.key, '(level changed)'); }
   s.from = k; s.exited = undefined; s.spawnedAt = Date.now(); s.firstDone = false; s.parked = false;
   try { fs.unlinkSync(path.join(s.dir, 'progress.txt')); } catch (e) { /* none */ }
   const t0 = k * SEG;
@@ -1133,12 +1138,15 @@ async function handle(req, res) {
   // wait for the piece (the next one must exist too, so this one is complete)
   const end = Date.now() + 25000;
   let checked = Date.now();
-  while (Date.now() < end) {
-    if (fs.existsSync(f) && (produced(s) >= k || (!s.ff && s.exited === 0))) break;
-    if (Date.now() - checked > 4000) { checked = Date.now(); vodSpeedCheck(s, k); }
-    if (s.ended || (!s.ff && s.exited && s.exited !== 0)) { if (!s.ended && NET_ERR.test(String(s.err || ''))) await guardFail('video encoder stopped: ' + s.err); break; }
-    await sleep(150);
-  }
+  s.waiting = (s.waiting || 0) + 1; // a level with a request waiting for its piece is never parked (see vodEncodeFrom)
+  try {
+    while (Date.now() < end) {
+      if (fs.existsSync(f) && (produced(s) >= k || (!s.ff && s.exited === 0))) break;
+      if (Date.now() - checked > 4000) { checked = Date.now(); vodSpeedCheck(s, k); }
+      if (s.ended || (!s.ff && s.exited && s.exited !== 0)) { if (!s.ended && NET_ERR.test(String(s.err || ''))) await guardFail('video encoder stopped: ' + s.err); break; }
+      await sleep(150);
+    }
+  } finally { s.waiting--; }
   if (!fs.existsSync(f)) return send(res, 503, 'piece not ready' + (s.err ? ': ' + s.err : ''));
   if (!s.firstDone && k === s.from) { s.firstDone = true; measured('first', (Date.now() - s.spawnedAt) / 1000); }
   vodTrim(s, k);

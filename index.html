@@ -870,8 +870,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-24 f';
-  const APP_TIME = '09:57'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-24 g';
+  const APP_TIME = '12:40'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -2371,7 +2371,9 @@
     try {
       // through the Mac relay, a pause while pieces load fast means the Mac was late (busy), not that the
       // connection is too slow: keep the quality, just wait for the reserve
-      const macLate = current && current.viaRelay && net.ratio > 0 && net.ratio < TUNE.relayLateRatio;
+      // 12-24 g: judged on the transfer alone plus the link's usual wait (the ratio counted the Mac's encoding wait as link
+      // time, so a pause after a late piece always read as 'link too slow' and stepped down: a cold encoder, another late piece)
+      const macLate = current && current.viaRelay && net.ratio > 0 && (net.ratio < TUNE.relayLateRatio || (net.xr > 0 && net.xr + linkTtfb() / 1000 / (net.fragDur || 4) < TUNE.relayLateRatio));
       if (smooth.pos > 0 && !macLate) pickLevel(smooth.pos - 1);
       smooth.capUntil = Date.now() + 60000; // no stepping up for a minute after a pause
     } catch (e) { /* ignore */ }
@@ -2423,7 +2425,17 @@
   }
   // how long a piece of `bits` takes to load on a `bps` link, first-byte wait included, in parts of its `dur` s of play
   // (the one measure behind the level picker and the start checks; > 1 = slower than it plays)
-  function loadRatio(bits, bps, dur, ttfbDef = 450) { return ((net.ttfb || ttfbDef) / 1000 + bits / bps) / dur; }
+  function loadRatio(bits, bps, dur, ttfbDef = 450) { return ((linkTtfb() || ttfbDef) / 1000 + bits / bps) / dur; }
+  // the link's own wait before a piece's first byte. 12-24 g (daily, reports 952-1002, ~44 min of Twitch videos through
+  // the relay, 18 pauses): through the Mac relay that wait also holds the Mac's encoding when a piece isn't made yet
+  // (median 0.38 s, but 56 of 777 pieces waited 4-31 s). The average took a quarter of each wait, so one late piece
+  // (11 s) made every level look too heavy for the link (0.5 s -> 3.2 s per 4 s piece): the player stepped down, the Mac
+  // started a cold encoder for that level, the next piece was late again. Through the relay the median of the last 9
+  // pieces' waits is the link's; the Mac's late pieces are judged by the pause handling (macLate), not as a slow link.
+  function linkTtfb() {
+    if (!(current && current.viaRelay) || net.tt.length < 3) return net.ttfb;
+    const a = net.tt.slice().sort((x, y) => x - y); return a[a.length >> 1];
+  }
   function pickLevel(pos, urgent) {
     if (!hls || pos < 0 || pos >= smooth.order.length) return;
     // Live through the Mac relay: each level is its own encoder with its own timeline, so switching inside the
@@ -2467,7 +2479,8 @@
       // 12-19 r: live through the relay, a few heavy pieces (a fast scene at a quality-capped level, up to 1.4x the
       // average) are carried by the buffer: with >= 12 s ahead, pieces up to 1.15x their play time don't change the level
       // (a level change restarts the player); the buffer drains at most ~8 s before it steps down as before
-      const vv = current && current.viaRelay && !current.vod && curVideo();
+      // 12-24 g: relay videos too: each of their levels is a cold encoder on the Mac (pieces 5-11 s late after a change)
+      const vv = current && current.viaRelay && curVideo();
       if (!(vv && aheadOf(vv) >= 12 && predictRatio(cur) <= 1.15)) { pickLevel(cur - 1); return; }
     }
     if (cur < smooth.order.length - 1 && now > smooth.capUntil && predictRatio(cur + 1) <= TUNE.upRatio && (hls.levels[smooth.order[cur + 1]].height || 0) <= TUNE.maxHeight) {
@@ -2513,14 +2526,17 @@
   //   green  = a full reserve (30 s on videos; as much as the live delay allows on live) and still keeping up
   //   orange = playing fine, reserve still filling or downloads only just keeping up
   //   red    = reserve almost empty and shrinking, or it just paused: a pause is likely
-  const net = { bw: 0, cap: 0, ttfb: 0, ratio: 0, stalls: [], samples: 0, best: +store.get('linkBest', 0) || 0, typical: +store.get('linkTypical', 0) || 0, capRelay: +store.get('linkCapRelay', 0) || 0, lastSave: 0 };
+  const net = { bw: 0, cap: 0, ttfb: 0, ratio: 0, xr: 0, tt: [], stalls: [], samples: 0, best: +store.get('linkBest', 0) || 0, typical: +store.get('linkTypical', 0) || 0, capRelay: +store.get('linkCapRelay', 0) || 0, lastSave: 0 };
   // what this stream measured (best / typical / capRelay are the glasses' link over all streams: kept); fragDur (12-23 u):
   // a Kick video's 10 s pieces sized the next stream's countdown and level picks until its first piece came
-  onStreamReset(() => Object.assign(net, { aheadHist: [], stalls: [], bw: 0, cap: 0, ttfb: 0, ratio: 0, samples: 0, fragDur: 0 }));
+  onStreamReset(() => Object.assign(net, { aheadHist: [], stalls: [], bw: 0, cap: 0, ttfb: 0, ratio: 0, xr: 0, tt: [], samples: 0, fragDur: 0 }));
   function netSample(bytes, ms, durS, ttfbMs) {
     if (!bytes || !ms || ms < 20) return;
     if (ttfbMs >= 0 && ms - ttfbMs > 20) {
       const c = bytes * 8 / ((ms - ttfbMs) / 1000); net.cap = net.cap ? net.cap * 0.75 + c * 0.25 : c; net.ttfb = net.ttfb ? net.ttfb * 0.75 + ttfbMs * 0.25 : ttfbMs;
+      net.tt.push(ttfbMs); if (net.tt.length > 9) net.tt.shift();
+      // the transfer alone (first byte to last) in parts of the play time: what the link itself needs per piece
+      if (durS) { const x = (ms - ttfbMs) / 1000 / durS; net.xr = net.xr ? net.xr * 0.7 + x * 0.3 : x; }
       // the link's speed through the Mac relay, remembered between streams (wait before the first byte left out, like
       // the relayHiMbps/relayMaxMbps limits it is compared with)
       if (current && current.viaRelay && c > 0 && c < 2e7) net.capRelay = net.capRelay ? net.capRelay * 0.95 + c * 0.05 : c;

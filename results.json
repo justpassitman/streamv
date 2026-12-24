@@ -1,11 +1,11 @@
 {
- "updated": "2026-12-23T18:23:52Z",
+ "updated": "2026-12-24T11:21:28Z",
  "metrics": [
   {
    "key": "pauses",
    "label": "Pauses per 10 min",
-   "now": 4.7,
-   "before": 6.2,
+   "now": 4.8,
+   "before": 5.4,
    "unit": "",
    "better": "down"
   },
@@ -13,36 +13,36 @@
    "key": "start",
    "label": "Time to picture",
    "now": 9.4,
-   "before": 16,
+   "before": 12.8,
    "unit": "s",
    "better": "down"
   },
   {
    "key": "top",
    "label": "At top quality",
-   "now": 63,
-   "before": 13,
+   "now": 56,
+   "before": 14,
    "unit": "%",
    "better": "up"
   },
   {
    "key": "failed",
    "label": "Failed starts",
-   "now": 10,
-   "before": 70,
+   "now": 7,
+   "before": 69,
    "unit": "%",
    "better": "down"
   }
  ],
  "watched": {
-  "now": 310,
-  "before": 535
+  "now": 346,
+  "before": 538
  },
  "days": [
   {
    "d": "2026-12-10",
-   "min": 73,
-   "pauses": 17.7
+   "min": 67,
+   "pauses": 13
   },
   {
    "d": "2026-12-11",
@@ -98,6 +98,11 @@
    "d": "2026-12-23",
    "min": 37,
    "pauses": 5.9
+  },
+  {
+   "d": "2026-12-24",
+   "min": 45,
+   "pauses": 4.2
   }
  ],
  "live": [
@@ -115,6 +120,24 @@
   }
  ],
  "wins": [
+  {
+   "date": "2026-12-24",
+   "text": "Smoother VODs",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "App",
+   "v": "12-24 g",
+   "measured": false
+  },
+  {
+   "date": "2026-12-24",
+   "text": "VOD one source",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "Relay",
+   "v": "12-24 c",
+   "measured": false
+  },
   {
    "date": "2026-12-24",
    "text": "Watch lock",
@@ -150,28 +173,10 @@
    "part": "Server",
    "v": "12-24",
    "measured": false
-  },
-  {
-   "date": "2026-12-23",
-   "text": "Stream resets",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-23 u",
-   "measured": false
-  },
-  {
-   "date": "2026-12-23",
-   "text": "Review fixes",
-   "result": "measuring",
-   "state": "Live",
-   "part": "Relay",
-   "v": "12-23 e",
-   "measured": false
   }
  ],
  "next": {
-  "text": "Fresh link pick",
-  "why": "starts 865/925: top chosen from the remembered 0.6 Mb/s link while it was 0.2-0.33: first pieces took 8-10 s"
+  "text": "Faster VOD feed",
+  "why": "vod-slow 951-1000: the Mac's video encoder waited for its Twitch download at 0.3-1.0x real time; 56 of 777 video pieces came 4-31 s late"
  }
 }
