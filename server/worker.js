@@ -6,7 +6,7 @@
 //   GET  /relay?code=        StreamLens looks it up
 //   GET  /relay/hub?code=    (WebSocket) the Mac relay's one quiet connection: wake/leave/mode/update are pushed
 //                            through it, so the Mac needs no tunnel while it rests (no network use at all)
-//   GET  /relay/switch?code=&on=0|1|auto   force a Mac relay off/on, or back to automatic
+//   GET  /relay/switch?code=&on=0|1|auto&s=<Mac key>   force a Mac relay off/on, or back to automatic (key: D1 relays.secret)
 //   GET  /relay/wake|leave?code=   StreamLens opened / closed on the glasses (automatic mode)
 //   GET  /relay/notify       called once after publishing a new relay: tells the Mac relays to update
 //                            (again if the Mac's last report still shows an older version)
@@ -326,10 +326,15 @@ export default {
       const H = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', 'Content-Type': 'application/json' };
       const code = url.searchParams.get('code') || '';
       if (!/^[A-Z2-9]{6,12}$/.test(code)) return new Response('{"error":"bad code"}', { status: 400, headers: H });
-      const row = await env.DB.prepare('SELECT url, mode FROM relays WHERE code = ?').bind(code).first();
+      // anyone holding the code can call these: at most 120 a minute per address (each wake can hold the hub 25 s)
+      if (env.RL) { const { success } = await env.RL.limit({ key: 'relay:' + (req.headers.get('CF-Connecting-IP') || '') }); if (!success) return new Response('{"error":"slow down"}', { status: 429, headers: H }); }
+      const row = await env.DB.prepare('SELECT url, mode, secret FROM relays WHERE code = ?').bind(code).first();
       if (!row) return new Response('{"error":"unknown relay"}', { status: 404, headers: H });
       let q;
       if (url.pathname === '/relay/switch') {
+        // forcing the relay on/off needs the Mac key once the Mac has one (12-24 security review: the code alone, which
+        // is in every stream address, turned the owner's relay off). Sessions read it from D1 relays.secret: &s=<key>
+        if (row.secret && !sameKey(row.secret, url.searchParams.get('s'))) return new Response('{"error":"wrong Mac key: add &s=<relays.secret>"}', { status: 403, headers: H });
         const on = url.searchParams.get('on');
         const mode = on === '1' ? 'on' : on === 'auto' ? 'auto' : 'off';
         await env.DB.prepare('UPDATE relays SET mode = ?, enabled = ? WHERE code = ?').bind(mode, mode === 'off' ? 0 : 1, code).run();
@@ -351,7 +356,7 @@ export default {
       let mac = h.mac, out = h.url ? { url: h.url } : {};
       if (mac === 'offline') {
         mac = 'unreachable'; // the tunnel fallback is cut at 2.5 s: the hub already waited up to 25 s and the app gives up at 28 s
-        try { const m = await fetch(row.url + '/control?k=' + code + '&' + q, { signal: AbortSignal.timeout(2500) }); mac = m.ok ? await m.text() : 'HTTP ' + m.status; } catch (e) { /* asleep */ }
+        try { const m = await fetch(row.url + '/control?k=' + code + '&' + q + (row.secret && q.startsWith('mode=') ? '&s=' + row.secret : ''), { signal: AbortSignal.timeout(2500) }); mac = m.ok ? await m.text() : 'HTTP ' + m.status; } catch (e) { /* asleep */ }
       }
       return new Response(JSON.stringify({ mode: q.startsWith('mode=') ? q.slice(5) : (row.mode || 'auto'), mac, ...out }), { headers: H });
     }

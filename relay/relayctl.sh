@@ -78,6 +78,8 @@ PY
       F="$D/versions/relay-$2.js"
       [ -f "$F" ] || { osascript -e 'display alert "That relay version is not on this Mac."' 2>/dev/null; exit 0; }
       node --check "$F" >/dev/null 2>&1 || { osascript -e 'display alert "That saved version is damaged."' 2>/dev/null; exit 0; }
+      # relays before 2026-12-24 a have no Mac key: the StreamLens server refuses them (the relay would stop working)
+      [[ "$2" < "2026-12-24_a" ]] && { osascript -e 'display alert "Too old: relay versions before 2026-12-24 a cannot connect any more."' 2>/dev/null; exit 0; }
       cp "$D/relay.js" "$D/relay.js.bak"; cp "$F" "$D/relay.js.new" && mv "$D/relay.js.new" "$D/relay.js"
       say "rolled back to $2 from the menu bar (automatic updates off)"
       "$D/autoupdate.sh" off

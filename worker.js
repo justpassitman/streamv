@@ -11,11 +11,32 @@
 
 const TW_CLIENT = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
 const ALLOWED_HOSTS = [/\.ttvnw\.net$/, /\.live-video\.net$/, /\.cloudfront\.net$/, /(^|\.)kick\.com$/, /\.twitch\.tv$/, /\.akamaized\.net$/];
+// 12-24 security review: *.cloudfront.net and *.akamaized.net are shared CDNs (anyone can have an address there), so
+// on those two the proxy only serves addresses it handed out itself, in a playlist it fetched from Twitch/Kick: each
+// carries &t=, a signature of its folder (one per playlist, so a 2000-piece video costs one signature). Twitch and
+// Kick change their CDN addresses without notice, so a fixed list of hosts would break videos. The key is the
+// worker secret SIG_KEY (set through the Cloudflare API, kept across deploys); without it nothing is checked.
+const SHARED_CDN = [/\.cloudfront\.net$/, /\.akamaized\.net$/];
+let sigKey = null, sigFor = '';
+function sharedCdn(u) { try { const h = new URL(u).hostname; return SHARED_CDN.some((re) => re.test(h)); } catch (e) { return false; } }
+function folderOf(u) { const x = new URL(u); return x.origin + x.pathname.replace(/[^/]*$/, ''); }
+async function sign(env, u) {
+  const k = env && env.SIG_KEY; if (!k) return '';
+  if (sigFor !== k) { sigFor = k; sigKey = crypto.subtle.importKey('raw', new TextEncoder().encode(k), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']); }
+  const b = new Uint8Array(await crypto.subtle.sign('HMAC', await sigKey, new TextEncoder().encode(folderOf(u)))).slice(0, 12);
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function signedOk(env, u, t) {
+  if (!sharedCdn(u) || !(env && env.SIG_KEY)) return true;
+  const want = await sign(env, u); t = String(t || '');
+  let d = t.length ^ want.length; for (let i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ t.charCodeAt(i % (t.length || 1));
+  return d === 0;
+}
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
 export default {
-  async fetch(req) {
-    const res = await handle(req);
+  async fetch(req, env) {
+    const res = await handle(req, env);
     // ?debug=1: show playlists as plain text, to check them from a browser
     if (new URL(req.url).searchParams.get('debug') === '1' && /mpegurl/.test(res.headers.get('Content-Type') || '')) {
       return new Response(await res.text(), { headers: Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, cors()) });
@@ -24,20 +45,24 @@ export default {
   }
 };
 
-async function handle(req) {
+async function handle(req, env) {
   {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors() });
     try {
       let m;
       const seg = url.searchParams.get('seg') === '1';
-      if ((m = url.pathname.match(/^\/twitch\/live\/([a-z0-9_]{2,40})\.m3u8$/i))) return await playlist(await twitchUrl(m[1].toLowerCase(), false, url.searchParams.get('codecs')), url.origin, seg);
-      if ((m = url.pathname.match(/^\/twitch\/vod\/(\d{3,20})\.m3u8$/))) return await playlist(await twitchUrl(m[1], true, url.searchParams.get('codecs')), url.origin, seg);
+      if ((m = url.pathname.match(/^\/twitch\/live\/([a-z0-9_]{2,40})\.m3u8$/i))) return await playlist(await twitchUrl(m[1].toLowerCase(), false, url.searchParams.get('codecs')), url.origin, seg, env);
+      if ((m = url.pathname.match(/^\/twitch\/vod\/(\d{3,20})\.m3u8$/))) return await playlist(await twitchUrl(m[1], true, url.searchParams.get('codecs')), url.origin, seg, env);
       if ((m = url.pathname.match(/^\/kick\/videos\/([a-z0-9_-]{2,40})$/i))) return await kickVideos(m[1].toLowerCase(), url.searchParams.get('raw'));
-      if ((m = url.pathname.match(/^\/kick\/vod\/([0-9a-f-]{20,40})\.m3u8$/i))) return await playlist(await kickVodUrl(m[1].toLowerCase(), (url.searchParams.get('ch') || '').toLowerCase()), url.origin, seg);
-      if ((m = url.pathname.match(/^\/kick\/([a-z0-9_-]{2,40})\.m3u8$/i))) return await playlist(await kickUrl(m[1].toLowerCase()), url.origin, seg);
-      if (url.pathname === '/p') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return await playlist(u, url.origin, seg); }
-      if (url.pathname === '/s') { const u = url.searchParams.get('u'); if (!allowed(u)) return text('Host not allowed', 403); return await segment(u, req); }
+      if ((m = url.pathname.match(/^\/kick\/vod\/([0-9a-f-]{20,40})\.m3u8$/i))) return await playlist(await kickVodUrl(m[1].toLowerCase(), (url.searchParams.get('ch') || '').toLowerCase()), url.origin, seg, env);
+      if ((m = url.pathname.match(/^\/kick\/([a-z0-9_-]{2,40})\.m3u8$/i))) return await playlist(await kickUrl(m[1].toLowerCase()), url.origin, seg, env);
+      if (url.pathname === '/p' || url.pathname === '/s') {
+        const u = url.searchParams.get('u');
+        if (!allowed(u)) return text('Host not allowed', 403);
+        if (!(await signedOk(env, u, url.searchParams.get('t')))) return text('Address not given by this proxy', 403);
+        return url.pathname === '/p' ? await playlist(u, url.origin, seg, env) : await segment(u, req);
+      }
       if (url.pathname === '/debug/live') return text(await liveNow());
       if (url.pathname === '/') return text('StreamLens proxy is running');
       return text('Not found', 404);
@@ -188,7 +213,7 @@ async function kickVodUrl(uuid, ch) {
 
 // Fetch a playlist and rewrite every address in it: nested playlists go through this proxy,
 // video segments go straight to the CDN (or through /s when seg=1).
-async function playlist(u, origin, seg) {
+async function playlist(u, origin, seg, env) {
   const r = await safeFetch(u, { headers: { 'User-Agent': UA } });
   if (r.status === 404 || r.status === 403) {
     const why = (await r.text().catch(() => '')).slice(0, 160);
@@ -198,12 +223,23 @@ async function playlist(u, origin, seg) {
   const body = await r.text();
   if (!body.startsWith('#EXTM3U')) throw new Error('Not a playlist');
   const base = r.url || u;
+  // signatures for the shared-CDN folders this playlist points to (usually one)
+  const lines = body.split('\n'), tags = new Map();
+  const absOf = (raw) => { try { return new URL(raw, base).href; } catch (e) { return raw; } };
+  for (const line of lines) {
+    const l = line.trim(); if (!l) continue;
+    for (const raw of l.startsWith('#') ? [...l.matchAll(/URI="([^"]+)"/g)].map((m) => m[1]) : [l]) {
+      const abs = absOf(raw); if (sharedCdn(abs)) { const f = folderOf(abs); if (!tags.has(f)) tags.set(f, sign(env, abs)); }
+    }
+  }
+  for (const [f, p] of tags) tags.set(f, await p);
+  const tagQ = (abs) => { const t = sharedCdn(abs) && tags.get(folderOf(abs)); return t ? '&t=' + t : ''; };
   const wrap = (raw) => {
-    const abs = new URL(raw, base).href;
-    if (/\.m3u8(\?|$)/i.test(abs)) return origin + '/p?u=' + encodeURIComponent(abs) + (seg ? '&seg=1' : '');
-    return seg ? origin + '/s?u=' + encodeURIComponent(abs) : abs;
+    const abs = absOf(raw);
+    if (/\.m3u8(\?|$)/i.test(abs)) return origin + '/p?u=' + encodeURIComponent(abs) + tagQ(abs) + (seg ? '&seg=1' : '');
+    return seg ? origin + '/s?u=' + encodeURIComponent(abs) + tagQ(abs) : abs;
   };
-  const out = body.split('\n').map((line) => {
+  const out = lines.map((line) => {
     const l = line.trim();
     if (!l) return line;
     if (l.startsWith('#')) return line.replace(/URI="([^"]+)"/g, (_, x) => 'URI="' + wrap(x) + '"');

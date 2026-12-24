@@ -870,8 +870,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-23 u';
-  const APP_TIME = '22:00'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-24 a';
+  const APP_TIME = '04:42'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -3272,7 +3272,9 @@
     } else if (proxy) {
       // Through your own proxy (like your friend's server): it fetches the stream address for the app.
       const segQ = CFG.proxySegments || attempt >= 2;
-      url = it.pf === 'kk' && it.vod && it.src
+      // a Kick video address on a shared CDN (cloudfront / akamaized) is only served when the proxy gave it out itself
+      // (12-24 security review): such an address goes through the proxy's own Kick request instead
+      url = it.pf === 'kk' && it.vod && it.src && !/^https:\/\/[^/?#]+\.(cloudfront|akamaized)\.net[/:?#]/i.test(it.src)
         ? proxy + '/p?u=' + encodeURIComponent(it.src) + (segQ ? '&seg=1' : '') // Kick video: its playlist address comes with the list
         : proxy + (it.pf === 'kk' ? (it.vod ? '/kick/vod/' + encodeURIComponent(it.vid) : '/kick/' + encodeURIComponent(it.login)) : it.vod ? '/twitch/vod/' + encodeURIComponent(it.vid) : '/twitch/live/' + encodeURIComponent(it.login)) +
             '.m3u8?' + (segQ ? 'seg=1&' : '') + (it.pf === 'kk' && it.vod ? 'ch=' + encodeURIComponent(it.login) : ''); // retries send the video itself through the proxy too

@@ -80,6 +80,7 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
      first use; changing the tunnel address and the hub connection need it. If the owner reinstalls or loses config.json,
      the Mac is refused ('wrong Mac key'): clear it with `UPDATE relays SET secret = NULL WHERE code = '<code>'` (it is
      claimed again by the next connect).
+     The Mac key is also needed for /relay/switch (`&s=`, read it from D1 `relays.secret`; never write it in the repo or in chat).
    - Naming: StreamLens things are named StreamLens. SpeedLens (the connection tester, worker `speedlens`, repo
      justpassitman/speedlens) is a separate project: don't change it or route StreamLens through it. It still holds
      an old, unused copy of the relay routes (left alone on purpose); StreamLens never calls it any more.
@@ -87,7 +88,7 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
    (app calls /relay/wake, pushed to the Mac over its hub WebSocket; the answer comes once its tunnel is up),
    and rests again 3 minutes after StreamLens is closed (/relay/leave on pagehide; screen off doesn't count), or
    after an hour without stream requests. When the owner asks to force it, use
-   `https://streamlens.sy91es.workers.dev/relay/switch?code=<relay code>&on=1` (always on), `on=0` (always off)
+   `https://streamlens.sy91es.workers.dev/relay/switch?code=<relay code>&on=1&s=<Mac key>` (always on), `on=0` (always off)
    or `on=auto` (back to automatic). Relay code: D1 table `relays` (columns code, url, enabled, mode).
 6. Data: Cloudflare D1 (id ab9afa56-9a56-463e-8c9f-29841ed735d9; its name 'speedlens' is historical, D1 can't rename
    it, the scheduled tasks use this id): `reports` (StreamLens sessions, relay reports, also SpeedLens tests), `relays` (code, tunnel url, enabled), `meta`. StreamLens sessions with

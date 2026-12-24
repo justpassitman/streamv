@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-24 a';
-const VERSION_TIME = '04:29'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-24 b';
+const VERSION_TIME = '04:42'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -983,7 +983,11 @@ function apply(reason) {
     if (process.platform === 'darwin' && (mode !== 'auto' || reason === 'forced')) spawn('osascript', ['-e', `display notification "${paused ? 'Off' : 'On'} (${mode})" with title "StreamLens relay"`], { stdio: 'ignore' });
   }
 }
-function control(q) {
+// trusted: the server's hub connection (it checks the owner's Mac key before it sends 'mode'). Through HTTP (tunnel or
+// the hub path) anyone holding the relay code reaches /control: switching the mode there needs this Mac's key too
+// (12-24 security review: the code alone turned the relay off); wake / leave stay open (the glasses only have the code)
+function control(q, trusted) {
+  if ((q.get('mode') || q.get('on')) && !trusted && MAC_KEY && q.get('s') !== MAC_KEY) return 'mode change refused: the Mac key is needed';
   if (q.get('mode')) { mode = ['on', 'off', 'auto'].includes(q.get('mode')) ? q.get('mode') : 'auto'; clearTimeout(leaveTimer); apply('forced'); }
   else if (q.get('on')) { mode = q.get('on') === '1' ? 'on' : 'off'; apply('forced'); } // older server
   else if (q.get('wake')) { clearTimeout(leaveTimer); awake = true; lastUse = Date.now(); apply('StreamLens opened'); wantReady = true; sayReady(); }
@@ -1029,7 +1033,7 @@ async function handle(req, res) {
   if (u.searchParams.get('k') !== CODE) return send(res, 403, 'wrong relay code');
   if (u.pathname === '/lab') { const q = labQueue(u.searchParams); return send(res, 200, q); }
   if (u.pathname === '/update') { updateWhenIdle(); return send(res, 200, sessions.size ? 'update after the current stream' : 'updating'); }
-  if (u.pathname === '/control') return send(res, 200, control(u.searchParams));
+  if (u.pathname === '/control') return send(res, 200, control(u.searchParams, false));
   if (u.pathname === '/versions') return send(res, 200, JSON.stringify({ current: VERSION, currentTime: VERSION_TIME, autoUpdate: CONF.autoUpdate !== false, versions: listVersions() }), 'application/json');
   if (u.pathname === '/rollback') return send(res, 200, rollback(String(u.searchParams.get('to') || '')));
   // the owner's relay menu on the glasses: soft = stop every encoder and clear the network guard (same process,
@@ -1305,7 +1309,7 @@ function hubConnect() {
       else if (t.startsWith('renew ')) renewTunnel(t.slice(6).trim());
       else if (t.startsWith('rollback ')) log('hub:', rollback(t.slice(9).trim()));
       else if (t === 'leave') control(new URLSearchParams('leave=180'));
-      else if (t.startsWith('mode ')) control(new URLSearchParams('mode=' + t.slice(5)));
+      else if (t.startsWith('mode ')) control(new URLSearchParams('mode=' + t.slice(5)), true);
       else if (t === 'update') updateWhenIdle();
     };
     sayReady();
@@ -1431,6 +1435,9 @@ function rollback(tok) {
   if (tok === 'prev') tok = listVersions().find((t) => t !== vtok(VERSION)) || '';
   const f = path.join(VDIR, 'relay-' + vtok(tok) + '.js');
   if (!tok || !fs.existsSync(f)) return 'version not on this Mac';
+  // relays before 12-24 a have no Mac key: the server refuses them (no hub, no tunnel address), so going back that far
+  // breaks the relay until the owner reinstalls; anyone with the relay code can ask for a rollback (12-24 security review)
+  if (relVer(tok.replace('_', ' ')) < relVer(ROLLBACK_FLOOR)) return 'too old: versions before ' + ROLLBACK_FLOOR + ' cannot connect any more';
   try { execFileSync(process.execPath, ['--check', f]); } catch (e) { return 'that saved version is damaged'; }
   if (vtok(tok) === vtok(VERSION)) return 'already running it';
   fs.writeFileSync(__filename + '.bak', fs.readFileSync(__filename));
@@ -1444,6 +1451,7 @@ setInterval(() => {
   try { for (const x of fs.readdirSync(HOME)) { const m = x.match(/^rollback-to-(.+)$/); if (m) { fs.unlinkSync(path.join(HOME, x)); log('menu:', rollback(m[1])); } } } catch (e) { /* ignore */ }
 }, 3000);
 // versions read 'YYYY-MM-DD x' (x = a..z, then aa..): comparable text
+const ROLLBACK_FLOOR = '2026-12-24 a';
 const relVer = (v) => String(v).replace(/ ([a-z]+)$/, (m, l) => ' ' + String(l.length).padStart(2, '0') + l);
 async function checkUpdate(manual) {
   if (sessions.size) return;
