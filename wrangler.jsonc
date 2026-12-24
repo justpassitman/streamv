@@ -4,5 +4,7 @@
   "name": "streamv",
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
-  "workers_dev": true
+  "workers_dev": true,
+  // at most 600 requests a minute per address (free rate limiting binding, 12-24 security review)
+  "ratelimits": [{ "name": "RL", "namespace_id": "1003", "simple": { "limit": 600, "period": 60 } }]
 }

@@ -870,8 +870,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-24 a';
-  const APP_TIME = '04:42'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-24 b';
+  const APP_TIME = '06:44'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -1020,7 +1020,12 @@
     return refreshing;
   }
   function signOut(expired) {
-    auth = null; store.del('twitchAuth');
+    // 12-24 security review: the token stayed valid at Twitch after Sign out, and the old account's followed-live list
+    // (homeCache) was painted at the next opening as if current. Sign out now asks Twitch to revoke the token
+    // (fire-and-forget; an expired sign-in has nothing left to revoke) and forgets that list.
+    const old = auth;
+    auth = null; store.del('twitchAuth'); store.del('homeCache');
+    if (!expired && old && old.access && TW_ID) try { fetch('https://id.twitch.tv/oauth2/revoke', { method: 'POST', credentials: 'omit', keepalive: true, body: new URLSearchParams({ client_id: TW_ID, token: old.access }) }).catch(() => {}); } catch (e) { /* offline: the token still expires by itself */ }
     if (expired) toast('Your Twitch sign-in expired. Sign in again.', 3500);
   }
 

@@ -27,6 +27,14 @@ async function macCheck(env, code, key) { // 'unknown' | 'refused' | 'ok'
   if (KEY_RE.test(key || '')) await env.DB.prepare('UPDATE relays SET secret = ? WHERE code = ? AND secret IS NULL').bind(key, code).run();
   return 'ok';
 }
+// Rate limits per address (free Workers rate limiting bindings, approximate, per Cloudflare location). The relay code
+// (8 characters, ~10^12 possibilities) is the glasses' only credential, so every route that answers differently for a
+// known and an unknown code is limited (12-24 security review: unlimited guesses). RL: 120 a minute (reports, look-ups,
+// relay controls, samples); RLHUB: 600 a minute for the hub stream path (a stream asks ~30-60 a minute).
+async function tooFast(env, binding, kind, req) {
+  const b = env[binding]; if (!b) return false;
+  try { const { success } = await b.limit({ key: kind + ':' + (req.headers.get('CF-Connecting-IP') || '') }); return !success; } catch (e) { return false; }
+}
 function cors(req, extra = {}) {
   const o = req.headers.get('Origin');
   return {
@@ -253,6 +261,7 @@ export default {
       const H = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': '*', 'Cache-Control': 'no-store' };
       const mm = url.pathname.match(/^\/hub\/([A-Z2-9]{6,12})(\/.*)$/);
       if (!mm || req.method !== 'GET') return new Response('bad request', { status: 400, headers: H });
+      if (await tooFast(env, 'RLHUB', 'hub', req)) return new Response('slow down', { status: 429, headers: H });
       // a registered relay only (12-23 review: any code created a Durable Object); same 503 as an offline Mac
       if (!(await env.DB.prepare('SELECT 1 FROM relays WHERE code = ?').bind(mm[1]).first())) return new Response('unknown relay', { status: 503, headers: H });
       const stub = env.HUB.get(env.HUB.idFromName(mm[1]));
@@ -268,6 +277,7 @@ export default {
     // decoded from the piece sent to the glasses, side by side. /samples?k=<relay code> (page), /sample?k=&id=&w=jpg|ref
     if (url.pathname === '/samples' || url.pathname === '/sample') {
       const code = url.searchParams.get('k') || '', H = { 'Cache-Control': 'no-store' };
+      if (await tooFast(env, 'RL', 'look', req)) return new Response('slow down', { status: 429, headers: H });
       const ok = /^[A-Z2-9]{6,12}$/.test(code) && await env.DB.prepare('SELECT code FROM relays WHERE code = ?').bind(code).first();
       if (!ok) return new Response('unknown relay code', { status: 403, headers: H });
       if (url.pathname === '/sample') {
@@ -298,7 +308,7 @@ export default {
       if (!o || !ALLOWED.includes(o)) return new Response('forbidden', { status: 403, headers: cors(req) });
       // the Origin check is easy to fake from outside a browser: at most 120 reports a minute per address (12-24 security
       // review: anyone could fill the free database). RL = a rate limiting binding (free); skipped if it is missing
-      if (env.RL) { const ip = req.headers.get('CF-Connecting-IP') || ''; const { success } = await env.RL.limit({ key: 'report:' + ip }); if (!success) return new Response('slow down', { status: 429, headers: cors(req) }); }
+      if (await tooFast(env, 'RL', 'report', req)) return new Response('slow down', { status: 429, headers: cors(req) });
       const text = await req.text();
       if (text.length > (/"label":"sample"/.test(text.slice(0, 300)) ? 450000 : 100000)) return new Response('too big', { status: 413, headers: cors(req) });
       let j; try { j = JSON.parse(text); } catch (e) { return new Response('bad json', { status: 400, headers: cors(req) }); }
@@ -317,6 +327,7 @@ export default {
     if (url.pathname === '/relay/hub') {
       const code = url.searchParams.get('code') || '';
       if (!/^[A-Z2-9]{6,12}$/.test(code)) return new Response('bad code', { status: 400 });
+      if (await tooFast(env, 'RL', 'look', req)) return new Response('slow down', { status: 429 });
       const mc = await macCheck(env, code, url.searchParams.get('s'));
       if (mc === 'unknown') return new Response('unknown relay', { status: 404 });
       if (mc === 'refused') return new Response('wrong Mac key', { status: 403 });
@@ -327,7 +338,7 @@ export default {
       const code = url.searchParams.get('code') || '';
       if (!/^[A-Z2-9]{6,12}$/.test(code)) return new Response('{"error":"bad code"}', { status: 400, headers: H });
       // anyone holding the code can call these: at most 120 a minute per address (each wake can hold the hub 25 s)
-      if (env.RL) { const { success } = await env.RL.limit({ key: 'relay:' + (req.headers.get('CF-Connecting-IP') || '') }); if (!success) return new Response('{"error":"slow down"}', { status: 429, headers: H }); }
+      if (await tooFast(env, 'RL', 'relay', req)) return new Response('{"error":"slow down"}', { status: 429, headers: H });
       const row = await env.DB.prepare('SELECT url, mode, secret FROM relays WHERE code = ?').bind(code).first();
       if (!row) return new Response('{"error":"unknown relay"}', { status: 404, headers: H });
       let q;
@@ -362,6 +373,7 @@ export default {
     }
     if (url.pathname === '/relay') {
       const H = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', 'Content-Type': 'application/json' };
+      if (await tooFast(env, 'RL', 'look', req)) return new Response('{"error":"slow down"}', { status: 429, headers: H });
       if (req.method === 'POST') {
         let j; try { j = await req.json(); } catch (e) { return new Response('bad json', { status: 400, headers: H }); }
         const code = String(j.code || ''), u = String(j.url || ''), key = String(j.secret || '');

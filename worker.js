@@ -49,6 +49,10 @@ async function handle(req, env) {
   {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors() });
+    // 12-24 security review: the proxy is public (the glasses and the Mac use it without a credential), so one address
+    // could use up the free daily requests: at most 600 a minute per address (a stream asks ~30-90). RL = free rate
+    // limiting binding (wrangler.jsonc); skipped if it is missing
+    if (env && env.RL) { try { const { success } = await env.RL.limit({ key: 'px:' + (req.headers.get('CF-Connecting-IP') || '') }); if (!success) return text('Too many requests from this address', 429); } catch (e) { /* not limited */ } }
     try {
       let m;
       const seg = url.searchParams.get('seg') === '1';

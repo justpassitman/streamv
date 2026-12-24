@@ -74,7 +74,7 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
    - `server/worker.js`: the StreamLens server (worker `streamlens`, https://streamlens.sy91es.workers.dev): reports,
      relay registry, hub WebSocket (RelayHub Durable Object), wake/leave/switch/notify. Any session may fix it; it is
      deployed through the Cloudflare API (PUT /workers/scripts/streamlens, bindings exactly as server/wrangler.jsonc:
-     D1 `DB` + Durable Object `HUB` class RelayHub + rate limit `RL` (type ratelimit, namespace_id '1001', 120 per 60 s),
+     D1 `DB` + Durable Object `HUB` class RelayHub + rate limits `RL` (type ratelimit, namespace_id '1001', 120 per 60 s) and `RLHUB` ('1002', 600 per 60 s),
      observability on, no new migration); verify /ping after.
    - Mac key (12-24): the Mac keeps `macKey` in its config.json and the server ties it to the code (D1 `relays.secret`) on
      first use; changing the tunnel address and the hub connection need it. If the owner reinstalls or loses config.json,
