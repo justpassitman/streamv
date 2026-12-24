@@ -262,7 +262,7 @@
   .ctl.q{flex:1.4;font-size:16px;font-weight:800}
   #net-dot{position:absolute;top:12px;right:12px;width:20px;height:20px;border-radius:50%;background:#666;z-index:30;pointer-events:none;transition:background .6s;
     font:700 13px/20px system-ui,sans-serif;text-align:center;color:#000}
-  #net-dot.g{background:#2bd96b;box-shadow:0 0 8px #2bd96b}#net-dot.o{background:#ffa31a;box-shadow:0 0 8px #ffa31a}#net-dot.r{background:#ff3b3b;box-shadow:0 0 8px #ff3b3b}
+  #net-dot.g{background:#2bd96b;box-shadow:0 0 8px #2bd96b}#net-dot.o{background:#ffa31a;box-shadow:0 0 8px #ffa31a}#net-dot.r{background:#4169e1;box-shadow:0 0 8px #4169e1}
   #load-msg{position:absolute;left:50%;top:50%;transform:translate(-50%,34px);background:rgba(0,0,0,.72);color:#fff;font-size:19px;font-weight:600;padding:6px 14px;border-radius:10px;white-space:nowrap;z-index:6;pointer-events:none;font-variant-numeric:tabular-nums}
   .spinner{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;
     border:4px solid rgba(255,255,255,.18);border-top-color:#bf94ff;animation:spin .8s linear infinite;pointer-events:none}
@@ -287,7 +287,7 @@
      haze only muddies it). Panels: solid 2px edge with ONE cut corner (bottom-right, like the game's tooltips) and a
      small tab on the top edge. Idle = dim blue edge, focus = solid yellow (wipes in from the left). Type: Rajdhani
      (the game's UI font) for text, Orbitron for small numbers and labels. Yellow = what you're on and titles,
-     neon blue = structure and data, platform colours (Twitch purple, Kick green) and state colours (green/orange/red)
+     neon blue = structure and data, platform colours (Twitch purple, Kick green) and state colours (green/orange/royal blue)
      only where they mean something. Motion only where it tells you something (focus, lists arriving, the wheel
      turning, live pulse); nothing spins for decoration. Seasonal accent (--s) set by the date, see the script. */
   :root{--on:#000;--y:#fcee0a;--b:#2b6dff;--bl:#7ab4ff;--bd:#1d3f9e;--panel:#03050b;--s:var(--b);
@@ -527,7 +527,7 @@
   .wheel .ends.a{top:12px}.wheel .ends.z{bottom:12px}
 
   /* R / D: where the stream comes from + how it's doing. Letter block (R = your Mac relay, D = direct native player)
-     and three bars: 3 green = best for the glasses with room to spare, 2 orange = OK / lighter level, 1 red = cuts likely */
+     and three bars: 3 green = best for the glasses with room to spare, 2 orange = OK / lighter level, 1 royal blue, blinking = cuts likely (was red; owner, 12-24) */
   #net-dot{position:absolute;top:10px;right:10px;width:auto;height:24px;display:flex;align-items:stretch;gap:2px;padding:0;border-radius:0;background:none!important;box-shadow:none!important;
     z-index:30;pointer-events:none;font:700 14px/24px var(--mono);color:#000}
   #net-dot b{display:block;width:24px;text-align:center;background:#8a93a8;clip-path:polygon(0 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%);transition:background .5s}
@@ -535,7 +535,7 @@
   #net-dot i:nth-of-type(1){height:9px}#net-dot i:nth-of-type(2){height:15px}#net-dot i:nth-of-type(3){height:22px}
   #net-dot.g b,#net-dot.g i{background:#2bd96b}
   #net-dot.o b,#net-dot.o i:nth-of-type(-n+2){background:#ffa31a}
-  #net-dot.r b,#net-dot.r i:nth-of-type(1){background:#ff3b3b}
+  #net-dot.r b,#net-dot.r i:nth-of-type(1){background:#4169e1}
   #net-dot.r b{animation:blink 1s steps(2) infinite}
   /* S: sharpening on the glasses is on (12-19 k), neon blue, left of R/D; gone when it is off */
   #net-dot b.s,#net-dot.g b.s,#net-dot.o b.s,#net-dot.r b.s{order:-1;background:#1ea7ff;animation:none;margin-right:4px;box-shadow:0 0 8px #1ea7ff}
@@ -544,9 +544,9 @@
   #net-dot .lk{order:-2;display:flex;align-items:center;margin-right:4px;color:#ffd02e}
   #net-dot .lk[hidden]{display:none}#net-dot .lk svg{display:block;width:18px;height:22px}
   /* the Mac relay's state on the home header, same look as the player's R chip: green = ready, orange = waking up,
-     red = not reachable, grey = switched off */
+     royal blue, one bar = not reachable (was red; owner, 12-24), grey = switched off */
   #relay-chip{position:absolute;top:11px;right:166px;z-index:40;display:flex;align-items:stretch;gap:2px;height:40px;padding:8px;border:0;background:none;cursor:pointer;font:700 14px/24px var(--mono);color:#000;outline:none;transition:filter .3s}
-  #relay-chip.g{filter:drop-shadow(0 0 4px rgba(43,217,107,.7))}#relay-chip.r{filter:drop-shadow(0 0 4px rgba(255,59,59,.7))}#relay-chip.o{filter:drop-shadow(0 0 4px rgba(255,163,26,.7))}
+  #relay-chip.g{filter:drop-shadow(0 0 4px rgba(43,217,107,.7))}#relay-chip.r{filter:drop-shadow(0 0 4px rgba(65,105,225,.7))}#relay-chip.o{filter:drop-shadow(0 0 4px rgba(255,163,26,.7))}
   #relay-chip:focus,#relay-chip:focus-visible{outline:none;filter:drop-shadow(0 0 6px #ffe600) drop-shadow(0 0 14px #ffe600)}
   #app.in-player #relay-chip{display:none} /* while watching, the player's own R/D chip on the side takes over */
   #relay-out{white-space:pre-wrap;font:12px/1.45 var(--mono);color:#cfd6e6;padding:8px 14px}
@@ -556,7 +556,7 @@
   #relay-chip.g b,#relay-chip.g i{background:#2bd96b}
   #relay-chip.o b,#relay-chip.o i:nth-of-type(-n+2){background:#ffa31a}
   #relay-chip.o b{animation:blink 1s steps(2) infinite}
-  #relay-chip.r b,#relay-chip.r i:nth-of-type(1){background:#ff3b3b}
+  #relay-chip.r b,#relay-chip.r i:nth-of-type(1){background:#4169e1}
   .ui-top{padding-right:80px}
   #load-msg{transform:translate(-50%,46px)}
   /* the frame around the live card: the owner's Gemini HUD, one per season, animated in three layers:
@@ -874,8 +874,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-24 k';
-  const APP_TIME = '13:24'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-24 l';
+  const APP_TIME = '13:25'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -2529,7 +2529,7 @@
   // The dot shows smoothness: how much video is loaded ahead, and whether downloading keeps up.
   //   green  = a full reserve (30 s on videos; as much as the live delay allows on live) and still keeping up
   //   orange = playing fine, reserve still filling or downloads only just keeping up
-  //   red    = reserve almost empty and shrinking, or it just paused: a pause is likely
+  //   'r' (royal blue, blinking; was red) = reserve almost empty and shrinking, or it just paused: a pause is likely
   const net = { bw: 0, cap: 0, ttfb: 0, ratio: 0, xr: 0, tt: [], stalls: [], samples: 0, best: +store.get('linkBest', 0) || 0, typical: +store.get('linkTypical', 0) || 0, capRelay: +store.get('linkCapRelay', 0) || 0, lastSave: 0 };
   // what this stream measured (best / typical / capRelay are the glasses' link over all streams: kept); fragDur (12-23 u):
   // a Kick video's 10 s pieces sized the next stream's countdown and level picks until its first piece came
@@ -2641,7 +2641,7 @@
     else c = 'o';
     if (viaR) {
       // relay: green = the best level for the glasses (600x338 30 fps) with a full reserve and downloads well ahead
-      // (room to spare on an outside link); orange = a lighter level or a reserve not full yet; red = cuts likely
+      // (room to spare on an outside link); orange = a lighter level or a reserve not full yet; 'r' (royal blue, blinking) = cuts likely
       let tier = -1; try { const lv = hls && hls.levels[hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel]; const m = lv && String(lv.uri || (Array.isArray(lv.url) ? lv.url[0] : lv.url) || '').match(TIER_IN_URL); if (m) tier = RELAY_TIERS.indexOf(m[1]); } catch (e) { /* ignore */ }
       if (tier < 0) tier = relayTierIndex();
       if (c === 'r' || (tier === 0 && ahead < full / 2)) c = 'r';
@@ -5738,7 +5738,7 @@
   // what the app's existing lookups found; the only network check is the existing tiny StreamLens /ping (linkUp).
   // (1) R chip: landing on it says the relay's state in words (the colour alone said little on the glasses)
   $('relay-chip').addEventListener('focus', () => { if (Date.now() - lastNavInput < 1500) toast(relaySummary() + ' · select: details', 2500); });
-  // (2) in the menus, the relay going away (green -> red) or coming back says so once (read from the chip's own state)
+  // (2) in the menus, the relay going away (green -> 'r') or coming back says so once (read from the chip's own state)
   const q9c = { cls: '', wasG: false, lost: false };
   setInterval(() => {
     const c = $('relay-chip'), s = c ? c.className : ''; if (s === q9c.cls) return; q9c.cls = s;
