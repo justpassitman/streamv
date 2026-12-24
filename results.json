@@ -107,7 +107,7 @@
  ],
  "live": [
   {
-   "text": "App 12-24 g",
+   "text": "App 12-24 h",
    "state": "live"
   },
   {
@@ -120,6 +120,15 @@
   }
  ],
  "wins": [
+  {
+   "date": "2026-12-24",
+   "text": "Lock icon",
+   "result": "measuring",
+   "state": "Live",
+   "part": "App",
+   "v": "12-24 h",
+   "measured": false
+  },
   {
    "date": "2026-12-24",
    "text": "Smoother VODs",
@@ -163,15 +172,6 @@
    "state": "Live",
    "part": "App",
    "v": "12-24 d",
-   "measured": false
-  },
-  {
-   "date": "2026-12-24",
-   "text": "Security fixes",
-   "result": "measuring",
-   "state": "Live",
-   "part": "Server",
-   "v": "12-24",
    "measured": false
   }
  ],

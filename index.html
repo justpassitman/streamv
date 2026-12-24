@@ -539,6 +539,9 @@
   /* S: sharpening on the glasses is on (12-19 k), neon blue, left of R/D; gone when it is off */
   #net-dot b.s,#net-dot.g b.s,#net-dot.o b.s,#net-dot.r b.s{order:-1;background:#1ea7ff;animation:none;margin-right:4px;box-shadow:0 0 8px #1ea7ff}
   #net-dot b.s[hidden]{display:none}
+  /* gold padlock left of S: the watch lock is holding the band's presses (owner, 12-24); gone when unlocked */
+  #net-dot .lk{order:-2;display:flex;align-items:center;margin-right:4px;color:#ffd02e;filter:drop-shadow(0 0 4px rgba(255,208,46,.8))}
+  #net-dot .lk[hidden]{display:none}#net-dot .lk svg{display:block;width:18px;height:22px}
   /* the Mac relay's state on the home header, same look as the player's R chip: green = ready, orange = waking up,
      red = not reachable, grey = switched off */
   #relay-chip{position:absolute;top:11px;right:166px;z-index:40;display:flex;align-items:stretch;gap:2px;height:40px;padding:8px;border:0;background:none;cursor:pointer;font:700 14px/24px var(--mono);color:#000;outline:none;transition:filter .3s}
@@ -870,8 +873,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-24 g';
-  const APP_TIME = '12:40'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-24 h';
+  const APP_TIME = '13:14'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -2121,7 +2124,7 @@
   let lastCtl = null;
   function showUI() {
     const wasHidden = uiHidden;
-    uiHidden = false; $('ui').classList.remove('off');
+    uiHidden = false; $('ui').classList.remove('off'); lockIcon();
     // Hidden controls lose focus; put it back where it was.
     if (wasHidden && view === 'player' && !touching && !$('screen-player').contains(document.activeElement)) {
       focusEl(lastCtl && lastCtl.isConnected && visible(lastCtl) ? lastCtl : (visible($('play-btn')) ? $('play-btn') : $('back-btn')));
@@ -2133,7 +2136,7 @@
     if (view !== 'player' || !current) return;
     if (twp && !isPlaying()) return;
     if ($('screen-player').contains(document.activeElement)) lastCtl = document.activeElement;
-    uiHidden = true; $('ui').classList.add('off');
+    uiHidden = true; $('ui').classList.add('off'); lockIcon();
   }
   function lockFrames() {
     $('pl-box').querySelectorAll('iframe').forEach((f) => {
@@ -2612,7 +2615,7 @@
     const dot = $('net-dot');
     if (view !== 'player' || !twp || !current) { dot.hidden = true; return; }
     // R: through your Mac relay · D: direct from Twitch/Kick (native players)
-    const viaR = !!current.viaRelay; if (!dot.firstChild) dot.innerHTML = '<b></b><i></i><i></i><i></i><b class="s" hidden>S</b>'; { const sb = dot.querySelector('b.s'); if (sb && sb.hidden === GS.on) sb.hidden = !GS.on; } if (dot.firstChild.textContent !== (viaR ? 'R' : 'D')) dot.firstChild.textContent = viaR ? 'R' : 'D';
+    const viaR = !!current.viaRelay; if (!dot.firstChild) dot.innerHTML = '<b></b><i></i><i></i><i></i><b class="s" hidden>S</b><span class="lk" hidden><svg viewBox="0 0 18 22" aria-hidden="true"><path d="M4.5 10V6.5a4.5 4.5 0 0 1 9 0V10" fill="none" stroke="currentColor" stroke-width="2.6"/><path fill="currentColor" fill-rule="evenodd" d="M1 9.5h16V21H1zM8 13v4.5h2V13z"/></svg></span>'; lockIcon(); { const sb = dot.querySelector('b.s'); if (sb && sb.hidden === GS.on) sb.hidden = !GS.on; } if (dot.firstChild.textContent !== (viaR ? 'R' : 'D')) dot.firstChild.textContent = viaR ? 'R' : 'D';
     if (ivs && !hls) { try { const e = ivs.getBandwidthEstimate(); if (e > 0) { net.bw = net.bw ? net.bw * 0.7 + e * 0.3 : e; net.samples++; net.best = Math.max(net.best * 0.995, net.bw); } } catch (e) { /* ignore */ } }
     const L = netLevels();
     dot.hidden = false;
@@ -4160,7 +4163,7 @@
     holdUI(6000);
   }
   // keep the controls up while seeking, so the next swipe seeks instead of just waking the controls
-  function holdUI(ms) { clearTimeout(uiTimer); uiHidden = false; $('ui').classList.remove('off'); uiTimer = setTimeout(hideUI, ms); }
+  function holdUI(ms) { clearTimeout(uiTimer); uiHidden = false; $('ui').classList.remove('off'); lockIcon(); uiTimer = setTimeout(hideUI, ms); }
 
   // ===== Live: rewind = watch this broadcast from its replay, LIVE = back to live =====
   async function liveRewind() {
@@ -4618,6 +4621,7 @@
   const LOCK_MODES = [{ v: true, l: 'On' }, { v: false, l: 'Off' }];
   let lockPinch = 0;
   const watchLocked = () => view === 'player' && uiHidden && !!current && !touching && optOf(LOCK_MODES, 'watchLock').v;
+  function lockIcon() { const k = $('net-dot').querySelector('.lk'); if (k) k.hidden = !watchLocked(); } // the gold padlock beside S
   function lockPress(e, pinch) {
     e.preventDefault(); e.stopImmediatePropagation();
     if (pinch && Date.now() - lockPinch < 1500) { // unlocked: focus on play/pause (or a volume button), never on Back, so one more pinch doesn't leave
@@ -5496,7 +5500,7 @@
     ['Auto stop', 'Stops a stream after this long without any press (1-min warning first). Saves the battery.'],
     ['Picture size', 'How big the video is in the player. Smaller leaves more of the world around it.'],
     ['Controls hide after', 'How long the player buttons stay on screen after a press.'],
-    ['Watch lock', 'On: once the player buttons hide, stray pinches and swipes do nothing. Pinch twice quickly to unlock.'],
+    ['Watch lock', 'On: once the player buttons hide, stray pinches and swipes do nothing (gold padlock at the top right). Pinch twice quickly to unlock.'],
     ['Text size', 'Size of the words in the menus. The player keeps its layout.'],
     ['Text contrast', 'High makes the grey texts brighter and bolder, easier to read on the see-through lens.'],
     ['Display off', 'Sound only: 15 s after the display is switched off during a stream, it goes on as sound only (less data and battery); the video comes back with the display.'],
