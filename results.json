@@ -107,7 +107,7 @@
  ],
  "live": [
   {
-   "text": "App 12-24 h",
+   "text": "App 12-24 i",
    "state": "live"
   },
   {
@@ -120,6 +120,15 @@
   }
  ],
  "wins": [
+  {
+   "date": "2026-12-24",
+   "text": "Ice blue notes",
+   "result": "measuring",
+   "state": "Live",
+   "part": "App",
+   "v": "12-24 i",
+   "measured": false
+  },
   {
    "date": "2026-12-24",
    "text": "Lock icon",
@@ -163,15 +172,6 @@
    "state": "Live",
    "part": "App",
    "v": "12-24 e",
-   "measured": false
-  },
-  {
-   "date": "2026-12-24",
-   "text": "Volume to 0.25%",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-24 d",
    "measured": false
   }
  ],

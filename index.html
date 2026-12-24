@@ -418,7 +418,8 @@
     background:repeating-linear-gradient(90deg,var(--seg,var(--y)) 0 10px,transparent 10px 14px);animation:runner 1.1s cubic-bezier(.5,0,.5,1) infinite}
   .spinner.det::before{width:var(--p,0%);animation:none;transition:width .35s linear}
   #load-msg,#player-msg{background:rgba(0,0,0,.9);box-shadow:inset 3px 0 0 var(--y)!important;color:#fff;font-family:var(--font);font-weight:600;letter-spacing:.5px}
-  #toast{background:var(--y);color:#000;font-family:var(--font);font-weight:700;letter-spacing:1px;text-transform:uppercase;font-size:16px}
+  /* notices: ice blue gradient in every season (owner, 12-24; they were the season's colour, red at Christmas) */
+  #toast{background:linear-gradient(100deg,#f2fbff,#bfe6ff 50%,#7cc8ff);color:#000;font-family:var(--font);font-weight:700;letter-spacing:1px;text-transform:uppercase;font-size:16px}
   /* --- seasons (date-based, see the season script): the whole palette changes, the logo too, and each season has its
      own animation in the header band (never over a video). The base above (yellow + neon blue) shows with ?season=off. --- */
 
@@ -540,7 +541,7 @@
   #net-dot b.s,#net-dot.g b.s,#net-dot.o b.s,#net-dot.r b.s{order:-1;background:#1ea7ff;animation:none;margin-right:4px;box-shadow:0 0 8px #1ea7ff}
   #net-dot b.s[hidden]{display:none}
   /* gold padlock left of S: the watch lock is holding the band's presses (owner, 12-24); gone when unlocked */
-  #net-dot .lk{order:-2;display:flex;align-items:center;margin-right:4px;color:#ffd02e;filter:drop-shadow(0 0 4px rgba(255,208,46,.8))}
+  #net-dot .lk{order:-2;display:flex;align-items:center;margin-right:4px;color:#ffd02e}
   #net-dot .lk[hidden]{display:none}#net-dot .lk svg{display:block;width:18px;height:22px}
   /* the Mac relay's state on the home header, same look as the player's R chip: green = ready, orange = waking up,
      red = not reachable, grey = switched off */
@@ -873,8 +874,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-24 h';
-  const APP_TIME = '13:14'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-24 i';
+  const APP_TIME = '13:19'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
