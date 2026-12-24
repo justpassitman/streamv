@@ -870,8 +870,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-24 b';
-  const APP_TIME = '06:44'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-24 c';
+  const APP_TIME = '09:12'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -2579,7 +2579,7 @@
   function fbSend() {
     if (fb.pieces.length < 3 && !fb.errors.length) return;
     const body = JSON.stringify({ app: 'streamlens', v: APP_VERSION, tune: TUNE.version, slow: slowLink(), cap: Math.round(net.cap), ttfb: Math.round(net.ttfb), label: 'watching', engine: (current && current.viaRelay ? 'relay-' : '') + (hls ? 'hls' : ivs ? 'ivs' : '?'),
-      audio: !!audioLabel, snd: (() => { try { const v = curVideo(); return { dec: v ? audioDec(v) : null, sndOk: sndChk.ok, vol: v ? +v.volume.toFixed(2) : null, muted: v ? v.muted : null, paused: v ? v.paused : null, want: wantVol(), lock: muteLock, boost: !!boost.gain, tap: needsSoundTap }; } catch (e) { return null; } })(), secs: Math.round((Date.now() - (fb.last || fb.t0)) / 1000), stalls: fb.stalls, st: fb.st, res: fb.res[0] ? [+(fb.res[1] / fb.res[0]).toFixed(1), +fb.res[2].toFixed(1)] : null, // reserve in s: average, lowest
+      audio: !!audioLabel, snd: (() => { try { const v = curVideo(); return { dec: v ? audioDec(v) : null, sndOk: sndChk.ok, vol: v ? +v.volume.toFixed(4) : null, muted: v ? v.muted : null, paused: v ? v.paused : null, want: wantVol(), lock: muteLock, boost: !!boost.gain, tap: needsSoundTap }; } catch (e) { return null; } })(), secs: Math.round((Date.now() - (fb.last || fb.t0)) / 1000), stalls: fb.stalls, st: fb.st, res: fb.res[0] ? [+(fb.res[1] / fb.res[0]).toFixed(1), +fb.res[2].toFixed(1)] : null, // reserve in s: average, lowest
       bw: Math.round(net.bw), best: Math.round(net.best), gs: gsInfo(), av1: !!(current && current.av1), pf: current ? current.pf : '', vod: !!(current && current.vod), errors: fb.errors, pieces: fb.pieces, cols: ['height', 'bytes', 'ttfbMs', 'totalMs', 'durS'], mac: fb.mac.length ? fb.mac : undefined /* Mac->server per piece: kb/s, ms, KB */ });
     fbReset(); fb.last = Date.now();
     try { fetch(FEEDBACK_URL, { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'text/plain' } }).catch(() => {}); } catch (e) { /* ignore */ }
@@ -4181,15 +4181,26 @@
   const START_VOL = 0.2;
   let streamVol = START_VOL;
   onStreamReset(() => { streamVol = START_VOL; }); // each new stream starts at 20% (kept through its own restarts)
-  function wantVol() { return Math.max(0.05, Math.min(1, streamVol)); } // never 0: silence is the mute button
+  // Below 5% (owner, 12-24: 5% was still too loud at night): Vol- goes 4, 3, 2, 1, 0.5, 0.25%. The sound heard is the
+  // app's level x the glasses' own volume: these small steps lower it further without touching the glasses' setting
+  // (a web page can't read or change it); at 0.25% the notice says the glasses' volume is the next step down.
+  const VOL_LOW = [0.0025, 0.005, 0.01, 0.02, 0.03, 0.04, 0.05], VOL_MIN = VOL_LOW[0];
+  function wantVol() { return Math.max(VOL_MIN, Math.min(1, streamVol)); } // never 0: silence is the mute button
+  // the next level: the low ladder at 5% and under, 5% steps (or the fast 10% steps) above
+  function volNext(cur, step) {
+    if (step < 0 && cur <= 0.0501) { for (let i = VOL_LOW.length - 1; i >= 0; i--) if (VOL_LOW[i] < cur - 0.0001) return VOL_LOW[i]; return VOL_MIN; }
+    if (step > 0 && cur < 0.0499) { for (const x of VOL_LOW) if (x > cur + 0.0001) return x; }
+    return Math.max(0.05, Math.min(1, Math.round((cur + step) * 20) / 20));
+  }
+  const volPct = (v) => +(v * 100).toFixed(2); // 0.25 / 0.5 / 1 ... 100
   function applyVolLock() {
     const v = curVideo();
-    if (v && !boost.gain && Math.abs(v.volume - wantVol()) > 0.004) v.volume = wantVol();
-    try { if (twp && !boost.gain && Math.abs(twp.getVolume() - wantVol()) > 0.004) twp.setVolume(wantVol()); } catch (e) { /* ignore */ }
+    if (v && !boost.gain && Math.abs(v.volume - wantVol()) > 0.001) v.volume = wantVol();
+    try { if (twp && !boost.gain && Math.abs(twp.getVolume() - wantVol()) > 0.001) twp.setVolume(wantVol()); } catch (e) { /* ignore */ }
   }
   document.addEventListener('volumechange', (e) => {
     const v = e.target; if (!v || v.tagName !== 'VIDEO' || boost.gain) return;
-    if (Math.abs(v.volume - wantVol()) > 0.004) v.volume = wantVol();
+    if (Math.abs(v.volume - wantVol()) > 0.001) v.volume = wantVol();
   }, true);
   document.addEventListener('playing', () => { applyVolLock(); soundHint(); }, true);
   // ===== Sound check (12-23, owner: no sound after playing something on the phone, not even after restarting the glasses) =====
@@ -4233,10 +4244,10 @@
       }
       const boosted = !!boost.gain && vid;
       const step = boosted ? d / 2 : d;
-      const v = Math.max(boosted ? 0 : 0.05, Math.min(1, Math.round((twp.getVolume() + step) * 20) / 20));
+      const v = boosted ? Math.max(0, Math.min(1, Math.round((twp.getVolume() + step) * 20) / 20)) : volNext(twp.getVolume(), step);
       if (!boosted) streamVol = v; twp.setVolume(v);
       if (!boosted && v >= 1 && sndChk.ok) toast('Volume 100% · the app is playing sound: none heard? Raise the glasses’ own volume, or stop the media on your phone (it can keep the glasses’ audio)', 6000);
-      else toast('Volume ' + Math.round(v * (boosted ? 200 : 100)) + '%', 1200);
+      else toast('Volume ' + (boosted ? Math.round(v * 200) : volPct(v)) + '%', 1200);
     } catch (e) { /* ignore */ }
   }
   $('play-btn').addEventListener('click', () => { if (!twp && retryIt && current === retryIt) { const it = retryIt; retryIt = null; setPlayerMsg(''); $('q-btn').dataset.mode = ''; current = null; startPlayer(it); return; } if (!twp) return; try { if (twp.isPaused()) { userPaused = false; twp.setMuted(false); twp.play(); liveResume(); } else { userPaused = true; pausedAt = Date.now(); twp.pause(); } } catch (e) { /* ignore */ } });
@@ -4244,7 +4255,7 @@
   $('fwd-btn').addEventListener('click', () => seekStep(1));
   $('p-bar').addEventListener('click', () => commitSeek());
   $('live-btn').addEventListener('click', () => { if (current && current.fromLive) startPlayer(current.fromLive); });
-  $('vdown-btn').addEventListener('click', () => volume(-0.05)); // 5% steps
+  $('vdown-btn').addEventListener('click', () => volume(-0.05)); // 5% steps, then 4 3 2 1 0.5 0.25% (volNext)
   $('vup-btn').addEventListener('click', () => volume(0.05));
   $('back-btn').addEventListener('click', () => history.back());
   $('touch-btn').addEventListener('click', () => { startTouch(); setTimeout(stopTouch, 15000); }); // never leave the D-pad stuck in the frame
@@ -5789,7 +5800,7 @@
   function qol10Toast(text, ms) {
     const s = qol10Toast.s; if (!s) return false;
     text = String(text == null ? '' : text);
-    const vm = /^Volume (\d+)%$/.exec(text); if (vm) text = volText(+vm[1]);
+    const vm = /^Volume ([\d.]+)%$/.exec(text); if (vm) text = volText(+vm[1]);
     const imp = (ms || 2000) >= 3000, dur = Math.min(10000, Math.max(ms || 2000, 1000 + 60 * text.length));
     // a newer notice on the same subject, or one that repeats an older one and adds to it ('Live now: X' then
     // 'Live now: X · ⏭ plays it'), replaces the older one: it never comes back with an old volume or twice
@@ -5826,7 +5837,7 @@
   //    silence)', 'Volume 100% ■■■■■■■■■■ · Vol+ again: boost', and the bar counts to 200% once the boost is on.
   function volText(p) {
     const top = boost.gain ? 200 : 100, n = Math.max(0, Math.min(10, Math.round(p / top * 10)));
-    const lim = boost.gain ? (p >= 200 ? ' · maximum' : '') : p <= 5 ? ' · lowest (Mute for silence)' : p >= 100 ? ' · Vol+ again: boost' : '';
+    const lim = boost.gain ? (p >= 200 ? ' · maximum' : '') : p <= VOL_MIN * 100 ? ' · lowest: lower the glasses’ volume for less (Mute for silence)' : p >= 100 ? ' · Vol+ again: boost' : '';
     return 'Volume ' + p + '% ' + '■'.repeat(n) + '□'.repeat(10 - n) + lim;
   }
   // 5. Fast volume: from the 3rd Vol+ (or Vol-) press in a row less than 0.7 s apart, steps are 10% instead of 5%
