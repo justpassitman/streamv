@@ -107,7 +107,7 @@
  ],
  "live": [
   {
-   "text": "App 12-24 j",
+   "text": "App 12-24 k",
    "state": "live"
   },
   {
@@ -122,11 +122,11 @@
  "wins": [
   {
    "date": "2026-12-24",
-   "text": "Royal blue note",
+   "text": "Royal blue",
    "result": "measuring",
    "state": "Live",
    "part": "App",
-   "v": "12-24 j",
+   "v": "12-24 k",
    "measured": false
   },
   {
