@@ -102,7 +102,7 @@
  ],
  "live": [
   {
-   "text": "App 12-24 e",
+   "text": "App 12-24 f",
    "state": "live"
   },
   {
@@ -115,6 +115,15 @@
   }
  ],
  "wins": [
+  {
+   "date": "2026-12-24",
+   "text": "Watch lock",
+   "result": "measuring",
+   "state": "Live",
+   "part": "App",
+   "v": "12-24 f",
+   "measured": false
+  },
   {
    "date": "2026-12-24",
    "text": "VOD thumbnails",
@@ -158,15 +167,6 @@
    "state": "Live",
    "part": "Relay",
    "v": "12-23 e",
-   "measured": false
-  },
-  {
-   "date": "2026-12-23",
-   "text": "100 QoL extras",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-23 q",
    "measured": false
   }
  ],

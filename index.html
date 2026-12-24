@@ -870,8 +870,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-24 e';
-  const APP_TIME = '09:32'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-24 f';
+  const APP_TIME = '09:57'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -2077,6 +2077,7 @@
     });
     cycleButton(box, 'Picture size', PIC_SIZES, 'picSize', applyPicSize); // QoL 12-23 b (6)
     cycleButton(box, 'Controls hide after', HIDE_DELAYS, 'hideAfter'); // QoL 12-23 b (7)
+    cycleButton(box, 'Watch lock', LOCK_MODES, 'watchLock'); // owner 12-24: stray band presses while watching
     cycleButton(box, 'Text size', TEXT_SIZES, 'textSize', applyTextSize); // QoL 12-23 d (6)
     cycleButton(box, 'Text contrast', CONTRASTS, 'textContrast', applyContrast); // QoL round 5 · 8 (10)
     cycleButton(box, 'Live order', LIVE_SORTS, 'liveSort', () => { homeStamp = 0; }); // QoL 12-23 d (7)
@@ -4594,6 +4595,23 @@
   const optOf = (opts, key) => opts[Math.min(opts.length - 1, Math.max(0, +store.get(key, 0) || 0))];
   function applyPicSize() { document.documentElement.style.setProperty('--psz', String(optOf(PIC_SIZES, 'picSize').v)); }
   function hideDelay() { return optOf(HIDE_DELAYS, 'hideAfter').v; }
+  // Watch lock (owner, 12-24: the Neural Band reads gestures made while using the phone as pinches and swipes, which paused,
+  // seeked or left the stream): once the controls hide during a stream, the band's presses do nothing; two pinches
+  // within 1.5 s unlock and show the controls. On by default; Accounts > Player > Watch lock: Off brings back the old
+  // one-press behaviour (a pinch pauses, a swipe seeks).
+  const LOCK_MODES = [{ v: true, l: 'On' }, { v: false, l: 'Off' }];
+  let lockPinch = 0;
+  const watchLocked = () => view === 'player' && uiHidden && !!current && !touching && optOf(LOCK_MODES, 'watchLock').v;
+  function lockPress(e, pinch) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (pinch && Date.now() - lockPinch < 1500) { // unlocked: focus on play/pause (or a volume button), never on Back, so one more pinch doesn't leave
+      lockPinch = 0; showUI(); const f = ['play-btn', 'vdown-btn'].map($).find(visible); if (f) focusEl(f); toast('Unlocked', 900); return;
+    }
+    if (pinch) lockPinch = Date.now();
+    toast(pinch ? 'Locked · pinch once more to unlock' : 'Locked · pinch twice to unlock', 1500);
+  }
+  window.addEventListener('keydown', (e) => { if (watchLocked() && !e.repeat) lockPress(e, e.key === 'Enter' || e.key === ' '); else if (watchLocked()) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  window.addEventListener('click', (e) => { if (watchLocked() && e.isTrusted && $('screen-player').contains(e.target)) lockPress(e, true); }, true);
   function cycleButton(box, label, opts, key, onChange) {
     bigButton(box, 'grey', label + ': ' + optOf(opts, key).l, null, function () {
       store.set(key, (opts.indexOf(optOf(opts, key)) + 1) % opts.length);
@@ -5455,13 +5473,14 @@
   // 8. Clear watch history (Continue watching places, Recently watched, Back to), with the counts.
   // 9. Clear search history, with the count. The Data section says how much the app stores on the glasses.
   // 10. Check for update: compares with the online version.json; a newer one loads with one more pinch.
-  const Q7_DEFAULTS = { autoStop: 0, picSize: 0, hideAfter: 0, textSize: 0, textContrast: 0, liveSort: 0, popLang: 0, dimMode: 0, vodSpeed: 1, audioOnly: false };
+  const Q7_DEFAULTS = { autoStop: 0, picSize: 0, hideAfter: 0, watchLock: 0, textSize: 0, textContrast: 0, liveSort: 0, popLang: 0, dimMode: 0, vodSpeed: 1, audioOnly: false };
   const Q7_HELP = [
     ['Sign out', 'Signs StreamLens out of Twitch. Signing in again needs your phone.'],
     ['Sign-in check', 'Asks Twitch if your sign-in still works and lets StreamLens read the channels you follow.'],
     ['Auto stop', 'Stops a stream after this long without any press (1-min warning first). Saves the battery.'],
     ['Picture size', 'How big the video is in the player. Smaller leaves more of the world around it.'],
     ['Controls hide after', 'How long the player buttons stay on screen after a press.'],
+    ['Watch lock', 'On: once the player buttons hide, stray pinches and swipes do nothing. Pinch twice quickly to unlock.'],
     ['Text size', 'Size of the words in the menus. The player keeps its layout.'],
     ['Text contrast', 'High makes the grey texts brighter and bolder, easier to read on the see-through lens.'],
     ['Display off', 'Sound only: 15 s after the display is switched off during a stream, it goes on as sound only (less data and battery); the video comes back with the display.'],
