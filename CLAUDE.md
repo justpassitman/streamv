@@ -111,6 +111,7 @@ since 2026-12-17: no useless steps; subagents allowed since 2026-12-25 when they
      older reports are background, not proof that the problem still exists.
    - Everything free: no paid API, service or plan (no paid Gemini). No fake, estimated or invented features or numbers.
    - Subagents (owner's order 2026-12-25, replaces the 12-17 ban that followed burned credits): allowed when they make the work more effective or cheaper in credits, e.g. one agent per independent improvement with a short, narrow brief, or a fresh reviewer for risky changes. Each agent re-reads files and costs its own tokens, so don't spawn one for work a few tool calls do; say in CHANGES.md which agents ran. Efficient, no useless steps.
+   - No Twitch/Kick chat in the app (owner, 2026-12-25: not interested in chat comments): never build or propose a chat overlay or chat feature.
    - Never 160p (minHeight 360). The Mac relay must never disturb the Mac's network (see 4).
    - Don't describe his emotions. Words on screens: first say what a thing is (the label), then the thing itself.
    - Hardware: Meta Ray-Ban Display glasses + Neural Band, iPhone Duo, always-on MacBook Pro M1 behind Hotspot Shield

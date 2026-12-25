@@ -185,10 +185,6 @@
    "why": "Median time to picture is 9.2 s; the relay waits for whole 4 s pieces. Partial pieces (LL-HLS parts) in relay.js + hls.js low-latency mode could cut starts and delay; big change to the encoder output and player, needs its own run."
   },
   {
-   "text": "Chat overlay",
-   "why": "Read-only Twitch chat over the stream (anonymous chat socket, a few lines, toggled by a button): new feature, UI + connection + glasses readability work."
-  },
-  {
    "text": "Scene bitrate",
    "why": "Use the relay 'sample' SSIM/PSNR reports to give busy scenes more bits and calm ones fewer at the same level; encoder rework judged on real samples."
   },
