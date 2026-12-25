@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-25 a';
-const VERSION_TIME = '08:15'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-25 b';
+const VERSION_TIME = '08:44'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -248,6 +248,7 @@ function runFf(args) {
     const p = spawn('nice', ['-n', '15', 'ffmpeg', '-hide_banner', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
     p.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
     p.on('exit', (c) => res({ code: c, secs: (Date.now() - t0) / 1000, err }));
+    p.on('error', (e) => res({ code: -1, secs: (Date.now() - t0) / 1000, err: e.message }));
   });
 }
 async function topLiveChannel() {
@@ -541,6 +542,9 @@ function run(args, timeout) {
     let err = ''; p.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
     const k = setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) { /* gone */ } }, timeout || 20000);
     p.on('exit', (c) => { clearTimeout(k); res({ c, err }); });
+    // a failed spawn (ENOENT during a brew upgrade, EAGAIN) emits only 'error': without this the promise never ended
+    // and the sample lock stayed taken until the relay restarted (12-25 daily review)
+    p.on('error', (e) => { clearTimeout(k); res({ c: -1, err: e.message }); });
   });
 }
 async function sampleTick(s) {
@@ -670,6 +674,9 @@ function ffmpeg(args, s, piped) {
   const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', ...(piped ? [] : ['-nostdin']), ...args], { stdio: [piped ? 'pipe' : 'ignore', 'ignore', 'pipe'] });
   p.stderr.on('data', (d) => { s.err = String(d).slice(-300); });
   p.on('exit', (c) => { cpuRead.delete(p.pid); if (s.ff === p) { s.ff = null; s.exited = c; } });
+  // 12-25 daily review: a spawn that fails emits 'error' and never 'exit', so s.ff stayed a dead process: the
+  // session looked alive for ever and every request waited 8 s for a 503
+  p.on('error', (e) => { s.err = String(e.message); if (s.ff === p) { s.ff = null; s.exited = -1; } });
   return p;
 }
 const audioMap = ['-map', '0:v:0', '-map', '0:a:0?'];
@@ -767,7 +774,7 @@ async function liveBack(pf, src) {
   } catch (e) { return 3; }
 }
 // a start whose session was stopped or replaced while its source was looked up must not start an encoder
-function stillWanted(key, s) { if (s.ended || sessions.get(key) !== s) throw new Error('stream replaced while starting'); }
+function stillWanted(key, s) { if (s.ended || paused || sessions.get(key) !== s) throw new Error(paused ? 'relay resting' : 'stream replaced while starting'); }
 async function liveSession(pf, id, tierName) {
   const key = `live/${pf}/${id}/${tierName}`;
   let s = sessions.get(key);
@@ -799,6 +806,11 @@ async function liveSession(pf, id, tierName) {
   }
   refusedCheck('live', pf, id);
   await guardGate();
+  // gone to rest during the awaits above (leave timer, mode off): never start a download then (12-25 daily review)
+  if (paused) throw new Error('relay resting');
+  // 4: another request started this stream during those awaits: use it (12-25 daily review: overwriting it left its
+  // encoder untracked and deleted its folder, two sources for a moment)
+  { const cur = sessions.get(key); if (cur && !cur.ended && cur !== s) { cur.used = Date.now(); return cur; } }
   // switching streams: stop every other stream right away, videos too (12-18 13:04-13:05: a prewarmed Twitch video
   // kept encoding while a Kick live started, two sources + two encoders, the live took 19 s and fell back to direct);
   // never more than 2 encoders (level switch)
@@ -907,6 +919,7 @@ async function vodSession(pf, id, tierName) {
   if (s) { s.used = Date.now(); if (s.phase === 'source') await s.ready; return s; }
   refusedCheck('vod', pf, id);
   await guardGate();
+  if (paused) throw new Error('relay resting'); // went to rest while waiting (12-25 daily review)
   for (const o of [...sessions.values()]) if (!o.key.startsWith(`vod/${pf}/${id}/`)) endSession(o, 'other stream');
   const tier = TIERS[tierName];
   s = { key, kind: 'vod', tier, preset: Date.now() - vodSlow.at < 30 * 60000 ? vodSlow.preset : VOD_PRESETS[0], dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now(), from: -1, wanted: (vodStartAt.get(`${pf}/${id}`.toLowerCase()) || {}).at || 0 };
@@ -991,7 +1004,7 @@ function vodFeed(s, p, i0) {
         st.waitS = +(st.waitS + (Date.now() - t) / 1000).toFixed(1); // time ffmpeg may have waited for this download
         if (s.ff !== p) return;
         if (!b) { log('video', s.key, 'source piece', i, 'missing on the CDN: skipped'); continue; }
-        if (!p.stdin.write(b)) await new Promise((res) => { p.stdin.once('drain', res); p.once('exit', res); });
+        if (!p.stdin.write(b)) await new Promise((res) => { const f = () => { p.stdin.off('drain', f); p.off('exit', f); res(); }; p.stdin.once('drain', f); p.once('exit', f); }); // both listeners removed (12-25 review: one left per piece)
         if (s.ff !== p) return;
       }
       p.stdin.end();
@@ -1216,7 +1229,7 @@ async function handle(req, res) {
   const p = produced(s);
   // encoder not on its way to this piece (a jump, or it stopped): restart it right here
   if (!fs.existsSync(f) && (!s.ff || k < s.from || k > Math.max(p, s.from) + 3)) vodEncodeFrom(s, k);
-  else if (!fs.existsSync(f)) vodSpeedCheck(s, k);
+  else if (!fs.existsSync(f)) { try { vodSpeedCheck(s, k); } catch (e) { log('video speed check later:', e.message); } }
   // wait for the piece (the next one must exist too, so this one is complete)
   const end = Date.now() + 25000;
   let checked = Date.now();
@@ -1238,7 +1251,8 @@ async function handle(req, res) {
   // ...and resume it while 20 pieces (80 s) are still ready, right after the last one. Before (12-19 review), it only
   // restarted when the player asked for a missing piece, i.e. with just the player's 40 s reserve left, every ~4 min
   // of a long video: a cold start (source + first piece, ~15 s, more on a busy Mac) right where a pause costs most.
-  else if (!s.ff && s.parked && pr >= k && pr < k + 20 && pr < s.count - 1) vodEncodeFrom(s, pr + 1);
+  // a guard refusal here must not turn a piece that is ready into a 502 (12-25 daily review): resume at the next request
+  else if (!s.ff && s.parked && pr >= k && pr < k + 20 && pr < s.count - 1) { try { vodEncodeFrom(s, pr + 1); } catch (e) { log('video resume later:', e.message); } }
   return send(res, 200, fs.readFileSync(f), 'video/mp4');
 }
 // a stream request that fails is reported (at most one every 2 min, with the log's end) so the self-review can see
@@ -1285,7 +1299,7 @@ function stopTunnel() {
 }
 function tunnel() {
   tunnelTimer = null;
-  if (!tunnelWanted || exitReason) return;
+  if (!tunnelWanted || exitReason || tunnelProc) return; // never a second cloudflared (12-25 daily review)
   tunnelStarted = Date.now();
   // http2 (TCP) instead of QUIC (UDP): gentler through VPNs such as Hotspot Shield
   const p = tunnelProc = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--protocol', 'http2', '--url', `http://127.0.0.1:${PORT}`], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -1315,6 +1329,8 @@ function tunnel() {
     // a tunnel that lived 2+ minutes resets the wait; otherwise wait longer each time (5 s ... 5 min)
     tunnelBackoff = Date.now() - tunnelStarted > 120000 ? 5000 : Math.min(300000, tunnelBackoff * 2);
     const net = await online();
+    // a wake during that check may already have started a new tunnel: don't schedule a second one (12-25 daily review)
+    if (tunnelProc || tunnelTimer || !tunnelWanted) return;
     log('tunnel stopped (' + (sig || c) + ')' + (net ? '' : ', this Mac is offline') + ', next try in ' + Math.round(tunnelBackoff / 1000) + ' s');
     tunnelTimer = setTimeout(tunnel, tunnelBackoff);
   });
@@ -1425,9 +1441,8 @@ if (!NO_TUNNEL) {
 }
 // status file for the menu bar icon (SwiftBar plugin)
 function liveSpeed() {
-  for (const s of sessions.values()) if (s.kind === 'live') {
-    try { const m = fs.readFileSync(path.join(s.dir, 'progress.txt'), 'utf8').match(/speed=\s*([\d.]+)x/g); if (m) return parseFloat(m[m.length - 1].slice(6)); } catch (e) { /* not yet */ }
-  }
+  // the file's end only, like progressOf (12-25 review: this read the whole growing file every 3 s)
+  for (const s of sessions.values()) if (s.kind === 'live') { const sp = progressOf(s).speed; if (sp) return sp; }
   return 0;
 }
 function writeStatus() {

@@ -885,8 +885,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-25 b';
-  const APP_TIME = '08:15'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-25 c';
+  const APP_TIME = '08:44'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -2617,10 +2617,14 @@
   // Bugs in the app itself (script errors) are reported right away (at most 5 per visit), so the automatic
   // self-review can see whether an update broke something on the glasses and fix it.
   let jsErrs = 0;
+  // one small report to the server, never in the way (script errors, would-be CSP blocks)
+  function postNote(label, o) {
+    try { fetch(FEEDBACK_URL, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify(Object.assign({ app: 'streamlens', label, v: APP_VERSION }, o, { view })) }).catch(() => {}); } catch (e) { /* ignore */ }
+  }
   function reportJsError(msg, where) {
     if (++jsErrs > 5) return;
-    try { fetch(FEEDBACK_URL, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ app: 'streamlens', label: 'jserror', v: APP_VERSION, msg: String(msg).slice(0, 500), where: String(where || '').slice(0, 1500), view, ua: navigator.userAgent.slice(0, 200) }) }).catch(() => {}); } catch (e) { /* ignore */ }
+    postNote('jserror', { msg: String(msg).slice(0, 500), where: String(where || '').slice(0, 1500), ua: navigator.userAgent.slice(0, 200) });
   }
   window.addEventListener('error', (e) => { if (e && e.message) reportJsError(e.message, (e.filename || '').replace(/^.*\//, '') + ':' + e.lineno + ':' + e.colno + ' ' + ((e.error && e.error.stack) || '')); });
   // 12-25 daily (page hardening step 1): Pages sends a Content-Security-Policy in REPORT-ONLY mode (_headers). Each
@@ -2631,9 +2635,7 @@
     let blocked = String(e.blockedURI || ''); try { if (/^[a-z]+:\/\//i.test(blocked)) blocked = new URL(blocked).origin; } catch (x) { blocked = blocked.slice(0, 40); }
     const dir = e.effectiveDirective || e.violatedDirective || '', key = dir + ' ' + blocked;
     if (cspSeen.has(key) || ++cspN > 8) return; cspSeen.add(key);
-    try { fetch(FEEDBACK_URL, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ app: 'streamlens', label: 'csp', v: APP_VERSION, dir, blocked: blocked.slice(0, 120), mode: e.disposition || '',
-        src: String(e.sourceFile || '').replace(/[?#].*$/, '').slice(0, 120) + ':' + (e.lineNumber || 0), view }) }).catch(() => {}); } catch (x) { /* ignore */ }
+    postNote('csp', { dir, blocked: blocked.slice(0, 120), mode: e.disposition || '', src: String(e.sourceFile || '').replace(/[?#].*$/, '').slice(0, 120) + ':' + (e.lineNumber || 0) });
   });
   window.addEventListener('unhandledrejection', (e) => { const r = e && e.reason; if (r && r.name !== 'AbortError' && r.name !== 'NotAllowedError') reportJsError('promise: ' + (r.message || r), r.stack || ''); });
   const fb = { st: [], res: [0, 0, 999], pieces: [], mac: [], stalls: 0, t0: 0, last: 0, errors: [], play: 0 };

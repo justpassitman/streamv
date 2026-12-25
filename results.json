@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-25T07:11:52.904Z",
+ "updated": "2026-12-25T07:44:05.679Z",
  "metrics": [
   {
    "key": "pauses",
@@ -122,6 +122,33 @@
  "wins": [
   {
    "date": "2026-12-25",
+   "text": "Relay fixes",
+   "part": "Relay",
+   "v": "12-25 b",
+   "state": "Testing",
+   "result": "measuring",
+   "measured": false
+  },
+  {
+   "date": "2026-12-25",
+   "text": "Band focus fix",
+   "part": "App",
+   "v": "12-25 c",
+   "state": "Testing",
+   "result": "measuring",
+   "measured": false
+  },
+  {
+   "date": "2026-12-25",
+   "text": "Page hardening",
+   "part": "App",
+   "v": "12-25 c",
+   "state": "Testing",
+   "result": "measuring",
+   "measured": false
+  },
+  {
+   "date": "2026-12-25",
    "text": "Safer start",
    "part": "App",
    "v": "12-25 b",
@@ -146,33 +173,6 @@
    "state": "Live",
    "result": "measuring",
    "measured": false
-  },
-  {
-   "date": "2026-12-25",
-   "text": "Screen fades",
-   "part": "App",
-   "v": "12-25 b",
-   "state": "Live",
-   "result": "measuring",
-   "measured": false
-  },
-  {
-   "date": "2026-12-25",
-   "text": "Encoder timing",
-   "part": "Relay",
-   "v": "12-25 a",
-   "state": "Live",
-   "result": "measuring",
-   "measured": false
-  },
-  {
-   "date": "2026-12-25",
-   "text": "Notice motion",
-   "part": "App",
-   "v": "12-25 b",
-   "state": "Live",
-   "result": "measuring",
-   "measured": false
   }
  ],
  "next": {
@@ -189,8 +189,8 @@
    "why": "Use the relay 'sample' SSIM/PSNR reports to give busy scenes more bits and calm ones fewer at the same level; encoder rework judged on real samples."
   },
   {
-   "text": "Page hardening",
-   "why": "Security: a Content-Security-Policy and integrity pins for the player script on Pages, so an injected or swapped script can't run; needs every Twitch/Kick/relay address listed and tested."
+   "text": "Enforce CSP",
+   "why": "Step 2 of page hardening: step 1 (app 12-25 c) sends the address policy in report-only mode and reports would-be blocks ('csp'); once real sessions on the glasses (Twitch, Kick, relay, videos) show the full list, the policy is enforced so an injected script or frame can't run. Waits for those reports."
   },
   {
    "text": "Clips browser",
