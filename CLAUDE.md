@@ -4,7 +4,7 @@ Several Claude sessions work on this repo: the main chat with the owner, ONE sch
 "StreamLens daily review" (09:16 Paris, and whenever the owner runs it: verifies updates, tunes tuning.json, ships
 as many real improvements as it can on EVERY run, with no maximum, even several runs a day and with no new data
 (owner's order 2026-12-19); deep-reviews the parts it touches, web research on Mondays or when it helps; owner's order
-since 2026-12-17: no subagents, no useless steps, which is about wasted work, never a limit on what ships), and follow-up chats the owner opens in its sessions. They don't share memory, so they coordinate through this repo. Before changing anything:
+since 2026-12-17: no useless steps; subagents allowed since 2026-12-25 when they make the work cheaper or better, which is about wasted work, never a limit on what ships), and follow-up chats the owner opens in its sessions. They don't share memory, so they coordinate through this repo. Before changing anything:
 
 0. Take the shared lock before changing anything, so two sessions never work at the same time
    (D1 database below, table `meta`, row k='lock', v = '<session>|<expiry, UTC YYYY-MM-DD HH:MM:SS>' or empty):
@@ -108,7 +108,7 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
    - Many improvements land every day: judge a problem only on sessions played on the current version of that part;
      older reports are background, not proof that the problem still exists.
    - Everything free: no paid API, service or plan (no paid Gemini). No fake, estimated or invented features or numbers.
-   - No subagents / multi-agents (they burned his credits). Efficient, no useless steps.
+   - Subagents (owner's order 2026-12-25, replaces the 12-17 ban that followed burned credits): allowed when they make the work more effective or cheaper in credits, e.g. one agent per independent improvement with a short, narrow brief, or a fresh reviewer for risky changes. Each agent re-reads files and costs its own tokens, so don't spawn one for work a few tool calls do; say in CHANGES.md which agents ran. Efficient, no useless steps.
    - Never 160p (minHeight 360). The Mac relay must never disturb the Mac's network (see 4).
    - Don't describe his emotions. Words on screens: first say what a thing is (the label), then the thing itself.
    - Hardware: Meta Ray-Ban Display glasses + Neural Band, iPhone Duo, always-on MacBook Pro M1 behind Hotspot Shield
