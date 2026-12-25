@@ -91,9 +91,15 @@ since 2026-12-17: no useless steps; subagents allowed since 2026-12-25 when they
      justpassitman/speedlens) is a separate project: don't change it or route StreamLens through it. It still holds
      an old, unused copy of the relay routes (left alone on purpose); StreamLens never calls it any more.
 5. Relay on/off. Default mode is 'auto': the Mac relay rests (no tunnel) until StreamLens opens on the glasses
-   (app calls /relay/wake, pushed to the Mac over its hub WebSocket; the answer comes once its tunnel is up),
-   and rests again 3 minutes after StreamLens is closed (/relay/leave on pagehide; screen off doesn't count), or
-   after an hour without stream requests. When the owner asks to force it, use
+   (app calls /relay/wake, pushed to the Mac over its hub WebSocket; it answers 'ready hub' at once, the tunnel comes up
+   as a backup). Resting (owner 2026-12-25: no fixed numbers, rest it in a clever way; 3 minutes is the most): the app
+   sends /relay/leave when it closes (pagehide) and when the screen goes off with nothing playing (a stream heard with
+   the screen off keeps the relay; its leave goes when it stops). After a leave the relay waits a grace LEARNED from the
+   owner's own returns (leave -> wake gaps, last 30, kept on the Mac in rest.json): 80% of his returns between 30 s and
+   3 min + 15 s, from 30 s to 3 min max; 30 s when he mostly stays away longer; 3 min until 5 returns are known. It never
+   rests while stream pieces are still asked for. Safety net for a lost leave: 30 min without a wake or a stream
+   request. Its /health shows rest {graceS, returns, saved, cold}; a 'rest' report (at most every 6 h) gives the same
+   ('saved' = returns caught awake, 'cold' = wakes from rest). When the owner asks to force it, use
    `https://streamlens.sy91es.workers.dev/relay/switch?code=<relay code>&on=1&s=<Mac key>` (always on), `on=0` (always off)
    or `on=auto` (back to automatic). Relay code: D1 table `relays` (columns code, url, enabled, mode).
 6. Data: Cloudflare D1 (id ab9afa56-9a56-463e-8c9f-29841ed735d9; its name 'speedlens' is historical, D1 can't rename

@@ -122,6 +122,15 @@
  "wins": [
   {
    "date": "2026-12-25",
+   "text": "Smart rest",
+   "part": "Relay",
+   "v": "12-25 c",
+   "state": "Testing",
+   "result": "measuring",
+   "measured": false
+  },
+  {
+   "date": "2026-12-25",
    "text": "Relay fixes",
    "part": "Relay",
    "v": "12-25 b",
@@ -159,15 +168,6 @@
   {
    "date": "2026-12-25",
    "text": "Shorter wake",
-   "part": "App",
-   "v": "12-25 b",
-   "state": "Live",
-   "result": "measuring",
-   "measured": false
-  },
-  {
-   "date": "2026-12-25",
-   "text": "Soft switch",
    "part": "App",
    "v": "12-25 b",
    "state": "Live",

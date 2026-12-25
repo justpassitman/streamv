@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-25 b';
-const VERSION_TIME = '08:44'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-25 c';
+const VERSION_TIME = '09:13'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -1060,11 +1060,40 @@ function etaFor(s, k) {
 }
 
 // ---------- on/off: automatic by default ----------
-// mode 'auto' (default): the relay rests (no encoding, streams refused) until StreamLens opens on the glasses
-// (/control?wake=1), and rests again 10 minutes after StreamLens is closed (/control?leave=…, at least 600 s) — turning the
-// glasses' screen off doesn't count as closing. Safety net: awake but unused for an hour → rests.
+// mode 'auto' (default): the relay rests (no encoding, streams refused, no tunnel) until StreamLens opens on the glasses
+// (/control?wake=1), and rests again after a 'leave' (StreamLens closed, or its screen off with nothing playing).
+// 12-25 (owner: 'those are stupid numbers, rest it in a clever way'): no fixed delay after a leave. The relay learns
+// how soon the owner comes back: each leave -> wake gap is kept (last 30, rest.json in this folder, never sent
+// anywhere). It stays up just long enough to catch his usual returns: 80% of those between 30 s and 3 min, +15 s, from
+// 30 s to 3 min (the owner's maximum); when he mostly stays away longer than 3 min, it rests after 30 s. Until 5 returns are known:
+// 3 min. It never rests while stream pieces are still asked for (a stream heard with the screen off). Safety net for a
+// lost 'leave': awake with no wake and no stream request for 30 min -> rests.
 // mode 'on' / 'off': forced, when the owner asks Claude (/control?mode=…). The server's mode wins at start.
-let mode = 'auto', awake = false, leaveTimer = null, lastUse = Date.now();
+let mode = 'auto', awake = false, leaveTimer = null, lastUse = Date.now(), lastStream = 0, leftAt = 0;
+const REST_FILE = path.join(HOME, 'rest.json'), QUICK = 180;
+const restLog = (() => { try { const j = JSON.parse(fs.readFileSync(REST_FILE, 'utf8')); return { gaps: (j.gaps || []).slice(-30), saved: +j.saved || 0, cold: +j.cold || 0 }; } catch (e) { return { gaps: [], saved: 0, cold: 0 }; } })();
+function restSave() { try { fs.writeFileSync(REST_FILE + '.new', JSON.stringify(restLog)); fs.renameSync(REST_FILE + '.new', REST_FILE); } catch (e) { /* not critical */ } }
+// seconds to stay up after a leave, from the owner's own returns (see above)
+function restGrace() {
+  const g = restLog.gaps;
+  if (g.length < 5) return QUICK;
+  // returns within 30 s (a glance away, screen off a moment) are caught by the 30 s floor anyway: learn from the others
+  const mid = g.filter((x) => x > 30 && x <= QUICK).sort((a, b) => a - b), far = g.filter((x) => x > QUICK).length;
+  if (!mid.length || mid.length < (mid.length + far) * 0.25) return 30; // after 30 s he mostly stays away long: rest soon
+  return Math.round(Math.min(QUICK, Math.max(30, mid[Math.min(mid.length - 1, Math.floor(mid.length * 0.8))] + 15)));
+}
+let restReportAt = 0;
+function goRest(why) {
+  awake = false; apply(why);
+  // what the learning does, at most once every 6 h, with a rest that happens anyway (no extra network at other times)
+  if (Date.now() - restReportAt > 6 * 3600000) { restReportAt = Date.now(); report('rest', { why, graceS: restGrace(), returns: restLog.gaps.length, quick: restLog.gaps.filter((x) => x <= QUICK).length, saved: restLog.saved, cold: restLog.cold }); }
+}
+function leaveCheck() {
+  const g = restGrace() * 1000, quiet = Date.now() - Math.max(leftAt, lastStream);
+  // pieces still asked for after the leave (a stream heard with the screen off): wait until they stop
+  if (quiet < g) { leaveTimer = setTimeout(leaveCheck, g - quiet + 1000); return; }
+  goRest('StreamLens left ' + Math.round((Date.now() - leftAt) / 1000) + ' s ago (grace ' + (g / 1000) + ' s)');
+}
 const restingNow = () => mode === 'off' || (mode === 'auto' && !awake);
 let paused = true;
 function apply(reason) {
@@ -1086,21 +1115,31 @@ function apply(reason) {
 // (12-24 security review: the code alone turned the relay off); wake / leave stay open (the glasses only have the code)
 function control(q, trusted) {
   if ((q.get('mode') || q.get('on')) && !trusted && MAC_KEY && q.get('s') !== MAC_KEY) return 'mode change refused: the Mac key is needed';
-  if (q.get('mode')) { mode = ['on', 'off', 'auto'].includes(q.get('mode')) ? q.get('mode') : 'auto'; clearTimeout(leaveTimer); apply('forced'); }
+  if (q.get('mode')) { mode = ['on', 'off', 'auto'].includes(q.get('mode')) ? q.get('mode') : 'auto'; clearTimeout(leaveTimer); leftAt = 0; apply('forced'); }
   else if (q.get('on')) { mode = q.get('on') === '1' ? 'on' : 'off'; apply('forced'); } // older server
-  else if (q.get('wake')) { clearTimeout(leaveTimer); awake = true; lastUse = Date.now(); apply('StreamLens opened'); wantReady = true; sayReady(); }
+  else if (q.get('wake')) {
+    clearTimeout(leaveTimer); leaveTimer = null;
+    // learn the return: seconds since the leave (only real returns: under 6 h), and whether the grace caught it
+    if (leftAt && mode === 'auto') {
+      const gap = (Date.now() - leftAt) / 1000;
+      if (gap < 6 * 3600) { restLog.gaps = restLog.gaps.concat(Math.round(gap)).slice(-30); if (awake) restLog.saved++; else restLog.cold++; restSave(); }
+      leftAt = 0;
+    }
+    awake = true; lastUse = Date.now(); apply('StreamLens opened'); wantReady = true; sayReady();
+  }
   else if (q.get('leave')) {
     clearTimeout(leaveTimer);
     // StreamLens closed: nobody can ask for pieces any more, so work not asked for in the last 5 s (a prewarm, a level
     // left behind) stops now instead of downloading and encoding for up to 45 s more (12-22 11:54 UTC: a prewarm of a
     // 1080p Twitch source started 8 s before the app closed). The relay itself stays awake as before.
     for (const s of [...sessions.values()]) if (Date.now() - s.used > 5000) endSession(s, 'StreamLens closed');
-    // owner (12-15): stay online 10 min after StreamLens closes, so reopening it finds the relay ready
-    leaveTimer = setTimeout(() => { awake = false; apply('StreamLens closed'); }, Math.min(3600, Math.max(600, +q.get('leave') || 600)) * 1000);
+    // a learned grace instead of the fixed 10 min (12-25, see 'on/off' above); a second leave keeps the first time
+    if (awake && mode === 'auto') { if (!leftAt) leftAt = Date.now(); leaveTimer = setTimeout(leaveCheck, restGrace() * 1000); }
   }
   return paused ? 'resting (' + mode + ')' : 'ready (' + mode + ')';
 }
-setInterval(() => { if (mode === 'auto' && awake && !sessions.size && Date.now() - lastUse > 3600 * 1000) { awake = false; apply('unused for an hour'); } }, 5 * 60 * 1000);
+// safety net for a lost leave (the page killed without pagehide): no wake and no stream request for 30 min
+setInterval(() => { if (mode === 'auto' && awake && !sessions.size && Date.now() - lastUse > 30 * 60000) { leftAt = 0; goRest('unused for 30 min'); } }, 5 * 60 * 1000);
 async function readSwitch() {
   try { const r = await fetch(REGISTRY + '?code=' + CODE, { signal: AbortSignal.timeout(8000) }); const j = await r.json(); if (j && j.mode) { mode = j.mode; apply('server'); } } catch (e) { /* offline */ }
 }
@@ -1148,6 +1187,7 @@ async function handle(req, res) {
   }
   // only real watching counts as use (12-11: the watchdog's /health checks kept the relay awake for hours)
   if (u.pathname !== '/health' && u.pathname !== '/progress') lastUse = Date.now();
+  if (/^\/(live|vod)\//.test(u.pathname)) lastStream = Date.now();
   // where the owner's Twitch account left a video (Twitch's own viewing history, which the official apps keep up to
   // date): one question to Twitch with the saved token, 5 s limit; the token never leaves this Mac except to Twitch
   const rm = u.pathname.match(/^\/resume\/tw\/(\d{4,15})$/);
@@ -1167,13 +1207,13 @@ async function handle(req, res) {
     const key = String(u.searchParams.get('p') || '');
     return send(res, 200, JSON.stringify(etaFor(sessions.get(key), parseInt(u.searchParams.get('seg'), 10))), 'application/json');
   }
-  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, vt: VERSION_TIME, enc: ENCODER, av1: av1Ok, av1Cap, speed: liveSpeed(), guard: Math.max(0, Math.ceil((guard.until - Date.now()) / 1000)), samples: !sampleBroken && CONF.samples !== false, sessions: [...sessions.keys()] }), 'application/json');
+  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, vt: VERSION_TIME, enc: ENCODER, av1: av1Ok, av1Cap, speed: liveSpeed(), guard: Math.max(0, Math.ceil((guard.until - Date.now()) / 1000)), samples: !sampleBroken && CONF.samples !== false, sessions: [...sessions.keys()], rest: { graceS: restGrace(), returns: restLog.gaps.length, saved: restLog.saved, cold: restLog.cold, leftS: leftAt ? Math.round((Date.now() - leftAt) / 1000) : null } }), 'application/json');
   const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(a?(?:ultra|top|max|hi|lo)n?|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
   noteSrc(pf, id, u.searchParams.get('src'), u.searchParams.get('ch'), kind);
-  // a stream is being watched: a 'closed' message that arrived out of order must not rest the relay
-  if (leaveTimer && mode === 'auto') { clearTimeout(leaveTimer); leaveTimer = null; awake = true; }
+  // a stream still asked for after a leave (out of order, or heard with the screen off) keeps the relay up through
+  // lastStream: leaveCheck waits until the pieces stop (12-25; it used to cancel the rest for good, until the hour net)
   if (file === 'master.m3u8') {
     const at = parseInt(u.searchParams.get('at'), 10);
     if (kind === 'vod') vodStartAt.set(`${pf}/${id}`.toLowerCase(), { at: at > 0 && at < 100000 ? at : 0, t: Date.now() });
