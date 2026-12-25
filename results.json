@@ -176,29 +176,33 @@
   }
  ],
  "next": {
-  "text": "Faster lookup",
-  "why": "Starts 1023 and 1094 lost 9.0 s on the relay lookup: the hub check (4 s limit) and the registry check (5 s) run one after the other. Run both at once and take the first good answer."
+  "text": "Low-delay relay",
+  "why": "Median time to picture is 9.2 s; the relay waits for whole 4 s pieces. Partial pieces (LL-HLS parts) in relay.js + hls.js low-latency mode could cut starts and delay; big change to the encoder output and player, needs its own run."
  },
  "nextIdeas": [
   {
-   "text": "Faster lookup",
-   "why": "Starts 1023 and 1094 lost 9.0 s on the relay lookup: the hub check (4 s limit) and the registry check (5 s) run one after the other. Run both at once and take the first good answer."
+   "text": "Low-delay relay",
+   "why": "Median time to picture is 9.2 s; the relay waits for whole 4 s pieces. Partial pieces (LL-HLS parts) in relay.js + hls.js low-latency mode could cut starts and delay; big change to the encoder output and player, needs its own run."
   },
   {
-   "text": "Old pic guard",
-   "why": "During a seamless quality change the old video's timeupdate/ended handlers don't check isOld (index.html player), so they reset the new player's stall timers for up to 0.24 s+: guard them like waiting/pause."
+   "text": "Chat overlay",
+   "why": "Read-only Twitch chat over the stream (anonymous chat socket, a few lines, toggled by a button): new feature, UI + connection + glasses readability work."
   },
   {
-   "text": "Focus glide",
-   "why": "Band swipes move the white focus outline in one frame between rows/cards (CSS :focus has no transition), so a swipe can pass unseen: a 0.1 s outline/background transition."
+   "text": "Scene bitrate",
+   "why": "Use the relay 'sample' SSIM/PSNR reports to give busy scenes more bits and calm ones fewer at the same level; encoder rework judged on real samples."
   },
   {
-   "text": "Spinner fade",
-   "why": "setLoading flips the spinner's hidden at once, so waits under 0.2 s (level lists, quick restarts) flash a spinner: show it only after 150 ms, fading in."
+   "text": "Page hardening",
+   "why": "Security: a Content-Security-Policy and integrity pins for the player script on Pages, so an injected or swapped script can't run; needs every Twitch/Kick/relay address listed and tested."
   },
   {
-   "text": "Notice timer",
-   "why": "A notice's 0.17 s hide timer from an earlier fade-out is not cancelled and can cut a later notice's fade short (reviewer, 12-25 b): keep its id and clear it on show."
+   "text": "Clips browser",
+   "why": "Browse and play the top clips of followed channels (Twitch API) from the channel screen: new lists, player path and navigation."
+  },
+  {
+   "text": "Kick follows",
+   "why": "Kick channels only come from search today; a followed-Kick list on the home screen needs Kick sign-in or a saved list and its own refresh."
   }
  ]
 }

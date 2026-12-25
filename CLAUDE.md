@@ -2,8 +2,9 @@
 
 Several Claude sessions work on this repo: the main chat with the owner, ONE scheduled task
 "StreamLens daily review" (09:16 Paris, and whenever the owner runs it: verifies updates, tunes tuning.json, ships
-as many real improvements as it can on EVERY run, with no maximum, even several runs a day and with no new data
-(owner's order 2026-12-19); deep-reviews the parts it touches, web research on Mondays or when it helps; owner's order
+real improvements on every run within a credit budget (owner's order 2026-12-25, replaces the fixed counts: about 4% of
+the owner's weekly credits per day on improvements, new features, security fixes or anything useful, and never more
+than 5% in one run; no fixed number of improvements, proactive and free in what it picks); deep-reviews the parts it touches, web research on Mondays or when it helps; owner's order
 since 2026-12-17: no useless steps; subagents allowed since 2026-12-25 when they make the work cheaper or better, which is about wasted work, never a limit on what ships), and follow-up chats the owner opens in its sessions. They don't share memory, so they coordinate through this repo. Before changing anything:
 
 0. Take the shared lock before changing anything, so two sessions never work at the same time
@@ -42,7 +43,7 @@ since 2026-12-17: no useless steps; subagents allowed since 2026-12-25 when they
      Written by the daily task each run: `metrics`/`days`/`watched` from `tools/results-query.js` (run it with the
      Cloudflare execute tool), `wins` = improvements with their MEASURED effect (newest first, max 6; text <= 15
      characters, result <= 14, e.g. "Pauses -98%" / "was 17.1 /10m"; measured:false + result "measuring" until data
-     proves it), `next` = the next idea to improve the app {text <= 15 chars, why}: always a concrete change to build (what it changes, the measured problem it fixes), never a thing to watch (owner's order 2026-12-25). `nextIdeas` = the 5 next ideas (same form, `next` = the first one); the daily task ships at least 5 improvements per run, in any part of the app (video, menus, cosmetics, animations, usability...; owner's order 2026-12-25), the theme and Gemini art stay his. Never invent numbers.
+     proves it), `nextIdeas` = the ROADMAP (owner's order 2026-12-25, replaces the '5 next ideas'): future things to implement that are too big for one run's credit budget (a new feature, a rework, a security hardening...), each {text <= 15 chars, why: what it brings and why it waits}, most valuable first, as many as are real (3-8); `next` = the first. Small fixes are not roadmap items: a run just does them. Improvements cover any part of the app (video, menus, cosmetics, animations, usability, security...); the theme and Gemini art stay his. Never invent numbers.
      Owner's order 2026-12-24: the widget shows the updates of EVERY conversation. Each session that pushes an
      improvement (main chat, follow-up, daily) adds it at the top of `wins` in the same push (state "Live" once served,
      result "measuring"); the daily task keeps the other sessions' wins, measures them like its own, and never drops
