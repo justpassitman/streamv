@@ -42,7 +42,7 @@ since 2026-12-17: no subagents, no useless steps, which is about wasted work, ne
      Written by the daily task each run: `metrics`/`days`/`watched` from `tools/results-query.js` (run it with the
      Cloudflare execute tool), `wins` = improvements with their MEASURED effect (newest first, max 6; text <= 15
      characters, result <= 14, e.g. "Pauses -98%" / "was 17.1 /10m"; measured:false + result "measuring" until data
-     proves it), `next` = the next idea to improve the app {text <= 15 chars, why}: always a concrete change to build (what it changes, the measured problem it fixes), never a thing to watch (owner's order 2026-12-25). Never invent numbers.
+     proves it), `next` = the next idea to improve the app {text <= 15 chars, why}: always a concrete change to build (what it changes, the measured problem it fixes), never a thing to watch (owner's order 2026-12-25). `nextIdeas` = the 5 next ideas (same form, `next` = the first one); the daily task ships at least 5 improvements per run, in any part of the app (video, menus, cosmetics, animations, usability...; owner's order 2026-12-25), the theme and Gemini art stay his. Never invent numbers.
      Owner's order 2026-12-24: the widget shows the updates of EVERY conversation. Each session that pushes an
      improvement (main chat, follow-up, daily) adds it at the top of `wins` in the same push (state "Live" once served,
      result "measuring"); the daily task keeps the other sessions' wins, measures them like its own, and never drops

@@ -177,6 +177,28 @@
  ],
  "next": {
   "text": "Safer start",
-  "why": "Relay starts at a channel's remembered level stepped down within 30 s twice (reports 1042, 1148: 'top' on a 0.69-0.72 Mb/s link, 1 extra Mac encoder restart each). Idea: start at the remembered level only when this play's measured link fits it, else one lower and step up after 90 s."
- }
+  "why": "Relay starts at a channel's remembered level dropped within 30 s twice (reports 1042, 1148: 'top' on a 0.69-0.72 Mb/s link, 1 extra Mac encoder restart each): start there only when this play's measured link fits it, else one lower."
+ },
+ "nextIdeas": [
+  {
+   "text": "Safer start",
+   "why": "Relay starts at a channel's remembered level dropped within 30 s twice (reports 1042, 1148: 'top' on a 0.69-0.72 Mb/s link, 1 extra Mac encoder restart each): start there only when this play's measured link fits it, else one lower."
+  },
+  {
+   "text": "Shorter wake",
+   "why": "Report 1023: relay lookup timed out (9 s), then a 47 s wake, then the known address worked at once (picture at 60.7 s); 1094: 12.8 s. When the relay served a piece in the last 2 min, try the known address before waking."
+  },
+  {
+   "text": "Soft switch",
+   "why": "Quality changes cut from the old picture to the new one in one frame (handEnd removes the old video; 11 level changes in 40 min on 12-24): fade the new picture in over ~250 ms."
+  },
+  {
+   "text": "Screen fades",
+   "why": "Menus switch screens instantly (show() flips hidden): a short fade/slide between screens, so a Neural Band press visibly lands; kept under 150 ms and in the Night City 2 theme."
+  },
+  {
+   "text": "Encoder timing",
+   "why": "Report 1148: a prepared channel still took 14.2 s from 'encoder starting' to 'ready' (picture at 21.7 s); the start report does not say if the source or the encoder waited. Add the Mac's source first-byte and first-frame times to it, then cut the slow one."
+  }
+ ]
 }
