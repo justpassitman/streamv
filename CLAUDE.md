@@ -2,9 +2,10 @@
 
 Several Claude sessions work on this repo: the main chat with the owner, ONE scheduled task
 "StreamLens daily review" (09:16 Paris, and whenever the owner runs it: verifies updates, tunes tuning.json, ships
-real improvements on every run within a credit budget (owner's order 2026-12-25, replaces the fixed counts: about 4% of
-the owner's weekly credits per day on improvements, new features, security fixes or anything useful, and never more
-than 5% in one run; no fixed number of improvements, proactive and free in what it picks); deep-reviews the parts it touches, web research on Mondays or when it helps; owner's order
+real improvements within a credit budget (owner's orders 2026-12-25, replace the fixed counts: it MUST use about 4% of
+the owner's weekly credits EVERY DAY, completely, to add, fix, improve, correct, or remove useless things, anything
+the app needs, without waiting for his input; never more than 5% in one run; no fixed number of improvements,
+proactive and free in what it picks); deep-reviews the parts it touches, web research on Mondays or when it helps; owner's order
 since 2026-12-17: no useless steps; subagents allowed since 2026-12-25 when they make the work cheaper or better, which is about wasted work, never a limit on what ships), and follow-up chats the owner opens in its sessions. They don't share memory, so they coordinate through this repo. Before changing anything:
 
 0. Take the shared lock before changing anything, so two sessions never work at the same time
