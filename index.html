@@ -2196,12 +2196,16 @@
   // Twitch method, so if it fails for any reason the app falls back to Twitch's player automatically.
   const TW_WEB_CLIENT = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
   const HLS_SRC = 'https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.light.min.js';
+  const HLS_SRI = 'sha384-/BeMujhYypqhHfF/9NoUd/mu4azOqthJxhAorPzxz/v+J/NBslwnsuXAKDjKNGMv';
   let hlsLoaded = null, hls = null;
   function loadHls() {
     if (window.Hls) return Promise.resolve();
     if (!hlsLoaded) {
       hlsLoaded = new Promise((res, rej) => {
         const sc = document.createElement('script'); sc.src = HLS_SRC; sc.async = true;
+        // 12-25 daily (page hardening): pinned to the exact published hls.js 1.7.5 file (sha384 of the npm package's
+        // dist/hls.light.min.js, checked byte for byte against jsDelivr), so a swapped or injected CDN file never runs.
+        sc.crossOrigin = 'anonymous'; sc.integrity = HLS_SRI;
         sc.onload = () => res(); sc.onerror = () => { hlsLoaded = null; rej(new Error('player library')); };
         document.head.appendChild(sc);
       });
@@ -2622,6 +2626,18 @@
       body: JSON.stringify({ app: 'streamlens', label: 'jserror', v: APP_VERSION, msg: String(msg).slice(0, 500), where: String(where || '').slice(0, 1500), view, ua: navigator.userAgent.slice(0, 200) }) }).catch(() => {}); } catch (e) { /* ignore */ }
   }
   window.addEventListener('error', (e) => { if (e && e.message) reportJsError(e.message, (e.filename || '').replace(/^.*\//, '') + ':' + e.lineno + ':' + e.colno + ' ' + ((e.error && e.error.stack) || '')); });
+  // 12-25 daily (page hardening step 1): Pages sends a Content-Security-Policy in REPORT-ONLY mode (_headers). Each
+  // address it would block is reported once (label 'csp', at most 8 per visit, origin only: stream addresses carry
+  // tokens), so the list can be completed from the glasses' real sessions before the policy is enforced.
+  let cspN = 0; const cspSeen = new Set();
+  document.addEventListener('securitypolicyviolation', (e) => {
+    let blocked = String(e.blockedURI || ''); try { if (/^[a-z]+:\/\//i.test(blocked)) blocked = new URL(blocked).origin; } catch (x) { blocked = blocked.slice(0, 40); }
+    const dir = e.effectiveDirective || e.violatedDirective || '', key = dir + ' ' + blocked;
+    if (cspSeen.has(key) || ++cspN > 8) return; cspSeen.add(key);
+    try { fetch(FEEDBACK_URL, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ app: 'streamlens', label: 'csp', v: APP_VERSION, dir, blocked: blocked.slice(0, 120), mode: e.disposition || '',
+        src: String(e.sourceFile || '').replace(/[?#].*$/, '').slice(0, 120) + ':' + (e.lineNumber || 0), view }) }).catch(() => {}); } catch (x) { /* ignore */ }
+  });
   window.addEventListener('unhandledrejection', (e) => { const r = e && e.reason; if (r && r.name !== 'AbortError' && r.name !== 'NotAllowedError') reportJsError('promise: ' + (r.message || r), r.stack || ''); });
   const fb = { st: [], res: [0, 0, 999], pieces: [], mac: [], stalls: 0, t0: 0, last: 0, errors: [], play: 0 };
   // one reset for the report's per-period data (12-23 review: two copies had to list every new field)
