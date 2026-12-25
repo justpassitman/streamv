@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-24 d';
-const VERSION_TIME = '15:45'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-25 a';
+const VERSION_TIME = '08:15'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -1027,9 +1027,17 @@ function etaFor(s, k) {
   if (s.phase === 'source') return { phase: 'source', eta: Math.max(0.2, TIMES.src - since(s.started)) + TIMES.first };
   const p = progressOf(s);
   if (s.kind === 'live') {
-    if (pieceCount(s) >= 1) return { phase: 'ready', eta: 0, speed: p.speed };
-    if (p.speed > 0 && p.enc > 0) return { phase: 'encoding', eta: Math.max(0, (SEG - p.enc) / p.speed), speed: p.speed, encoded: p.enc };
-    return { phase: 'encoder starting', eta: Math.max(0.2, TIMES.first - since(s.spawnedAt)) };
+    // 12-25 b daily (Encoder timing): start 1148 waited 14.2 s between 'encoder starting' and 'ready' and nothing said
+    // whether the source or the encoder was slow. 't' = ms from this stream's request to: source found, first frame
+    // encoded (ffmpeg's first progress, so the source's first bytes had arrived), first piece written. The glasses put it
+    // in their start report ('macT'). Read from the progress file the glasses already ask about: no extra work.
+    if (!s.encAt && p.enc > 0) s.encAt = Date.now();
+    const n = pieceCount(s); if (n >= 1 && !s.pieceAt) s.pieceAt = Date.now();
+    const rel = (x) => (x && s.started ? Math.max(0, x - s.started) : null);
+    const t = [rel(s.spawnedAt), rel(s.encAt), rel(s.pieceAt)];
+    if (n >= 1) return { phase: 'ready', eta: 0, speed: p.speed, t };
+    if (p.speed > 0 && p.enc > 0) return { phase: 'encoding', eta: Math.max(0, (SEG - p.enc) / p.speed), speed: p.speed, encoded: p.enc, t };
+    return { phase: 'encoder starting', eta: Math.max(0.2, TIMES.first - since(s.spawnedAt)), t };
   }
   if (k == null || isNaN(k)) k = s.wanted || 0;
   if (fs.existsSync(path.join(s.dir, 's' + k + '.m4s')) && produced(s) >= k) return { phase: 'ready', eta: 0, speed: p.speed };
@@ -1175,7 +1183,7 @@ async function handle(req, res) {
       // if it isn't ready within 8 s, say so and the player asks again
       const end = Date.now() + 8000;
       while (Date.now() < end) { try { const t = fs.readFileSync(f, 'utf8'); if ((t.match(/\.m4s/g) || []).length >= 1) break; } catch (e) { /* not yet */ } if (s.ended || (!s.ff && s.exited !== undefined)) break; await sleep(150); }
-      if (!s.firstDone && pieceCount(s) >= 1) { s.firstDone = true; measured('first', (Date.now() - s.spawnedAt) / 1000); }
+      if (!s.firstDone && pieceCount(s) >= 1) { s.firstDone = true; s.pieceAt = s.pieceAt || Date.now(); measured('first', (Date.now() - s.spawnedAt) / 1000); }
       if (!fs.existsSync(f)) return send(res, 503, 'stream not ready' + (s.err ? ': ' + s.err : ''));
       const body = fs.readFileSync(f, 'utf8').replace(/^(init\.mp4|s\d+\.m4s)$/gm, `$1?k=${CODE}`).replace(/URI="init\.mp4"/, `URI="init.mp4?k=${CODE}"`);
       return send(res, 200, body, 'application/vnd.apple.mpegurl');

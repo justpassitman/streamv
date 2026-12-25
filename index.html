@@ -281,6 +281,11 @@
   #toast{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);max-width:90%;padding:11px 18px;font-size:16px;color:#0e0e10;
     background:#efeff1;border-radius:10px;pointer-events:none;z-index:9;text-align:center}
   #app.in-player #toast{bottom:auto;top:96px}
+  @keyframes tin{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+  @keyframes tswap{from{opacity:.45}to{opacity:1}}
+  #toast.in{animation:tin .16s ease-out}
+  #toast.swap{animation:tswap .12s ease-out}
+  #toast.out{opacity:0;transition:opacity .16s ease-in}
 
   /* ================= Theme "Night City 2" (12-12): Cyberpunk-2077 art direction, neon blue instead of red =================
      Rules (checked against the game's UI): one family of crisp lines, no blur or haze (black is see-through on the lens,
@@ -310,6 +315,12 @@
   @keyframes breathe{0%,100%{opacity:.35}50%{opacity:1}}
   @keyframes drawline{from{transform:scaleX(0)}to{transform:scaleX(1)}}
   @keyframes runner{from{transform:translateX(-100%)}to{transform:translateX(340%)}}
+  /* 12-25 b daily (Screen fades): menus switched screens in one frame, so a band press gave no sign it landed; the new
+     screen now slides 10 px in from the side it comes from (forward: right, Back: left) and fades in, 0.14 s, GPU only */
+  @keyframes scrin{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
+  @keyframes scrback{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
+  .screen.enter{animation:scrin .14s ease-out}
+  .screen.enter.back{animation-name:scrback}
   @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
   /* --- panels: the element is the edge, ::before the fill (the yellow wipe), ::after the tab on the top edge --- */
@@ -874,8 +885,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-25 a';
-  const APP_TIME = '07:55'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-25 b';
+  const APP_TIME = '08:15'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -973,7 +984,7 @@
   let toastTimer = null;
   function toast(text, ms) {
     if (qol10Toast(text, ms)) return; // QoL round 5 · area 10 (1-4)
-    const t = $('toast'); t.textContent = text; t.hidden = false;
+    const t = $('toast'); if (t.hidden) toastAnim(t, 'in'); t.textContent = text; t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms || 2000);
   }
   function focusEl(e) { if (!e) return; e.focus({ preventScroll: true }); const wc = e.classList && e.classList.contains('wcard'); (wc ? e.closest('.wheel') : e).scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: wc ? 'smooth' : 'auto' }); }
@@ -1513,12 +1524,16 @@
   let view = 'home';
   history.replaceState({ d: 0, v: 'home' }, '');
 
-  function show(v) {
+  function show(v, back) {
     const prev = $('screen-' + view);
     if (prev.contains(document.activeElement)) lastFocus[view] = document.activeElement;
     if (view === 'player' && v !== 'player') { noteLeft(); leavePlayer(); }
     if (view === 'login' && v !== 'login') loginRun++;
     VIEWS.forEach((n) => { $('screen-' + n).hidden = n !== v; });
+    if (v !== view && v !== 'player' && view !== 'player' && !document.hidden) { // menus only: the player starts on black anyway
+      const sc = $('screen-' + v); sc.classList.remove('enter', 'back'); void sc.offsetWidth; sc.classList.add('enter'); if (back) sc.classList.add('back');
+      clearTimeout(sc.enterT); sc.enterT = setTimeout(() => sc.classList.remove('enter', 'back'), 200);
+    }
     view = v;
     $('app').classList.toggle('in-player', v === 'player');
     if (v === 'home' && Date.now() - homeStamp > 120000) loadHome();
@@ -1539,7 +1554,7 @@
     let v = s.v;
     if (v === 'player' && !current) v = 'home';
     if (v === 'login') v = 'home';
-    show(v);
+    show(v, true);
     if (v === 'account') renderAccount();
     if (v === 'relay') renderRelay();
     if (v === 'favs') loadFavs(true);
@@ -2770,6 +2785,7 @@
       // start diagnostics: what the Mac was doing while the glasses waited (source lookup, encoder start, encoding,
       // ready), so a slow or failed relay start shows which step took the time (the daily review reads these)
       if (diag && !diag.sent && rp.phase && rp.phase !== diag.macPhase) { diag.macPhase = rp.phase; diag.steps.push(['mac:' + rp.phase, Date.now() - diag.t0]); }
+      if (diag && !diag.sent && Array.isArray(j.t)) diag.macT = j.t.slice(0, 3); // relay 12-25 a: Mac ms to source / first frame / first piece
     } catch (e) { /* keep the last answer */ }
     rp.busy = false;
   }, 500);
@@ -3166,7 +3182,16 @@
     const hiest = relayUltra() ? 4 : relayTop() ? 3 : 2;
     if (relayTierPref >= 0 && it === current) return Math.min(hiest, relayTierPref);
     const memo = relayTierMemo(it);
-    if (memo >= 0) { const p = Math.min(hiest, memo); if (p > 0 && p === memo && !relayStartFits(it, p)) { if (it) it.lightStart = 1; return p - 1; } return p; }
+    // 12-25 b daily (Safer start): a remembered level must also fit what STARTS really get. Reports 1042 and 1148 (app
+    // 12-24 l): 'top' remembered, link through the Mac 0.69-0.72 Mb/s over the session, but the first pieces came at
+    // 0.30-0.42 Mb/s and the player stepped back down within 30 s (one extra Mac encoder restart each). With nothing
+    // measured in this play yet, the level's usual piece weight is checked against the start link too.
+    if (memo >= 0) {
+      const p = Math.min(hiest, memo);
+      if (p > 0 && p === memo && !relayStartFits(it, p)) { if (it) it.lightStart = 1; return p - 1; }
+      if (p > 0 && p === memo && !net.cap && it && !relayStartFitsGuess(it, p)) { it.lightStart = 3; return p - 1; }
+      return p;
+    }
     const mb = (net.cap || net.capRelay || +store.get('linkTypical', 0) || 0) / 1e6;
     const g = relayUltra() && mb >= TUNE.relayUltraMbps ? 4 : relayTop() && mb >= TUNE.relayTopMbps ? 3 : mb >= TUNE.relayMaxMbps ? 2 : mb >= TUNE.relayHiMbps ? 1 : 0;
     // a first start (nothing measured in this play yet): one level lighter if this level's piece doesn't fit what starts get
@@ -3281,7 +3306,7 @@
         // the main list (one more trip to the Mac). Ask for it now, with the main list: the Mac starts encoding one
         // trip sooner (12-19 f). The player then uses exactly this quality (it.preTier), so the Mac never runs a
         // second source download for another one; the Mac's answer to the player's own ask reuses this encoder.
-        it.lightStart = 0; const ti = relayTierIndex(it); it.preTier = ti; if (it.lightStart) mark(it.lightStart === 2 ? 'lighter-start:link' : 'lighter-start');
+        it.lightStart = 0; const ti = relayTierIndex(it); it.preTier = ti; if (it.lightStart) mark(it.lightStart === 2 ? 'lighter-start:link' : it.lightStart === 3 ? 'lighter-start:start-link' : 'lighter-start');
         // start report (12-22 c): was this channel prepared on the Mac in the last 45 s, and at the level now asked for
         // ('warm-hit') or another one ('warm-miss', a second encoder start on the Mac)
         if (warmDone && warmDone.key === it.pf + '/' + it.login && Date.now() - warmDone.t < 45000) mark(warmDone.tier === tierName(it, ti) ? 'warm-hit' : 'warm-miss');
@@ -3293,6 +3318,10 @@
       pre.catch(() => {});
     }
     let rel = tryRelay ? await findRelay() : null; mark(rel ? 'found' : 'lookup');
+    // 12-25 b daily (Shorter wake): report 1023 (app 12-24 h): the look timed out (9 s, slow link), a 47 s wake followed,
+    // then the known address worked at once (picture at 60.7 s). A Mac that served a piece in the last 2 min is awake:
+    // its known address is tried at once on the first attempt (the stream request is the check); a retry wakes it as before.
+    if (relayFirst && attempt === 1 && !rel && relay.url && !relay.resting && Date.now() - (relay.seenAt || 0) < 120000) { rel = relay.url; mark('known-address:recent'); }
     if (tryRelay && !rel && relayCode() && !relay.off) {
       loadStage('Waking your Mac relay…'); lastWake = 0; await relayWake(); rel = relay.ok ? relay.url : await findRelay(true); mark(rel ? 'woke' : 'wake-failed');
     }
@@ -3547,13 +3576,13 @@
     else if (it.vod) { const pos = getPos(it.vid); if (pos > 5) { v.addEventListener('loadedmetadata', () => { try { twp.seek(pos); } catch (e) { v.currentTime = pos; } }, { once: true }); toast('Resuming at ' + fmtTime(pos)); } }
     v.addEventListener('playing', () => { if (isOld(v)) return;
       // 'gap' = ms without a moving picture during this restart (0 = the old player carried it)
-      handEnd(); if (reloadWhy && diag && !diag.sent) { diag.why = reloadWhy; diag.gap = swapGap >= 0 ? swapGap : Date.now() - lastReload; }
+      handEnd(true); if (reloadWhy && diag && !diag.sent) { diag.why = reloadWhy; diag.gap = swapGap >= 0 ? swapGap : Date.now() - lastReload; }
       reloadWhy = ''; playT0 = Date.now(); setLoading(false); if (audioMode) twEvent = ''; if (diag && !diag.sent) { diag.steps.push(['picture', Date.now() - diag.t0]); sendDiag(); } });
     audioLabel = audioMode ? (autoAu ? 'Sound only: slow link' : pureAudio ? 'Audio only' : 'Audio only (video hidden)') : '';
     v.addEventListener('playing', () => { if (isOld(v)) return; applySpeed(); if (boost.gain && boost.ctx && boost.ctx.state !== 'running' && !needsSoundTap) { needsSoundTap = true; toast('Select Vol+ for sound', 3500); focusEl($('vup-btn')); } twEvent = ''; setPlayerMsg(''); $('play-btn').innerHTML = ICON.pause; try { navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ } showUI(); });
     v.addEventListener('pause', () => { if (isOld(v) || !v.isConnected || !started || smooth.holding) return; /* ignore pauses while the stream is still loading */ twEvent = 'paused'; setLoading(false); $('play-btn').innerHTML = ICON.play; try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ } showUI(); clearTimeout(uiTimer); });
     v.addEventListener('waiting', () => {
-      if (isOld(v)) { if (!handover.dry) { handover.dry = Date.now(); setLoading(true); netStall(); } return; }
+      if (isOld(v)) { if (handover && handover.v === v && !handover.dry) { handover.dry = Date.now(); setLoading(true); netStall(); } return; }
       if (it.ended) return; // the stream ended (QoL 12-23): no spinner, no 'slow link'
       twEvent = 'buffering'; if (started && !stallSince) stallSince = Date.now();
       setLoading(true);
@@ -3684,13 +3713,18 @@
   // stops downloading but keeps playing what it holds, on top, until the new one really plays; then it is removed.
   let swapGap = -1; // ms the last handover left without video (-1: there was none)
   let handover = null; // { v, h, dry: when it ran out of video }
-  function handEnd() {
+  // 12-25 b daily (Soft switch): when the new player plays, the old picture on top was removed in one frame (11 level
+  // changes in 40 min on 12-24, each a hard cut). With 'soft', its sound stops at once (no double sound) and its
+  // picture fades out over 0.22 s above the new one, then it is removed. Opacity only: light on the glasses' GPU.
+  function handEnd(soft) {
     const o = handover; if (!o) return; handover = null; swapGap = o.dry ? Date.now() - o.dry : 0;
-    try { o.v.pause(); } catch (e) { /* ignore */ }
-    try { o.h.destroy(); } catch (e) { /* ignore */ }
-    o.v.remove();
+    const end = () => { try { o.v.pause(); } catch (e) { /* ignore */ } try { o.h.destroy(); } catch (e) { /* ignore */ } o.v.remove(); };
+    if (!soft || document.hidden || !o.v.isConnected) { end(); return; }
+    o.v.fading = true; try { o.v.muted = true; o.h.stopLoad(); } catch (e) { /* ignore */ }
+    o.v.style.transition = 'opacity .22s ease-out'; o.v.style.opacity = '0';
+    setTimeout(end, 240);
   }
-  const isOld = (v) => !!(handover && handover.v === v);
+  const isOld = (v) => !!((handover && handover.v === v) || (v && v.fading));
   onStreamReset(() => { swapGap = -1; }); // destroyPlayer ends the handover (handEnd) before the resets
   // before a quality change: ask the Mac for the new level and wait until it holds 3 pieces, while the current level
   // plays and loads on; at once if its reserve runs low, after 15 s at the latest
@@ -3833,7 +3867,7 @@
   av1Check();
   function sendDiag() {
     if (!diag || diag.sent) return; diag.sent = true;
-    const d = { app: 'streamlens', label: 'start', v: APP_VERSION, av1: av1Caps.v, scr: [screen.width, screen.height, +(window.devicePixelRatio || 1).toFixed(2), $('pl-box').clientWidth, $('pl-box').clientHeight], gs: gsProven() ? 'proven' : gsWanted() ? 'trying' : 'off', relay: !!(current && current.viaRelay), vod: diag.vod, attempt: diag.attempt, steps: diag.steps, fail: diag.fail || '', why: diag.why || '', gap: diag.gap === undefined ? null : diag.gap, cap: Math.round(net.cap || 0), tier: diag.tier || '', capRelay: Math.round(net.capRelay || 0) };
+    const d = { app: 'streamlens', label: 'start', v: APP_VERSION, av1: av1Caps.v, scr: [screen.width, screen.height, +(window.devicePixelRatio || 1).toFixed(2), $('pl-box').clientWidth, $('pl-box').clientHeight], gs: gsProven() ? 'proven' : gsWanted() ? 'trying' : 'off', relay: !!(current && current.viaRelay), vod: diag.vod, attempt: diag.attempt, steps: diag.steps, fail: diag.fail || '', why: diag.why || '', gap: diag.gap === undefined ? null : diag.gap, cap: Math.round(net.cap || 0), tier: diag.tier || '', capRelay: Math.round(net.capRelay || 0), macT: diag.macT || undefined };
     store.set('lastStart', d);
     try { fetch('https://streamlens.sy91es.workers.dev/report', { method: 'POST', body: JSON.stringify(d), keepalive: true }).catch(() => {}); } catch (e) { /* ignore */ }
   }
@@ -5783,7 +5817,11 @@
   // (3) relay screen: the state in plain words with what to do (updates by itself every 2 s from the app's state),
   // a 'Wake your Mac now' button when it isn't connected, (5) the last start in words with its slowest step and
   // (4) 'Use the relay again now' while streams skip it after a failed start
-  const Q9_STEP = { found: 'finding the relay', lookup: 'looking for the relay', woke: 'waking your Mac', 'wake-failed': 'waking your Mac (no answer)', 'mac:source': 'Mac getting the stream', 'mac:encoder starting': 'Mac starting the encoder', 'mac:encoding': 'Mac encoding', 'mac:starting': 'Mac starting', picture: 'first picture', left: 'you left' };
+  const Q9_STEP = { found: 'finding the relay', lookup: 'looking for the relay', woke: 'waking your Mac', 'wake-failed': 'waking your Mac (no answer)', 'mac:source': 'Mac getting the stream', 'mac:encoder starting': 'Mac starting the encoder', 'mac:encoding': 'Mac encoding', 'mac:starting': 'Mac starting', 'mac:ready': 'Mac ready, first piece on its way', picture: 'first picture', left: 'you left',
+    // 12-25 b daily: the other steps the start report holds had no words, so 'Slowest step: piece 5.8 s' or 'level' showed raw keys
+    'known-address': 'trying the known Mac address', 'known-address:recent': 'using the Mac that just served', 'early-list': 'asking the Mac early',
+    playlist: 'getting the stream list', level: 'getting the quality list', piece: 'loading the first piece', 'warm-hit': 'Mac had it ready', 'warm-miss': 'Mac had another quality ready',
+    'lighter-start': 'starting one quality lower', 'lighter-start:link': 'starting one quality lower (link)', 'lighter-start:start-link': 'starting one quality lower (start link)' };
   function q9RelayState() {
     const hm = (t) => new Date(t).toTimeString().slice(0, 5);
     if (navigator.onLine === false) return ['Phone: no internet connection', 'Your Mac can’t be reached until the phone is back online. Nothing to do on the Mac.'];
@@ -5894,13 +5932,20 @@
     toastShow(text, dur, imp);
     return true;
   }
+  // 12-25 b daily (Notice motion): notices appeared, changed and vanished in one frame, so a new notice replacing one on
+  // another subject could pass unseen. Now one rises in (0.16 s), a different subject flashes in place (0.12 s), and the
+  // last one fades out (0.16 s). Repeated presses on the same subject (volume) don't move it. Opacity/transform only.
+  const toastSubj = (x) => (/^(Volume|Data used|Device battery)\b/.exec(x || '') || [x])[0];
+  function toastAnim(t, cls) { t.classList.remove('in', 'swap', 'out'); void t.offsetWidth; t.classList.add(cls); }
   function toastShow(text, dur, imp, at) {
-    const s = qol10Toast.s, t = $('toast'); t.textContent = text; t.hidden = false;
+    const s = qol10Toast.s, t = $('toast'), shown = !t.hidden && !t.classList.contains('out'), prev = s.cur && s.cur.text;
+    t.textContent = text; t.hidden = false;
+    if (!shown) toastAnim(t, 'in'); else if (prev && toastSubj(prev) !== toastSubj(text)) toastAnim(t, 'swap'); else t.classList.remove('out');
     s.cur = { text, until: Date.now() + dur, imp, at: at || Date.now() };
     clearTimeout(s.timer);
     s.timer = setTimeout(() => {
       s.stack = s.stack.filter((x) => Date.now() - x.at < 20000); // a notice first shown over 20 s ago is old news
-      const n = s.stack.pop(); if (n) toastShow(n.text, Math.max(1500, n.left), true, n.at); else { t.hidden = true; s.cur = null; }
+      const n = s.stack.pop(); if (n) toastShow(n.text, Math.max(1500, n.left), true, n.at); else { s.cur = null; toastAnim(t, 'out'); setTimeout(() => { if (t.classList.contains('out')) { t.hidden = true; t.classList.remove('out'); } }, 170); }
     }, dur);
   }
   qol10Toast.s = { cur: null, stack: [], timer: null, missed: [], hiddenAt: 0 };

@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-25T06:50:17Z",
+ "updated": "2026-12-25T07:11:52.904Z",
  "metrics": [
   {
    "key": "pauses",
@@ -122,83 +122,83 @@
  "wins": [
   {
    "date": "2026-12-25",
-   "text": "Steadier levels",
-   "result": "measuring",
-   "state": "Live",
+   "text": "Safer start",
    "part": "App",
-   "v": "12-25 a",
+   "v": "12-25 b",
+   "state": "Testing",
+   "result": "measuring",
    "measured": false
   },
   {
    "date": "2026-12-25",
-   "text": "Quicker switch",
-   "result": "measuring",
-   "state": "Live",
+   "text": "Shorter wake",
    "part": "App",
-   "v": "12-25 a",
+   "v": "12-25 b",
+   "state": "Testing",
+   "result": "measuring",
    "measured": false
   },
   {
-   "date": "2026-12-24",
-   "text": "Faster VOD feed",
+   "date": "2026-12-25",
+   "text": "Soft switch",
+   "part": "App",
+   "v": "12-25 b",
+   "state": "Testing",
    "result": "measuring",
-   "state": "Live",
+   "measured": false
+  },
+  {
+   "date": "2026-12-25",
+   "text": "Screen fades",
+   "part": "App",
+   "v": "12-25 b",
+   "state": "Testing",
+   "result": "measuring",
+   "measured": false
+  },
+  {
+   "date": "2026-12-25",
+   "text": "Encoder timing",
    "part": "Relay",
-   "v": "12-24 d",
+   "v": "12-25 a",
+   "state": "Testing",
+   "result": "measuring",
    "measured": false
   },
   {
-   "date": "2026-12-24",
-   "text": "Royal blue",
-   "result": "measuring",
-   "state": "Live",
+   "date": "2026-12-25",
+   "text": "Notice motion",
    "part": "App",
-   "v": "12-24 l",
-   "measured": false
-  },
-  {
-   "date": "2026-12-24",
-   "text": "Lock icon",
+   "v": "12-25 b",
+   "state": "Testing",
    "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-24 h",
-   "measured": false
-  },
-  {
-   "date": "2026-12-24",
-   "text": "Smoother VODs",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-24 g",
    "measured": false
   }
  ],
  "next": {
-  "text": "Safer start",
-  "why": "Relay starts at a channel's remembered level dropped within 30 s twice (reports 1042, 1148: 'top' on a 0.69-0.72 Mb/s link, 1 extra Mac encoder restart each): start there only when this play's measured link fits it, else one lower."
+  "text": "Faster lookup",
+  "why": "Starts 1023 and 1094 lost 9.0 s on the relay lookup: the hub check (4 s limit) and the registry check (5 s) run one after the other. Run both at once and take the first good answer."
  },
  "nextIdeas": [
   {
-   "text": "Safer start",
-   "why": "Relay starts at a channel's remembered level dropped within 30 s twice (reports 1042, 1148: 'top' on a 0.69-0.72 Mb/s link, 1 extra Mac encoder restart each): start there only when this play's measured link fits it, else one lower."
+   "text": "Faster lookup",
+   "why": "Starts 1023 and 1094 lost 9.0 s on the relay lookup: the hub check (4 s limit) and the registry check (5 s) run one after the other. Run both at once and take the first good answer."
   },
   {
-   "text": "Shorter wake",
-   "why": "Report 1023: relay lookup timed out (9 s), then a 47 s wake, then the known address worked at once (picture at 60.7 s); 1094: 12.8 s. When the relay served a piece in the last 2 min, try the known address before waking."
+   "text": "Old pic guard",
+   "why": "During a seamless quality change the old video's timeupdate/ended handlers don't check isOld (index.html player), so they reset the new player's stall timers for up to 0.24 s+: guard them like waiting/pause."
   },
   {
-   "text": "Soft switch",
-   "why": "Quality changes cut from the old picture to the new one in one frame (handEnd removes the old video; 11 level changes in 40 min on 12-24): fade the new picture in over ~250 ms."
+   "text": "Focus glide",
+   "why": "Band swipes move the white focus outline in one frame between rows/cards (CSS :focus has no transition), so a swipe can pass unseen: a 0.1 s outline/background transition."
   },
   {
-   "text": "Screen fades",
-   "why": "Menus switch screens instantly (show() flips hidden): a short fade/slide between screens, so a Neural Band press visibly lands; kept under 150 ms and in the Night City 2 theme."
+   "text": "Spinner fade",
+   "why": "setLoading flips the spinner's hidden at once, so waits under 0.2 s (level lists, quick restarts) flash a spinner: show it only after 150 ms, fading in."
   },
   {
-   "text": "Encoder timing",
-   "why": "Report 1148: a prepared channel still took 14.2 s from 'encoder starting' to 'ready' (picture at 21.7 s); the start report does not say if the source or the encoder waited. Add the Mac's source first-byte and first-frame times to it, then cut the slow one."
+   "text": "Notice timer",
+   "why": "A notice's 0.17 s hide timer from an earlier fade-out is not cancelled and can cut a later notice's fade short (reviewer, 12-25 b): keep its id and clear it on show."
   }
  ]
 }
