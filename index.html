@@ -885,8 +885,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-25 c';
-  const APP_TIME = '08:44'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-25 d';
+  const APP_TIME = '08:48'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -1463,8 +1463,11 @@
         let r;
         try { r = await tab.load(cursor); } catch (e) {
           if (my !== seq) return;
+          // the focused 'Loading…' button goes away: keep the focus on the list's last video (12-25 daily: it fell to the page)
+          const had = btn && document.activeElement === btn, prev = btn && btn.previousElementSibling;
           if (btn) btn.remove(); else list.textContent = '';
-          notice(list, 'Could not load videos', explain(e)); return;
+          notice(list, 'Could not load videos', explain(e));
+          if (had && view === 'channel') focusEl(prev); return;
         }
         if (my !== seq) return;
         if (btn) btn.remove(); else list.textContent = '';
@@ -1474,7 +1477,8 @@
         if (!total) notice(list, null, tab.empty);
         if (cursor) {
           const b = bigButton(list, 'grey', 'Load more', null, () => {
-            if (b.disabled) return; b.disabled = true; b.textContent = 'Loading…';
+            // busy flag, not 'disabled' (12-25 daily): a disabled button loses the focus, so the band's focus fell to the page
+            if (b.dataset.busy) return; b.dataset.busy = '1'; b.textContent = 'Loading…';
             more(b).then(() => { const n = list.children[first + r.items.length]; if (n && view === 'channel') focusEl(n); });
           });
         }
