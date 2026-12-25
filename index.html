@@ -1677,7 +1677,7 @@
     $('app').classList.remove('touching');
     const f = $('pl-box').querySelector('iframe');
     if (f) { f.setAttribute('tabindex', '-1'); if (document.activeElement === f) f.blur(); }
-    if (view === 'player') { showUI(); focusEl($('play-btn')); }
+    if (view === 'player') { showUI(); focusEl(['play-btn', 'touch-btn', 'back-btn'].map($).find(visible)); } // the platform's own player hides play/pause
   }
   // Twitch shows its 18+ or "Start watching" screen without telling the page, so: if a live stream
   // is ready but doesn't start within a few seconds, point the person to the button.
@@ -4001,6 +4001,7 @@
     }
     if (!CFG.advancedPlayer) {
       setControls(true, it);
+      if (view === 'player') defaultFocus(); // play/pause shows now: setupPlayerUI hid it, so the focus sat on Back (a pinch left)
       twEvent = 'starting';
       setLoading(true);
       $('q-now').textContent = 'Starting…';
@@ -5748,7 +5749,8 @@
   function navEdge(key, cur, list) { // (2) + (3): moveFocus found nothing in that direction
     const feed = navFeed(cur); if (!feed || view === 'player') return;
     const inFeed = list.filter((b) => feed.contains(b) && !b.classList.contains('orb') && !b.classList.contains('chip'));
-    if (key === 'ArrowDown' && inFeed.length > 1 && inFeed[inFeed.length - 1] === cur) {
+    const cb = cur.getBoundingClientRect().bottom; // last row, not only the last button ('Refresh' sits beside 'Top')
+    if (key === 'ArrowDown' && inFeed.length > 1 && inFeed.includes(cur) && !inFeed.some((b) => b.getBoundingClientRect().top >= cb - 6)) {
       feed.scrollTop = 0; focusEl(inFeed[0]); toast('Top of the list', 1200); return;
     }
     if ((key !== 'ArrowLeft' && key !== 'ArrowRight') || cur.classList.contains('orb') || cur.classList.contains('chip')) return;
