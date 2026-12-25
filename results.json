@@ -107,7 +107,7 @@
  ],
  "live": [
   {
-   "text": "App 12-25 a",
+   "text": "App 12-25 b",
    "state": "live"
   },
   {
@@ -125,7 +125,7 @@
    "text": "Safer start",
    "part": "App",
    "v": "12-25 b",
-   "state": "Testing",
+   "state": "Live",
    "result": "measuring",
    "measured": false
   },
@@ -134,7 +134,7 @@
    "text": "Shorter wake",
    "part": "App",
    "v": "12-25 b",
-   "state": "Testing",
+   "state": "Live",
    "result": "measuring",
    "measured": false
   },
@@ -143,7 +143,7 @@
    "text": "Soft switch",
    "part": "App",
    "v": "12-25 b",
-   "state": "Testing",
+   "state": "Live",
    "result": "measuring",
    "measured": false
   },
@@ -152,7 +152,7 @@
    "text": "Screen fades",
    "part": "App",
    "v": "12-25 b",
-   "state": "Testing",
+   "state": "Live",
    "result": "measuring",
    "measured": false
   },
@@ -170,7 +170,7 @@
    "text": "Notice motion",
    "part": "App",
    "v": "12-25 b",
-   "state": "Testing",
+   "state": "Live",
    "result": "measuring",
    "measured": false
   }
