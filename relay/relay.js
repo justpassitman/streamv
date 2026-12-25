@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-25 d';
-const VERSION_TIME = '12:40'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-25 e';
+const VERSION_TIME = '15:05'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -765,7 +765,9 @@ function guardOk() { if (guard.fails || guard.wait > 30000) { guard.fails = 0; g
 // Same source, still one at a time: only the first seconds download more. A shorter list starts at its first piece.
 const LIVE_BACK = 20;
 // an encoder error that comes from the source download (network), not from the encoder itself
-const NET_ERR = /http|tcp|tls|ssl|connection|timed? ?out|input\/output|i\/o error|server returned|resolve|network|end of file/i;
+// 'fetch failed' (12-25 e daily review): Node's own message for a dropped VPN / DNS / reset in the relay's own downloads
+// (the video feed): it never tripped the circuit breaker, so a network drop during a video restarted downloads unchecked
+const NET_ERR = /http|tcp|tls|ssl|connection|timed? ?out|input\/output|i\/o error|server returned|resolve|network|end of file|fetch failed/i;
 async function liveBack(pf, src) {
   if (pf !== 'kk') return LIVE_BACK / 2;
   try {
@@ -910,7 +912,7 @@ function vodSpeedCheck(s, k) {
   }
   if (s.slowCause !== cause) { s.slowCause = cause; report('vod-slow', { key: s.key, cause, speed, ffCores: cores, from, to: s.preset, load1: +load.toFixed(2), cores: ncpu, src: String(s.src || '').split('/')[2] || '', dl: s.ff && s.dl ? s.dl : null }); }
   if (!step) return false;
-  vodEncodeFrom(s, k);
+  try { vodEncodeFrom(s, k); } catch (e) { s.preset = from; throw e; } // refused (guard): keep the preset that is really running
   return true;
 }
 async function vodSession(pf, id, tierName) {
@@ -922,6 +924,8 @@ async function vodSession(pf, id, tierName) {
   refusedCheck('vod', pf, id);
   await guardGate();
   if (paused) throw new Error('relay resting'); // went to rest while waiting (12-25 daily review)
+  // two first requests (list + header) both waited in guardGate: the second one replaced the first's session and folder (12-25 e)
+  { const cur = sessions.get(key); if (cur && !cur.ended) { cur.used = Date.now(); if (cur.phase === 'source') await cur.ready; return cur; } }
   for (const o of [...sessions.values()]) if (!o.key.startsWith(`vod/${pf}/${id}/`)) endSession(o, 'other stream');
   const tier = TIERS[tierName];
   s = { key, kind: 'vod', tier, preset: Date.now() - vodSlow.at < 30 * 60000 ? vodSlow.preset : VOD_PRESETS[0], dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now(), from: -1, wanted: (vodStartAt.get(`${pf}/${id}`.toLowerCase()) || {}).at || 0 };
@@ -980,7 +984,7 @@ const FEED_PAR = 3;
 function vodFeed(s, p, i0) {
   const ac = new AbortController(), st = { kbps: 0, segs: 0, waitS: 0, skipped: 0, from: i0 };
   s.dl = st; let bytes = 0, ms = 0;
-  p.on('exit', () => ac.abort());
+  p.on('exit', () => ac.abort()); p.on('error', () => ac.abort()); // an ffmpeg that never started emits no 'exit'
   p.stdin.on('error', () => { /* ffmpeg gone */ });
   const get = async (i) => {
     for (let a = 0; ; a++) {
@@ -1290,7 +1294,7 @@ async function handle(req, res) {
   try {
     while (Date.now() < end) {
       if (fs.existsSync(f) && (produced(s) >= k || (!s.ff && s.exited === 0))) break;
-      if (Date.now() - checked > 4000) { checked = Date.now(); vodSpeedCheck(s, k); }
+      if (Date.now() - checked > 4000) { checked = Date.now(); try { vodSpeedCheck(s, k); } catch (e) { log('video speed check later:', e.message); } } // the guard may refuse a restart: the running encoder goes on
       if (s.ended || (!s.ff && s.exited && s.exited !== 0)) { if (!s.ended && NET_ERR.test(String(s.err || ''))) await guardFail('video encoder stopped: ' + s.err); break; }
       await sleep(150);
     }
@@ -1343,6 +1347,7 @@ async function register() {
 // Is this Mac online at all? (one tiny request) Used before blaming the tunnel, so a VPN or network drop
 // never makes the relay churn tunnels (12-11: a tunnel restarted every 20 s for 37 minutes while offline).
 async function online() { try { const r = await fetch('https://streamlens.sy91es.workers.dev/ping', { signal: AbortSignal.timeout(8000) }); return r.ok; } catch (e) { return false; } }
+let hubUpdAt = 0;
 let tunnelProc = null, tunnelWanted = false, tunnelBackoff = 5000, tunnelStarted = 0, tunnelTimer = null;
 let wantReady = false;
 function startTunnel() { tunnelWanted = true; if (!tunnelProc && !tunnelTimer) tunnel(); }
@@ -1356,7 +1361,9 @@ function tunnel() {
   tunnelStarted = Date.now();
   // http2 (TCP) instead of QUIC (UDP): gentler through VPNs such as Hotspot Shield
   const p = tunnelProc = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--protocol', 'http2', '--url', `http://127.0.0.1:${PORT}`], { stdio: ['ignore', 'ignore', 'pipe'] });
-  p.on('error', (e) => log('tunnel could not start:', e.message));
+  // a spawn that fails (cloudflared missing during a brew upgrade, EAGAIN) emits only 'error', never 'exit': tunnelProc stayed set
+  // and no tunnel came back until the relay restarted (12-25 e daily review). The exit path below retries with its backoff.
+  p.on('error', (e) => { log('tunnel could not start:', e.message); if (tunnelProc === p) p.emit('exit', -1, null); });
   p.stderr.on('data', async (d) => {
     const m = String(d).match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/);
     if (m && m[0] !== tunnelUrl && tunnelProc === p) {
@@ -1455,7 +1462,8 @@ function hubConnect() {
   hubWs = ws;
   ws.onopen = () => {
     hubOpenedAt = Date.now(); hubChunks = false; log('hub connected');
-    if (paused && Date.now() - STARTED > 60000) setTimeout(() => checkUpdate(), 2000); // back online while resting: catch up
+    // back online while resting: catch up, at most every 30 min (12-25 e: a hub that drops often made ~150 KB of checks up to 12 times an hour)
+    if (paused && Date.now() - STARTED > 60000 && Date.now() - hubUpdAt > 1800000) { hubUpdAt = Date.now(); setTimeout(() => checkUpdate(), 2000); }
     clearInterval(hubPing); let pong = Date.now();
     hubPing = setInterval(() => { if (Date.now() - pong > 150000) { try { ws.close(); } catch (e) { /* gone */ } return; } try { ws.send('ping'); } catch (e) { /* closes */ } }, 60000);
     ws.onmessage = (ev) => {

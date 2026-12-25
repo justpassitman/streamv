@@ -44,7 +44,7 @@ since 2026-12-17: no useless steps; subagents allowed since 2026-12-25 when they
      Written by the daily task each run: `metrics`/`days`/`watched` from `tools/results-query.js` (run it with the
      Cloudflare execute tool), `wins` = improvements with their MEASURED effect (newest first, max 6; text <= 15
      characters, result <= 14, e.g. "Pauses -98%" / "was 17.1 /10m"; measured:false + result "measuring" until data
-     proves it), `nextIdeas` = the ROADMAP (owner's order 2026-12-25, replaces the '5 next ideas'): future things to implement that are too big for one run's credit budget (a new feature, a rework, a security hardening...), each {text <= 15 chars, why: what it brings and why it waits}, most valuable first, as many as are real (3-8); `next` = the first. Small fixes are not roadmap items: a run just does them. Improvements cover any part of the app (video, menus, cosmetics, animations, usability, security...); the theme and Gemini art stay his. Never invent numbers.
+     proves it), `nextIdeas` = the ROADMAP (owner's order 2026-12-25, replaces the '5 next ideas'): future things to implement that are too big for one run's credit budget (a new feature, a rework, a security hardening...), each {text <= 15 chars, why: what it brings and why it waits}, most valuable first, as many as are real (3-8); `next` = the item the NEXT RUN builds first; every daily report says it on a 'Next run:' line (owner's order 2026-12-25: every single run). Small fixes are not roadmap items: a run just does them. Improvements cover any part of the app (video, menus, cosmetics, animations, usability, security...); the theme and Gemini art stay his. Never invent numbers.
      Owner's order 2026-12-24: the widget shows the updates of EVERY conversation. Each session that pushes an
      improvement (main chat, follow-up, daily) adds it at the top of `wins` in the same push (state "Live" once served,
      result "measuring"); the daily task keeps the other sessions' wins, measures them like its own, and never drops
@@ -118,6 +118,7 @@ since 2026-12-17: no useless steps; subagents allowed since 2026-12-25 when they
    - Everything free: no paid API, service or plan (no paid Gemini). No fake, estimated or invented features or numbers.
    - Subagents (owner's order 2026-12-25, replaces the 12-17 ban that followed burned credits): allowed when they make the work more effective or cheaper in credits, e.g. one agent per independent improvement with a short, narrow brief, or a fresh reviewer for risky changes. Each agent re-reads files and costs its own tokens, so don't spawn one for work a few tool calls do; say in CHANGES.md which agents ran. Efficient, no useless steps.
    - No Twitch/Kick chat in the app (owner, 2026-12-25: not interested in chat comments): never build or propose a chat overlay or chat feature.
+   - No clips in the app (owner, 2026-12-25: 'not interested in clips'; the Clips tab of app 12-25 f was removed in 12-25 g): never build or propose a clips feature.
    - Never 160p (minHeight 360). The Mac relay must never disturb the Mac's network (see 4).
    - Don't describe his emotions. Words on screens: first say what a thing is (the label), then the thing itself.
    - Hardware: Meta Ray-Ban Display glasses + Neural Band, iPhone Duo, always-on MacBook Pro M1 behind Hotspot Shield

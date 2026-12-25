@@ -122,10 +122,28 @@
   "wins": [
     {
       "date": "2026-12-25",
-      "text": "Clips browser",
+      "text": "Relay guard fix",
+      "part": "Relay",
+      "v": "12-25 e",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-25",
+      "text": "Favorites truth",
       "part": "App",
-      "v": "12-25 f",
-      "state": "Live",
+      "v": "12-25 g",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-25",
+      "text": "No false alerts",
+      "part": "App",
+      "v": "12-25 g",
+      "state": "Testing",
       "result": "measuring",
       "measured": false
     },
@@ -142,7 +160,7 @@
       "date": "2026-12-25",
       "text": "Sharpen kept",
       "part": "App",
-      "v": "12-25 f",
+      "v": "12-25 g",
       "state": "Live",
       "result": "measuring",
       "measured": false
@@ -152,24 +170,6 @@
       "text": "Smart rest",
       "part": "Relay",
       "v": "12-25 c",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Relay fixes",
-      "part": "Relay",
-      "v": "12-25 b",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Band focus fix",
-      "part": "App",
-      "v": "12-25 d",
       "state": "Live",
       "result": "measuring",
       "measured": false
@@ -191,10 +191,6 @@
     {
       "text": "Enforce CSP",
       "why": "Step 2 of page hardening: step 1 (app 12-25 c) sends the address policy in report-only mode and reports would-be blocks ('csp'); once real sessions on the glasses (Twitch, Kick, relay, videos) show the full list, the policy is enforced so an injected script or frame can't run. Waits for those reports."
-    },
-    {
-      "text": "Clips feed",
-      "why": "Top clips of all followed channels on the home screen (the channel Clips tab shipped in app 12-25 f): one Helix request per channel, a new home section and its refresh; needs its own run."
     },
     {
       "text": "Kick follows",
