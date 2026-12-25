@@ -176,7 +176,7 @@
   }
  ],
  "next": {
-  "text": "Mac upload",
-  "why": "25 Dec: pieces left the Mac at ~0.65 Mb/s (44 Mb/s on 24 Dec), about the glasses' 0.5 Mb/s: the Mac's link set the level; watch if it lasts"
+  "text": "Safer start",
+  "why": "Relay starts at a channel's remembered level stepped down within 30 s twice (reports 1042, 1148: 'top' on a 0.69-0.72 Mb/s link, 1 extra Mac encoder restart each). Idea: start at the remembered level only when this play's measured link fits it, else one lower and step up after 90 s."
  }
 }
