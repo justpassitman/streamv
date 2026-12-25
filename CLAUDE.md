@@ -1,7 +1,7 @@
 # StreamLens: rules for every Claude session working on this repo
 
 Several Claude sessions work on this repo: the main chat with the owner, ONE scheduled task
-"StreamLens daily review" (09:16 Paris, and whenever the owner runs it: verifies updates, tunes tuning.json, ships
+"StreamLens daily review" (every day 12:16 Paris, and whenever the owner runs it: verifies updates, tunes tuning.json, ships
 real improvements within a credit budget (owner's orders 2026-12-25, replace the fixed counts: it MUST use about 4% of
 the owner's weekly credits EVERY DAY, completely, to add, fix, improve, correct, or remove useless things, anything
 the app needs, without waiting for his input; never more than 5% in one run; no fixed number of improvements,
@@ -125,4 +125,4 @@ since 2026-12-17: no useless steps; subagents allowed since 2026-12-25 when they
    - iPhone widget "StreamLens Results" = claude.ai artifact fb5062c3-69be-4f64-b46d-9f5aa584a892; it reads
      results.json (see 4), so the widget follows the repo without being republished.
    - The scheduled task "StreamLens daily review" is a cloud scheduled task (id trig_016uBky1qbgjb1ss4n1Udt3d,
-     09:16 Paris). It is paused since 2026-12-18 by the owner's wish: he runs it by hand. Don't turn it back on unless he asks.
+     every day 12:16 Paris, on). Its stored prompt (updated 2026-12-25 at the owner's request) holds the daily 4% credit budget, the roadmap and the no-chat rule; change it only when the owner asks.
