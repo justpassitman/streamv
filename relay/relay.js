@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-25 c';
-const VERSION_TIME = '09:13'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-25 d';
+const VERSION_TIME = '12:40'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -125,7 +125,9 @@ const STARTED = Date.now();
 let exitReason = '';
 function noteExit(why) {
   if (exitReason) return; exitReason = why;
-  try { fs.writeFileSync(path.join(HOME, 'last-exit.txt'), JSON.stringify({ at: new Date().toISOString(), why, v: VERSION, upMin: Math.round((Date.now() - STARTED) / 60000), awake: typeof awake !== 'undefined' && awake }) + '\n'); } catch (e) { /* ignore */ }
+  try { fs.writeFileSync(path.join(HOME, 'last-exit.txt'), JSON.stringify({ at: new Date().toISOString(), why, v: VERSION, upMin: Math.round((Date.now() - STARTED) / 60000), awake: typeof awake !== 'undefined' && awake,
+    // 12-25 d daily: the time of a leave still in its rest grace (nothing streamed in the last 10 s), so a restart keeps resting on time
+    leftAt: typeof leftAt !== 'undefined' && awake && Date.now() - lastStream > 10000 ? leftAt : 0 }) + '\n'); } catch (e) { /* ignore */ }
 }
 function logTail(n) { try { return fs.readFileSync(path.join(HOME, 'relay.log'), 'utf8').split('\n').slice(-n).join('\n'); } catch (e) { return ''; } }
 async function report(event, extra) {
@@ -1144,7 +1146,18 @@ async function readSwitch() {
   try { const r = await fetch(REGISTRY + '?code=' + CODE, { signal: AbortSignal.timeout(8000) }); const j = await r.json(); if (j && j.mode) { mode = j.mode; apply('server'); } } catch (e) { /* offline */ }
 }
 // a restart while StreamLens is open (update, watchdog, crash) comes back awake, so the stream continues
-if (prevExit && prevExit.awake && Date.now() - Date.parse(prevExit.at) < 5 * 60 * 1000) { awake = true; apply('restarted while StreamLens was open'); }
+// 12-25 d daily: a restart during the rest grace after a leave forgot the leave and held the tunnel for the 30 min
+// safety net (report 1175: 'unused for 30 min' after the 09:16 update, nobody watching). The leave time now survives
+// the restart: the grace goes on from it (rest at once if it is already over), and the owner's return is still learned.
+if (prevExit && prevExit.awake && Date.now() - Date.parse(prevExit.at) < 5 * 60 * 1000) {
+  const left = +prevExit.leftAt || 0;
+  if (left && mode === 'auto' && Date.now() - left < 6 * 3600000) {
+    leftAt = left; // a wake now still counts as a return after that leave
+    const g = restGrace() * 1000 - (Date.now() - left);
+    if (g > 0) { awake = true; apply('restarted during the rest grace'); leaveTimer = setTimeout(leaveCheck, g); }
+    else log('stays resting: StreamLens left ' + Math.round((Date.now() - left) / 1000) + ' s before this restart');
+  } else { awake = true; apply('restarted while StreamLens was open'); }
+}
 if (!NO_TUNNEL) setTimeout(readSwitch, 5000); else { awake = true; apply('test'); }
 
 // ---------- HTTP ----------

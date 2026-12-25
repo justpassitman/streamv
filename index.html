@@ -885,8 +885,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-25 e';
-  const APP_TIME = '09:13'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-25 f';
+  const APP_TIME = '12:40'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -1209,6 +1209,43 @@
         : v.user_login ? 'https://static-cdn.jtvnw.net/previews-ttv/live_user_' + encodeURIComponent(v.user_login.toLowerCase()) + '-320x180.jpg?t=' + Math.floor(Date.now() / 120000) : ''
     }));
     return { items, cursor: (d.pagination && d.pagination.cursor) || null };
+  }
+  // ===== Clips (12-25 daily, roadmap 'Clips browser'): a channel's most watched clips of the last 7 days (all time when
+  // it has none), from Twitch's official API (Helix, sorted by views, 20 at a time). A clip is a short MP4 the glasses
+  // play straight from Twitch's CDN in a plain video: no relay, no proxy. At a clip's end the next one in the list
+  // starts after a countdown (any press stays).
+  let clipRun = [];
+  async function twClipsPage(id, cursor, login) {
+    const week = !cursor || cursor.w, p = { broadcaster_id: id, first: 20 };
+    if (week) { p.started_at = new Date(Date.now() - 7 * 86400000).toISOString(); p.ended_at = new Date().toISOString(); }
+    if (cursor && cursor.c) p.after = cursor.c;
+    const d = await helix('clips', p), list = d.data || [];
+    if (!cursor && !list.length) return twClipsPage(id, { w: false }, login); // a quiet week: the best of all time
+    const items = list.filter((c) => c.id).map((c) => ({
+      pf: 'tw', vod: true, clip: true, vid: 'clip:' + c.id, slug: c.id, id, login: login || String(c.broadcaster_name || '').toLowerCase(), name: c.broadcaster_name || '',
+      title: c.title || 'Clip', seconds: Math.round(+c.duration || 0), views: c.view_count, created: c.created_at,
+      // the newer clip pictures come at 1920x1080 (~200 KB): their 320x180 copy is ~15 KB
+      thumb: /\/twitch-video-assets\//.test(c.thumbnail_url || '') ? String(c.thumbnail_url).replace(/-\d+x\d+\.jpg$/, '-320x180.jpg') : c.thumbnail_url || ''
+    }));
+    if (!cursor || (cursor.w === false && !cursor.c)) clipRun = [];
+    clipRun.push(...items);
+    // the list a clip came from, for 'next clip': hidden from JSON (saved items) and copies, so nothing stores the whole list
+    items.forEach((x) => Object.defineProperty(x, 'run', { value: clipRun, enumerable: false }));
+    const next = d.pagination && d.pagination.cursor;
+    return { items, cursor: next && items.length ? { w: week, c: next } : null };
+  }
+  // the clip's own MP4, signed by Twitch: the best quality up to the app's cap (360p on a slow link, never under 360p)
+  async function twClipUrl(it) {
+    const q = 'query{clip(slug:' + JSON.stringify(String(it.slug)) + '){playbackAccessToken(params:{platform:"web",playerBackend:"mediaplayer",playerType:"site"}){signature value}videoQualities{quality sourceURL}}}';
+    const r = await fetchT('https://gql.twitch.tv/gql', { method: 'POST', headers: { 'Client-ID': TW_WEB_CLIENT }, body: JSON.stringify({ query: q }) }, 8000);
+    if (!r.ok) throw new Error('clip token ' + r.status);
+    const c = ((((await r.json()) || {}).data || {}).clip) || {}, t = c.playbackAccessToken || {};
+    const qs = (c.videoQualities || []).map((x) => ({ h: parseInt(x.quality, 10) || 0, u: x.sourceURL })).filter((x) => x.u).sort((a, b) => a.h - b.h);
+    if (!qs.length || !t.signature) throw new Error('clip not available');
+    const cap = slowLink() ? 360 : Math.max(360, +TUNE.maxHeight || 480), ok = qs.filter((x) => x.h >= 360);
+    const pick = ok.filter((x) => x.h <= cap).pop() || ok[0] || qs[qs.length - 1];
+    it.clipH = pick.h;
+    return pick.u + (pick.u.includes('?') ? '&' : '?') + 'sig=' + encodeURIComponent(t.signature) + '&token=' + encodeURIComponent(t.value || '');
   }
   async function twUserByLogin(login) {
     const d = await helix('users', { login });
@@ -1939,7 +1976,8 @@
     vodExplorer(box, [
       { label: 'Broadcasts', empty: 'No past broadcasts available.', load: (c) => twVodsPage(user.id, 'archive', c) },
       { label: 'Highlights', empty: 'No highlights.', load: (c) => twVodsPage(user.id, 'highlight', c) },
-      { label: 'Uploads', empty: 'No uploaded videos.', load: (c) => twVodsPage(user.id, 'upload', c) }
+      { label: 'Uploads', empty: 'No uploaded videos.', load: (c) => twVodsPage(user.id, 'upload', c) },
+      { label: 'Clips', empty: 'No clips on this channel.', load: (c) => twClipsPage(user.id, c, user.login) }
     ], user.avatar);
   }
   async function renderKickChannel(it, seq) {
@@ -2669,7 +2707,7 @@
   }
   function fbSend() {
     if (fb.pieces.length < 3 && !fb.errors.length) return;
-    const body = JSON.stringify({ app: 'streamlens', v: APP_VERSION, tune: TUNE.version, slow: slowLink(), cap: Math.round(net.cap), ttfb: Math.round(net.ttfb), label: 'watching', engine: (current && current.viaRelay ? 'relay-' : '') + (hls ? 'hls' : ivs ? 'ivs' : '?'),
+    const body = JSON.stringify({ app: 'streamlens', v: APP_VERSION, tune: TUNE.version, slow: slowLink(), cap: Math.round(net.cap), ttfb: Math.round(net.ttfb), label: 'watching', engine: (current && current.viaRelay ? 'relay-' : '') + (hls ? 'hls' : ivs ? 'ivs' : current && current.clip ? 'clip' : '?'),
       audio: !!audioLabel, snd: (() => { try { const v = curVideo(); return { dec: v ? audioDec(v) : null, sndOk: sndChk.ok, vol: v ? +v.volume.toFixed(4) : null, muted: v ? v.muted : null, paused: v ? v.paused : null, want: wantVol(), lock: muteLock, boost: !!boost.gain, tap: needsSoundTap }; } catch (e) { return null; } })(), secs: Math.round((Date.now() - (fb.last || fb.t0)) / 1000), play: Math.round(fb.play), stalls: fb.stalls, st: fb.st, res: fb.res[0] ? [+(fb.res[1] / fb.res[0]).toFixed(1), +fb.res[2].toFixed(1)] : null, // reserve in s: average, lowest
       bw: Math.round(net.bw), best: Math.round(net.best), gs: gsInfo(), av1: !!(current && current.av1), pf: current ? current.pf : '', vod: !!(current && current.vod), errors: fb.errors, pieces: fb.pieces, cols: ['height', 'bytes', 'ttfbMs', 'totalMs', 'durS'], mac: fb.mac.length ? fb.mac : undefined /* Mac->server per piece: kb/s, ms, KB */ });
     fbReset(); fb.last = Date.now();
@@ -3131,7 +3169,7 @@
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') { clearInterval(hiddenWatch); hiddenWatch = null; leaveSent = false; relayWake(); return; }
-    if (!isPlaying()) { relayLeave(); return; }
+    if (!isPlaying() || (current && current.clip)) { relayLeave(); return; } // a clip never uses the Mac: it can rest
     clearInterval(hiddenWatch); hiddenWatch = setInterval(() => { if (document.hidden && !isPlaying()) relayLeave(); }, 15000);
   });
   window.addEventListener('pagehide', () => {
@@ -3282,7 +3320,7 @@
   }
   let lastLiveWarmAt = 0;
   async function relayPrewarm(it) {
-    if (!it || audioOnly() || view === 'player') return;
+    if (!it || it.clip || audioOnly() || view === 'player') return; // clips never go through the Mac
     const rel = relay.ok ? relay.url : await findRelay(); if (!rel) return;
     if (it.vod) { // the Mac fetches the video's playlists now (no video download, no encoding) so the start skips that step
       const key = 'v' + it.pf + '/' + it.vid; if (key === lastWarm) return; lastWarm = key;
@@ -3319,8 +3357,8 @@
     load.phase = 'setup'; load.setupStart = performance.now(); 
     // reloading a direct stream while the relay is in its failure wait: stay direct (each relay try cost up to 25 s)
     // owner (12-15): with a Mac relay set up, every attempt goes to the relay; direct only when chosen ('Play direct')
-    const relayFirst = !!relayCode() && !relay.off && !it.forceDirect;
-    const tryRelay = relayFirst || (!it.forceDirect && attempt === 1 && !(reloading && !it.viaRelay && Date.now() < relayFailUntil));
+    const relayFirst = !!relayCode() && !relay.off && !it.forceDirect && !it.clip; // a clip is a small MP4 from Twitch's CDN: no relay
+    const tryRelay = relayFirst || (!it.forceDirect && !it.clip && attempt === 1 && !(reloading && !it.viaRelay && Date.now() < relayFailUntil));
     diag = { t0: Date.now(), attempt, vod: !!it.vod, steps: [] }; const mark = (k) => diag.steps.push([k, Date.now() - diag.t0]);
     load.relayTry = tryRelay && !!relayCode();
     loadStage(attempt > 1 ? 'Retrying (' + attempt + '/3)…' : relayCode() ? 'Checking your Mac relay…' : 'Getting the stream…');
@@ -3374,8 +3412,10 @@
     if (kf) await kf;
     // Twitch videos: resume where you left off on any device, the official Twitch apps included (Twitch's own
     // viewing history, read by your Mac with its saved Twitch login; the newer of that and this app's position wins)
-    if (it.vod && it.pf === 'tw' && attempt === 1 && !reloading) await twitchResume(it, rel || (relay.ok ? relay.url : ''));
-    if (rel) {
+    if (it.vod && !it.clip && it.pf === 'tw' && attempt === 1 && !reloading) await twitchResume(it, rel || (relay.ok ? relay.url : ''));
+    if (it.clip) {
+      try { url = await twClipUrl(it); } catch (e) { lastReason = 'Twitch did not give this clip (' + (e.message || 'error') + ')'; throw e; }
+    } else if (rel) {
       const code = relayCode();
       // audio-only mode: the relay sends sound only (Opus ~0.04 Mb/s), the lightest possible stream
       url = rel + '/' + (it.vod ? 'vod' : 'live') + '/' + it.pf + '/' + encodeURIComponent(it.vod ? it.vid : it.login) + (audioOnly() ? '/au/index.m3u8?k=' : '/master.m3u8?k=') + code + relaySrc(it) + (audioOnly() ? '' : relayQ(it)) +
@@ -3411,7 +3451,7 @@
     const audioMode = audioOnly();
     let pureAudio = false;
     if (audioMode && it.viaRelay) pureAudio = true;
-    else if (audioMode) {
+    else if (audioMode && !it.clip) {
       try { const a = await audioVariant(url); url = a.url; pureAudio = a.pure; } catch (e) { /* play the normal stream with the picture hidden */ }
     }
     if (!live()) return true;
@@ -3435,7 +3475,7 @@
     let engine = 'hls';
     try {
       // the relay sends HEVC/Opus fMP4 that only hls.js plays here; IVS on it crashed (12-16 jserror 'refcount')
-      if (audioMode || attempt < 3 || it.viaRelay) throw new Error('light player first');
+      if (audioMode || attempt < 3 || it.viaRelay || it.clip) throw new Error('light player first');
       await loadIvs();
       if (window.IVSPlayer && IVSPlayer.isPlayerSupported) {
         ivs = IVSPlayer.create({ wasmWorker: IVS_BASE + 'amazon-ivs-wasmworker.min.js', wasmBinary: IVS_BASE + 'amazon-ivs-wasmworker.min.wasm' });
@@ -3459,6 +3499,12 @@
       ivs.load(url);
       twp = ivsAdapter(ivs, v);
       try { ivs.play(); } catch (e) { onPlayBlocked(); }
+    } else if (it.clip) {
+      // a plain MP4: the video plays it itself. Twitch's CDN allows other sites (CORS), so the sound booster still works
+      engine = 'mp4'; v.crossOrigin = 'anonymous'; v.src = url; setupBoost(v);
+      $('q-now').textContent = 'Clip · ' + (it.clipH ? it.clipH + 'p' : '');
+      twp = videoAdapter(v);
+      twp.play(); // videoAdapter's play: a blocked autoplay asks for a pinch
     } else {
       try { await loadHls(); } catch (e) { if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = url; } else throw e; }
       if (!live()) return true; // left or restarted while hls.js loaded: never create a player over the new one
@@ -3603,7 +3649,7 @@
       const pr = v.play(); if (pr && pr.catch) pr.catch((e) => { if (e && e.name === 'NotAllowedError') onPlayBlocked(); });
     }
     if (it.startNearEnd) v.addEventListener('loadedmetadata', () => { const d = seekDur(); if (d > 90) { try { twp.seek(d - 60); } catch (e) { v.currentTime = d - 60; } toast('1 min behind live · swipe the bar to go further back', 3500); } }, { once: true });
-    else if (it.vod) { const pos = getPos(it.vid); if (pos > 5) { v.addEventListener('loadedmetadata', () => { try { twp.seek(pos); } catch (e) { v.currentTime = pos; } }, { once: true }); toast('Resuming at ' + fmtTime(pos)); } }
+    else if (it.vod) { const pos = it.clip ? it.clipAt || 0 : getPos(it.vid); if (pos > 5) { v.addEventListener('loadedmetadata', () => { try { twp.seek(pos); } catch (e) { v.currentTime = pos; } }, { once: true }); toast('Resuming at ' + fmtTime(pos)); } }
     v.addEventListener('playing', () => { if (isOld(v)) return;
       // 'gap' = ms without a moving picture during this restart (0 = the old player carried it)
       handEnd(true); if (reloadWhy && diag && !diag.sent) { diag.why = reloadWhy; diag.gap = swapGap >= 0 ? swapGap : Date.now() - lastReload; }
@@ -3862,6 +3908,10 @@
     GS.timer = setInterval(() => {
       if (GS.v !== v || !v.isConnected) { clearInterval(GS.timer); return; }
       if (v.paused || v.readyState < 3) return; // only playing time counts
+      // 12-25 f daily: a window with the screen off or the picture hidden (display off, sound only) shows no frames while
+      // the video time goes on, which read as 'too slow (0% dropped, 0% without)' and stopped the sharpening for the
+      // stream (reports 888, 1026; 984 at 1% vs 1%). Such a window is not counted; the next one starts when it is seen again.
+      if (document.hidden || !v.offsetWidth || GS.hid) { GS.hid = false; mark = null; return; }
       const [dr, tot] = gsDrop(v);
       if (!mark) { mark = [dr, tot, Date.now(), v.currentTime]; return; }
       const dd = dr - mark[0], dt = tot - mark[1], secs = (Date.now() - mark[2]) / 1000;
@@ -3882,6 +3932,7 @@
     }, 2000);
   }
   onStreamReset(() => { clearInterval(GS.timer); GS.v = null; GS.on = false; }); // the report reads gsInfo() before; gsAttach measures each new video again
+  document.addEventListener('visibilitychange', () => { if (document.hidden) GS.hid = true; }); // a hide between two checks spoils that window too
   function gsInfo() { return { on: GS.on, off: GS.off, base: GS.base, frames: GS.frames }; }
   // Can these glasses decode AV1 (12-19 h)? AV1 carries the same picture in ~20% less data than the relay's HEVC
   // (measured on two clips at 600x338 30 fps: AV1 at 200 kb/s = HEVC at ~245). Checked once, reported with each
@@ -3907,7 +3958,7 @@
     if (!it.vod) liveNow(it).then((on) => { if (on === false && current === it && !twp) { setPlayerMsg('Offline now: ' + it.name + ' ended the stream. ⟲ opens its replay, Back goes to the menu.'); $('q-now').textContent = 'Stream ended'; $('rew-btn').hidden = false; } });
     setLoading(false);
     $('q-now').textContent = 'Stream not started';
-    const dir = !!relayCode() && !it.forceDirect; // relay set up: offer direct play (only ever by your choice)
+    const dir = !!relayCode() && !it.forceDirect && !it.clip; // relay set up: offer direct play (only ever by your choice)
     $('q-btn').hidden = false; $('q-btn').textContent = dir ? 'Play direct' : 'Old player'; $('q-btn').dataset.mode = dir ? 'direct' : 'old';
     $('play-btn').innerHTML = ICON.play; retryIt = it;
     showUI(); clearTimeout(uiTimer); focusEl($('play-btn'));
@@ -3937,7 +3988,7 @@
     if (v.paused) { lastProgress = now; return; } // a pause isn't a frozen picture: don't 'reconnect' right after resuming
     // 3) stuck buffering, or the picture froze without a buffering event
     if (now - seekAt < 20000) return; // just jumped: give the new spot time to load
-    if (!it.viaRelay && relayCode() && !relay.off && relayRecoverOk(now) && now - lastRelayRetry > (now > relayFailUntil ? 30000 : 20000) && now - lastReload > 20000) {
+    if (!it.viaRelay && !it.clip && relayCode() && !relay.off && relayRecoverOk(now) && now - lastRelayRetry > (now > relayFailUntil ? 30000 : 20000) && now - lastReload > 20000) {
       lastRelayRetry = now;
       if (!it.forceDirect) findRelay(true).then((r) => { if (r && !relay.guard && current === it && !it.viaRelay && !reloading) { relayFailUntil = 0; toast('Mac relay is back: switching to 600×338', 2500); reloadStream('switching to your Mac relay'); } });
     }
@@ -3965,7 +4016,7 @@
     $('q-btn').hidden = true;
     $('touch-btn').hidden = full; // the hand is only needed for Twitch's/Kick's own player
     $('audio-btn').hidden = !full;
-    $('next-btn').hidden = !full; $('next-btn').setAttribute('aria-label', vod ? 'Next broadcast' : 'Next live channel'); $('speed-btn').hidden = !(full && vod); qolSetup(it); // QoL 12-23 b (1, 2)
+    $('next-btn').hidden = !full; $('next-btn').setAttribute('aria-label', it && it.clip ? 'Next clip' : vod ? 'Next broadcast' : 'Next live channel'); $('speed-btn').hidden = !(full && vod); qolSetup(it); // QoL 12-23 b (1, 2)
     setAudioBtn();
     $('p-bar').style.visibility = full && vod ? 'visible' : 'hidden';
     $('t-cur').textContent = full && vod ? '0:00' : ''; $('t-dur').textContent = full && vod ? fmtTime(it.seconds) : '';
@@ -4012,6 +4063,7 @@
       $('q-now').textContent = it.pf === 'kk' ? 'Kick player' : 'Twitch player';
       if (it.pf === 'kk') { directPlayer(it.vod ? 'https://kick.com/video/' + encodeURIComponent(it.vid) : 'https://player.kick.com/' + encodeURIComponent(it.login) + '?autoplay=true&muted=false'); return; }
       const p = new URLSearchParams({ parent: location.hostname, autoplay: 'true', muted: 'false' });
+      if (it.clip) { p.set('clip', it.slug); directPlayer('https://clips.twitch.tv/embed?' + p); return; }
       if (it.vod) {
         p.set('video', 'v' + it.vid);
         const pos = getPos(it.vid);
@@ -4053,6 +4105,7 @@
       showStartFail(it);
       return;
     }
+    if (it.clip) { embedFallback(); return; } // Twitch's clip embed: the advanced player has no clips
     if (it.pf === 'kk') {
       directPlayer('https://player.kick.com/' + encodeURIComponent(it.login) + '?autoplay=true&muted=false');
       return;
@@ -4393,6 +4446,9 @@
   // saved one is ignored (12-15: relay -> direct -> relay switches, a stream left while still loading, and the end
   // signal a torn-down player gives all saved 0 or the start, and the next start lost the owner's place)
   function savePos(id, t, dur, how) {
+    // a clip's spot lives on the clip itself, for a restart or a reopen in this session: clips (under a minute) would
+    // push real videos out of the 150 kept spots and out of Continue watching
+    if (/^clip:/.test(String(id))) { if (current && current.vid === id) current.clipAt = how === 'end' || (dur && t > dur - 3) ? 0 : Math.floor(t); return; }
     const pos = store.get('pos', {}), old = pos[id] || 0;
     const len = (current && current.vid === id && +current.seconds) || 0;
     if (how === 'end') { if (len && old && old < len - 300) return; delete pos[id]; }
@@ -4631,6 +4687,12 @@
   // 10. Up next: when a past broadcast ends, the channel's next one (the following broadcast) starts after 10 s;
   //     any press cancels. Twitch and Kick.
   async function upNext(it) {
+    if (it.clip) { // the next clip of the list it was opened from
+      const run = it.run || [], next = run[run.indexOf(it) + 1];
+      if (!next) { setPlayerMsg('The end · last clip of this list · Back goes to the channel'); return; }
+      countdown(it, (n) => 'Next clip in ' + n + ' s: ' + (next.title || 'clip') + ' · press anything to stay', () => startPlayer(next), () => toast('Next clip cancelled', 1500));
+      return;
+    }
     const next = await nextBroadcast(it);
     if (next === null && current === it) vodLatestEnd(it); // QoL round 5 area 5 (10)
     else if (next === undefined && current === it) setPlayerMsg('The end · the next broadcast could not be looked up (no answer) · Back goes to the menu'); // a failed lookup is not 'no later broadcast'
@@ -4666,6 +4728,7 @@
     return sameCh(nx, it) ? null : nx;
   }
   $('next-btn').addEventListener('click', () => {
+    if (current && current.clip) { const run = current.run || [], nx = run[run.indexOf(current) + 1]; if (nx) startPlayer(nx); else toast('Last clip of this list', 2000); return; } // clips: the next clip of the list
     if (current && current.vod) { playNextBroadcast(current); return; } // QoL 12-23 d (10)
     const it = current, nx = it && nextLive(it);
     if (!nx) { toast('Next live: none of your other channels is live', 2500); return; }
@@ -4765,7 +4828,7 @@
 
   // ================= Quality of life, round 3 (12-23 d, owner: 10 more, all different from rounds b and c) =========
   const chId = (x) => (x ? x.pf + ':' + (x.login || x.id) : '');
-  const SLIM = ['pf', 'id', 'login', 'name', 'avatar', 'vod', 'vid', 'title', 'seconds', 'created', 'game', 'live', 'fromLive'];
+  const SLIM = ['pf', 'id', 'login', 'name', 'avatar', 'vod', 'vid', 'title', 'seconds', 'created', 'game', 'live', 'fromLive', 'clip', 'slug']; // clip + slug: 'Back to' a clip plays the clip, not a Twitch video 'clip:…'
   const slimIt = (it) => { const o = {}; SLIM.forEach((k) => { if (it[k] != null) o[k] = it[k]; }); return o; };
   // 1. Recently watched (menu): the last channels you watched (favorites excluded: they are the orbs on top), live
   //    ones play at once, offline ones open their page.
@@ -5380,7 +5443,7 @@
     const it = current; if (view !== 'player' || !it || !it.vod || !twp) return;
     let t = 0, d = 0; try { t = twp.getCurrentTime(); d = seekDur(); } catch (e) { return; }
     const len = +it.seconds || d; // the video's real length first (a Mac relay's list can still be growing)
-    if (len > 0 && t > len - Math.min(30, len / 10) && !vodDone()[it.vid]) { const w = vodDone(); w[it.vid] = Date.now(); const ks = Object.keys(w); if (ks.length > 300) ks.sort((a, b) => w[a] - w[b]).slice(0, ks.length - 300).forEach((k) => delete w[k]); store.set('vodDone', w); }
+    if (len > 0 && t > len - Math.min(30, len / 10) && !it.clip && !vodDone()[it.vid]) { const w = vodDone(); w[it.vid] = Date.now(); const ks = Object.keys(w); if (ks.length > 300) ks.sort((a, b) => w[a] - w[b]).slice(0, ks.length - 300).forEach((k) => delete w[k]); store.set('vodDone', w); }
     if (vq.vid !== it.vid || document.hidden || sk.target != null || !(t > 0)) return;
     const mi = mutedAt(t);
     if (mi !== vq.inMuted) { vq.inMuted = mi; if (mi >= 0) { const m = vq.muted[mi]; toast('Muted by Twitch: this part (copyright) · sound back at ' + fmtTime(m.offset + m.duration), 5000); } }
@@ -5428,7 +5491,7 @@
   // called by startPlayer for every stream (live ones are ignored)
   function vodStart(it) {
     watchGoesOn(it); // round 2: a restart of the same watch keeps its counters
-    if (!it || !it.vod) return;
+    if (!it || !it.vod || it.clip) return; // clips: no chapters, no Twitch video details, no rewind
     if (!it.startNearEnd) vodRewind(it);
     vodMeta(it); vodInfoLine(it);
   }
