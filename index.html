@@ -1161,7 +1161,7 @@
     return {
       pf: 'tw', live: true, id: s.user_id, login: s.user_login, name: s.user_name || s.user_login,
       title: s.title || '', game: s.game_name || '', viewers: s.viewer_count, started: s.started_at,
-      thumb: twThumb(s.thumbnail_url, 640, 360) + '?t=' + Math.floor(Date.now() / 120000)
+      thumb: twThumb(s.thumbnail_url, 480, 270) + '?t=' + Math.floor(Date.now() / 240000) /* 12-25 daily review: the card is ~430 px wide, and every 2-min refresh fetched all previews again */
     };
   }
   async function twFollowedLive() {
@@ -1169,6 +1169,9 @@
     return (d.data || []).map(streamToItem);
   }
   async function twFollowedAll() {
+    // the followed list rarely changes: read again at most every 10 min (12-25 daily review: up to 3 Twitch pages on
+    // every 2-min home refresh)
+    const c = twFollowedAll.c; if (c && c.u === auth.user.id && Date.now() - c.t < 600000) return c.v;
     let out = [], cursor = null;
     for (let i = 0; i < 3; i++) {
       const p = { user_id: auth.user.id, first: 100 }; if (cursor) p.after = cursor;
@@ -1177,6 +1180,7 @@
       cursor = d.pagination && d.pagination.cursor;
       if (!cursor) break;
     }
+    twFollowedAll.c = { u: auth.user.id, t: Date.now(), v: out };
     return out;
   }
   async function twTopLive() {
@@ -1762,6 +1766,7 @@
     // 3) Popular on Twitch, on its own wheel
     const pop = twTop.filter((x) => !liveIds.has(x.id) && !liveById.has(x.id)).slice(0, 8);
     if (pop.length) { const pc = section(box, 'Popular on Twitch', pop.length); wheel(box, pop, 'pop', pc); }
+    catHome(box); // 12-25 daily: your saved Twitch categories (like the Twitch app's followed categories)
     // 4) Followed Twitch channels that are offline (favorites already sit in the orbs)
     const favIds = new Set(twF.map((f) => f.id));
     const off = twAll.filter((c) => !liveIds.has(c.id) && !favIds.has(c.id)).sort((a, b) => a.name.localeCompare(b.name));
@@ -2730,6 +2735,9 @@
     const was = !$('spinner').hidden;
     $('spinner').hidden = !on;
     $('ui').classList.toggle('loading', !!on);
+    // the load line's 4-a-second tick runs only while the spinner shows (12-25 daily review: it woke the glasses' CPU 4
+    // times a second on every screen for the whole session)
+    if (on && !load.iv) load.iv = setInterval(loadTick, 250); else if (!on && load.iv) { clearInterval(load.iv); load.iv = 0; }
     if (!on) { $('load-msg').hidden = true; load.stage = ''; load.shown = null; rp.eta = null; $('spinner').classList.remove('det'); $('spinner').style.setProperty('--p', '0%'); }
     else { if (!was) { load.opStart = performance.now(); load.shown = null; } loadTick(); }
   }
@@ -2792,7 +2800,6 @@
     m.hidden = false;
     const sp = $('spinner'); sp.classList.toggle('det', !stuck); if (!stuck) sp.style.setProperty('--p', Math.max(4, pct) + '%');
   }
-  setInterval(loadTick, 250);
   var rp = { eta: null, at: 0, busy: false, phase: "" };
   onStreamReset(() => { rp.eta = null; rp.phase = ''; }); // the Mac's progress on the stream left ('busy' is cleared by its own request)
   setInterval(async () => {
@@ -2972,9 +2979,12 @@
     return relayLookup;
   }
   // what a relay /health answer says about the Mac (one place for both lookup paths)
-  function relayInfo(hj) { // 12-23 deep review: relay.off (set from the registry) never cleared once the relay was back on: a Mac that answers awake is not off
+  function relayInfo(hj, t0) { // 12-23 deep review: relay.off (set from the registry) never cleared once the relay was back on: a Mac that answers awake is not off
     if (hj.mode === 'off') relay.off = true; else if (!hj.paused) relay.off = false;
-    relay.resting = !!hj.paused; relay.v = hj.v || ''; relay.vt = hj.vt || ''; relay.av1 = !!hj.av1; relay.guard = +hj.guard || 0; }
+    // a slow look's 'resting' must not undo a 'ready hub' wake answered just before it (12-25 daily review: the first
+    // play then lost the early list and the known address)
+    if (!(hj.paused && t0 !== undefined && relay.t !== t0)) relay.resting = !!hj.paused;
+    relay.v = hj.v || ''; relay.vt = hj.vt || ''; relay.av1 = !!hj.av1; relay.guard = +hj.guard || 0; }
   async function relayLookupRun(code) {
     let ok = false, lookupUrl = ''; // relay.ok changes only once the answer is in (it is read meanwhile)
     const t0 = relay.t; // a wake answered meanwhile ('ready hub', see relayWake) is newer: a 'no' from this look must not undo it
@@ -2983,7 +2993,7 @@
     try {
       const hb = 'https://streamlens.sy91es.workers.dev/hub/' + code;
       const h = await fetchT(hb + '/health?k=' + code, {}, 4000);
-      if (h.ok) { const hj = await h.json(); relayInfo(hj); if (!hj.paused) { relay.url = hb; relay.via = 'hub'; relay.enc = hj.enc || ''; relay.ok = true; return hb; } }
+      if (h.ok) { const hj = await h.json(); relayInfo(hj, t0); if (!hj.paused) { relay.url = hb; relay.via = 'hub'; relay.enc = hj.enc || ''; relay.ok = true; return hb; } }
     } catch (e) { /* older relay or Mac not connected: the tunnel below */ }
     try {
       const r = await fetchT('https://streamlens.sy91es.workers.dev/relay?code=' + code, {}, 5000);
@@ -2992,7 +3002,7 @@
       if (j && j.url && !relay.off) {
         lookupUrl = j.url;
         const h = await fetchT(j.url + '/health?k=' + code, {}, 5000);
-        if (h.ok) { const hj = await h.json(); relayInfo(hj); relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; relay.via = 'tunnel'; ok = true; relay.enc = hj.enc || ''; } }
+        if (h.ok) { const hj = await h.json(); relayInfo(hj, t0); relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; relay.via = 'tunnel'; ok = true; relay.enc = hj.enc || ''; } }
       }
     } catch (e) { if (lookupUrl) { relay.failN = relay.failUrl === lookupUrl ? (relay.failN || 0) + 1 : 1; relay.failUrl = lookupUrl; if (relay.failN >= 2) relay.deadUrl = lookupUrl; } /* two misses in a row (one slow answer through the tunnel is not a dead address):  registered address unreachable from here: the next wake asks the Mac for a new one (it only does so if it is awake with that address) */ }
     if (ok || relay.t === t0) relay.ok = ok;
@@ -3016,7 +3026,7 @@
     if (wakeP) return wakeP;
     if (Date.now() - lastWake < 60000) return Promise.resolve();
     lastWake = Date.now();
-    wakeP = (async () => {
+    const p = (async () => {
       const dead = relay.deadUrl; relay.deadUrl = '';
       let w = null;
       try { const r = await fetchT(RELAY_API + '/wake?code=' + code + (dead ? '&dead=' + encodeURIComponent(dead) : ''), {}, 28000); w = await r.json(); } catch (e) { /* Mac asleep or offline */ }
@@ -3025,8 +3035,8 @@
       // path is used at once (one trip to the Mac saved); the stream request itself is the check.
       if (w && w.mac === 'ready' && w.url === 'hub' && relay.v) { relay.url = 'https://streamlens.sy91es.workers.dev/hub/' + code; relay.via = 'hub'; relay.resting = false; relay.ok = true; relay.t = Date.now(); return; }
       await findRelay(true);
-    })().finally(() => { wakeP = null; });
-    return wakeP;
+    })().finally(() => { if (wakeP === p) wakeP = null; }); // never clears a newer wake
+    wakeP = p; return p;
   }
   // home header chip: the relay's state at a glance (no network of its own: it reads what the lookups found)
   function relayChip() {
@@ -3132,22 +3142,32 @@
   function relayLeave() {
     clearInterval(hiddenWatch); hiddenWatch = null;
     lastWake = 0; // coming back wakes the Mac again (it got /leave)
+    wakeP = null; // 12-25 daily review: a wake still waiting was sent BEFORE this leave; coming back must send a new one
     relay.t = 0; // 12-25 g: the cached 'relay ok' is stale after a leave: a play right after the screen comes back looks (and wakes) again
     const code = relayCode(); if (!code || leaveSent) return;
     leaveSent = true;
     try { navigator.sendBeacon(RELAY_API + '/leave?code=' + code); } catch (e) { /* ignore */ }
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') { clearInterval(hiddenWatch); hiddenWatch = null; leaveSent = false; relayWake(); return; }
-    if (!isPlaying()) { relayLeave(); return; }
-    clearInterval(hiddenWatch); hiddenWatch = setInterval(() => { if (document.hidden && !isPlaying() && !reloading) relayLeave(); }, 15000); // a restart (sound only...) is not 'nothing playing'
+    if (document.visibilityState === 'visible') { clearInterval(hiddenWatch); hiddenWatch = null; leaveSent = false; rpMiss = 0; rpAt = 0; relayWake(); return; }
+    if (!isPlaying() && !reloading && !starting) { relayLeave(); return; }
+    clearInterval(hiddenWatch); hiddenWatch = setInterval(() => { if (document.hidden && !isPlaying() && !reloading && !starting) relayLeave(); }, 15000); // a restart (sound only...) is not 'nothing playing'
   });
   window.addEventListener('pagehide', () => {
     if (view === 'player') { startLeft(); fbSend(); } // the session's last minutes (and short sessions) were never reported
     leaveSent = false; relayLeave(); // closing always says so, even after a screen-off leave
   });
   setTimeout(() => findRelay(), 2500); // look early, so the first stream doesn't wait
-  setInterval(() => { if (!relayCode() || document.hidden) return; if (relay.resting && !relay.ok && !relay.off) relayWake(); else findRelay(); }, 60000); // 12-25 g: a Mac found resting (its 30-min net) with the app open got no wake and the chip said 'waking up' for ever // keep the answer fresh (not while the screen is off)
+  // 12-25 daily review: not while a relay stream plays (its pieces already prove the Mac answers), and spaced out 2, 4,
+  // 8 min while the Mac doesn't answer (it asked the hub, the registry and the tunnel every minute for ever)
+  let rpMiss = 0, rpAt = 0;
+  setInterval(() => {
+    if (!relayCode() || document.hidden || Date.now() < rpAt) return;
+    if (view === 'player' && current && current.viaRelay && relay.ok && isPlaying()) return;
+    Promise.resolve(relay.resting && !relay.ok && !relay.off ? relayWake() : findRelay()).then(() => {
+      rpMiss = relay.ok || relay.off ? 0 : Math.min(rpMiss + 1, 3); rpAt = rpMiss ? Date.now() + 60000 * (2 ** rpMiss - 1) - 5000 : 0;
+    }).catch(() => {});
+  }, 60000); // 12-25 g: a Mac found resting (its 30-min net) with the app open got no wake and the chip said 'waking up' for ever // keep the answer fresh (not while the screen is off)
   // Which relay level fits the connection: 0 = 15 fps, 1 = 20 fps, 2 = 30 fps
   // 4 s pieces must load in about 3 s including ~0.65 s before the first byte: max (~0.25 Mb/s) needs ~0.45 Mb/s,
   // hi (~0.17) ~0.3 Mb/s. Once the picker has chosen a level for this stream, it wins.
@@ -3294,6 +3314,9 @@
     const rel = relay.ok ? relay.url : await findRelay(); if (!rel) return;
     if (it.vod) { // the Mac fetches the video's playlists now (no video download, no encoding) so the start skips that step
       const key = 'v' + it.pf + '/' + it.vid; if (key === lastWarm) return; lastWarm = key;
+      // the 10 s step back a play makes on a video left 10+ min ago, made now (12-25 daily review: the prewarm started
+      // the Mac 2-3 pieces after the spot the play then asked for, so the Mac threw it away and started again)
+      if (!it.startNearEnd) vodRewind(it);
       const p = getPos(it.vid), base = rel + '/vod/' + it.pf + '/' + encodeURIComponent(it.vid);
       // playlists, then the header: the Mac starts encoding at your spot, so pressing it finds the first pieces ready
       // (12-15: a cold video start took 8-21 s to its first piece). One at a time; the Mac drops it after 45 s unused.
@@ -3320,7 +3343,12 @@
     return relay.ok ? 'Mac relay: connected (' + (relay.enc === 'libx264' ? 'H.264' : 'HEVC') + ')' : 'Mac relay: not reachable right now (direct streams)';
   }
 
-  async function fastPlay(it, attempt) {
+  // a start in progress (12-25 daily review): twp is still null then, so isPlaying() said 'nothing playing' and a screen
+  // off during a 10-18 s start sent the leave at once; the Mac ended the stream it was still starting and the glasses
+  // fell back to direct for nothing
+  let starting = 0;
+  async function fastPlay(it, attempt) { starting++; try { return await fastPlayRun(it, attempt); } finally { starting--; } }
+  async function fastPlayRun(it, attempt) {
     let url;
     const sg = startGen, live = () => current === it && sg === startGen; // still this start (the same item restarted bumps startGen)
     const proxy = String(CFG.streamProxy || '').trim().replace(/\/+$/, '');
@@ -3573,7 +3601,9 @@
                 linkThen('health', () => { if (!viaHub) relay.deadUrl = relay.url; if (viaHub) relayFix(); });
               });
           }
-          if (relayReq && !viaHub && [502, 503, 530].includes(code)) relayFix();
+          // ...except a video piece the Mac's encoder hasn't made yet (relay 'piece not ready' 503 after its 25 s wait):
+          // hls.js retries it (12-25 daily review: it restarted the whole player every ~20 s while the encoder lagged)
+          if (relayReq && !viaHub && [502, 503, 530].includes(code) && !(code === 503 && it.vod && /^frag/i.test(d.details || ''))) relayFix();
           else if (relayReq && !viaHub && code === 0) linkThen('tunnel', relayFix);
           // the relay answered 502 before the first picture: read its reason once. A source Kick/Twitch refused
           // (12-16: a Kick video, 403 from the proxy and from the Mac) won't start on retries either, so stop now
@@ -3610,8 +3640,11 @@
       twp = videoAdapter(v);
       const pr = v.play(); if (pr && pr.catch) pr.catch((e) => { if (e && e.name === 'NotAllowedError') onPlayBlocked(); });
     }
-    if (it.startNearEnd) v.addEventListener('loadedmetadata', () => { const d = seekDur(); if (d > 90) { try { twp.seek(d - 60); } catch (e) { v.currentTime = d - 60; } toast('1 min behind live · swipe the bar to go further back', 3500); } }, { once: true });
-    else if (it.vod) { const pos = getPos(it.vid); if (pos > 5) { v.addEventListener('loadedmetadata', () => { try { twp.seek(pos); } catch (e) { v.currentTime = pos; } }, { once: true }); toast('Resuming at ' + fmtTime(pos)); } }
+    // a jump made while the first piece loads wins over these (12-25 daily review: ⏩ or the bar used during an 8 s cold
+    // start was saved, then undone by the resume seek)
+    const seekBase = seekAt;
+    if (it.startNearEnd) v.addEventListener('loadedmetadata', () => { if (seekAt !== seekBase) return; const d = seekDur(); if (d > 90) { try { twp.seek(d - 60); } catch (e) { v.currentTime = d - 60; } toast('1 min behind live · swipe the bar to go further back', 3500); } }, { once: true });
+    else if (it.vod) { const pos = getPos(it.vid); if (pos > 5) { v.addEventListener('loadedmetadata', () => { if (seekAt !== seekBase) return; try { twp.seek(pos); } catch (e) { v.currentTime = pos; } }, { once: true }); toast('Resuming at ' + fmtTime(pos)); } }
     v.addEventListener('playing', () => { if (isOld(v)) return;
       // 'gap' = ms without a moving picture during this restart (0 = the old player carried it)
       handEnd(true); if (reloadWhy && diag && !diag.sent) { diag.why = reloadWhy; diag.gap = swapGap >= 0 ? swapGap : Date.now() - lastReload; }
@@ -3706,7 +3739,9 @@
     const up = await linkUp();
     if (g !== link.gen || !link.down) return; // another stream now, or the timer and the 'online' event both checked
     if (up) { linkBack(); return; }
-    clearTimeout(link.timer); link.wait = Math.min(15000, link.wait * 2); link.timer = setTimeout(linkCheck, link.wait);
+    // display off: once a minute (12-25 daily review: every 15 s for as long as the link stayed down, screen off too);
+    // the 'online' event and the screen coming back still check at once
+    clearTimeout(link.timer); link.wait = Math.min(document.hidden ? 60000 : 15000, link.wait * 2); link.timer = setTimeout(linkCheck, link.wait);
   }
   // back after a gap: nothing counts as a failure, and a live stream jumps to the live point in place
   function afterGap(secs) {
@@ -4929,9 +4964,21 @@
   // 10. ⏭ on a video: the channel's next broadcast (the following one), any time, not only at the end.
   async function nextBroadcast(it) {
     let items = [];
-    try { items = it.pf === 'tw' ? (await twVodsPage(it.id || (await twUserByLogin(it.login) || {}).id, 'archive')).items : (await kickVodsPage(it.login, it.name)).items; } catch (e) { return undefined; } // undefined: no answer (null: there is none)
+    const t0 = tparse(it.created);
+    // pages until one reaches this video (12-25 daily review: only the 20 newest were read, so on an older video 'Up
+    // next' and ⏭ jumped to the oldest of those 20, skipping every broadcast in between); at most 5 pages
+    try {
+      const id = it.pf === 'tw' ? it.id || (await twUserByLogin(it.login) || {}).id : null;
+      let cur = null;
+      for (let n = 0; n < 5; n++) {
+        const r = it.pf === 'tw' ? await twVodsPage(id, 'archive', cur) : await kickVodsPage(it.login, it.name, cur);
+        items.push(...r.items);
+        if (r.cursor == null || r.items.some((x) => tparse(x.created) <= t0) || current !== it) break;
+        cur = r.cursor;
+      }
+    } catch (e) { if (!items.some((x) => tparse(x.created) <= t0)) return undefined; } // undefined: no answer (null: there is none)
     if (current !== it) return null;
-    const t0 = tparse(it.created), next = items.filter((x) => x.vid !== it.vid && tparse(x.created) > t0).sort((a, b) => tparse(a.created) - tparse(b.created))[0];
+    const next = items.filter((x) => x.vid !== it.vid && tparse(x.created) > t0).sort((a, b) => tparse(a.created) - tparse(b.created))[0];
     if (next) Object.assign(next, { avatar: it.avatar });
     return next || null;
   }
@@ -5157,13 +5204,56 @@
     await twAvatars(list.map((c) => c.id));
     if (my !== resSeq2) return;
     box.textContent = '';
-    bigButton(box, 'grey', 'Back to results: ' + q, 'back', closeCat2);
+    bigButton(box, 'grey', q ? 'Back to results: ' + q : 'Back to the menu', 'back', closeCat2);
+    catSaveBtn(box, g);
     section(box, 'Live in ' + g.name, list.length || null, true);
     if (err) notice(box, null, explain(err)); else if (!list.length) notice(box, null, 'No live channel in this category right now.');
     list.forEach((it) => { const r = channelRow(it, compact(it.viewers) + ' viewers', () => startPlayer(Object.assign({}, it))); markRow2([r, it]); liveT2(r, it); box.appendChild(r); });
     if (view === 'results') focusEl(box.querySelector('.row') || box.querySelector('button'));
   }
-  function closeCat2() { if (catMode2 === null) return; const q = catMode2; catMode2 = null; runSearch(q); }
+  function closeCat2() { if (catMode2 === null) return; const q = catMode2; catMode2 = null; if (q) runSearch(q); else history.back(); } // '' = opened from the menu's saved categories
+  // ===== Saved categories (12-25 daily, new feature; the Twitch app lets you follow categories) =====
+  // A category opened from search gets 'Save category: on your menu'; the menu then lists your saved categories under
+  // Popular, each with its most watched live channel (one Twitch request for all of them, with the menu's refresh).
+  // A pinch opens the category's live channels. Up to 8, newest first; Twitch only (Kick has no category list here).
+  const CATS_MAX = 8;
+  function savedCats() { const a = store.get('savedCats', []); return Array.isArray(a) ? a.filter((c) => c && c.id && c.name) : []; }
+  function catSaveBtn(box, g) {
+    const label = () => savedCats().some((c) => c.id === g.id) ? 'Saved on your menu · pinch to remove' : 'Save category: on your menu';
+    const b = bigButton(box, 'grey', label(), savedCats().some((c) => c.id === g.id) ? 'starOn' : 'star', function () {
+      let a = savedCats(); const had = a.some((c) => c.id === g.id);
+      if (had) a = a.filter((c) => c.id !== g.id);
+      else { a.unshift({ id: g.id, name: g.name, art: String(g.box_art_url || g.art || '').replace(/\{width\}x\{height\}|\d+x\d+(?=\.\w+$)/, '104x144') }); a = a.slice(0, CATS_MAX); }
+      store.set('savedCats', a); homeStamp = 0;
+      this.innerHTML = ICON[had ? 'star' : 'starOn']; this.appendChild(el('span', null, label()));
+      toast(had ? 'Removed from your menu: ' + g.name : 'On your menu: ' + g.name + (a.length >= CATS_MAX ? ' (max ' + CATS_MAX + ')' : ''), 1800);
+    });
+    return b;
+  }
+  function catHome(box) {
+    const cats = savedCats(); if (!cats.length || !twReady() || !auth) return;
+    section(box, 'Your categories', cats.length);
+    const rows = cats.map((g) => {
+      const r = channelRow({ pf: 'tw', name: g.name, avatar: g.art }, '', () => openSavedCat(g));
+      r.querySelector('.t2').textContent = 'Category'; r.dataset.k = 'g' + g.id; box.appendChild(r); return [r, g];
+    });
+    catTops(rows);
+  }
+  async function catTops(rows) {
+    const p = { game_id: rows.map((x) => x[1].id), first: 100 }, lang = popLang(); if (lang) p.language = lang;
+    let d = []; try { d = (await helix('streams', p)).data || []; } catch (e) { return; } // the rows keep 'Category'
+    rows.forEach(([r, g]) => {
+      if (!r.isConnected) return;
+      // the answer is sorted by viewers (100 streams for all the categories together): the first is the most watched;
+      // a small category may not be among them, so no 'nothing live' claim, it just stays 'Category'
+      const top = d.find((x) => x.game_id === g.id);
+      if (top) r.querySelector('.t2').textContent = 'Top live: ' + (top.user_name || top.user_login) + ' · ' + compact(top.viewer_count) + ' viewers';
+    });
+  }
+  function openSavedCat(g) {
+    lastFocus.results = null; skeletons($('results-feed'), 1); go('results');
+    openCat2({ id: g.id, name: g.name, art: g.art }, '');
+  }
   window.addEventListener('keydown', (e) => { // Back in a category's list: the search results again (not the keyboard)
     if ((e.key === 'Escape' || e.key === 'Backspace') && view === 'results' && catMode2 !== null) { e.preventDefault(); e.stopImmediatePropagation(); closeCat2(); }
   }, true);

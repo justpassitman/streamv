@@ -928,7 +928,11 @@ async function vodSession(pf, id, tierName) {
   { const cur = sessions.get(key); if (cur && !cur.ended) { cur.used = Date.now(); if (cur.phase === 'source') await cur.ready; return cur; } }
   for (const o of [...sessions.values()]) if (!o.key.startsWith(`vod/${pf}/${id}/`)) endSession(o, 'other stream');
   const tier = TIERS[tierName];
-  s = { key, kind: 'vod', tier, preset: Date.now() - vodSlow.at < 30 * 60000 ? vodSlow.preset : VOD_PRESETS[0], dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now(), from: -1, wanted: (vodStartAt.get(`${pf}/${id}`.toLowerCase()) || {}).at || 0 };
+  // a level change (12-25 daily review): the new level starts where the level being watched is, not at the spot the
+  // video was opened at. Before, its header request started an encoder at that old spot (a cold first piece the player
+  // never used, the level playing parked), then the real piece restarted it: 2 encoder starts per level change.
+  const sib = [...sessions.values()].filter((o) => o.kind === 'vod' && o.key.startsWith(`vod/${pf}/${id}/`) && o.from >= 0).sort((a, b) => b.used - a.used)[0];
+  s = { key, kind: 'vod', tier, preset: Date.now() - vodSlow.at < 30 * 60000 ? vodSlow.preset : VOD_PRESETS[0], dir: path.join(WORK, key.replace(/\//g, '_')), used: Date.now(), started: Date.now(), from: -1, wanted: sib ? (sib.wanted || sib.from) + 1 : (vodStartAt.get(`${pf}/${id}`.toLowerCase()) || {}).at || 0 };
   fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true });
   sessions.set(key, s); keepAwake();
   s.phase = 'source'; const t0 = Date.now();
@@ -954,6 +958,9 @@ function vodEncodeFrom(s, k) {
   for (const o of sessions.values()) if (o !== s && o.kind === 'vod' && o.ff && !o.waiting && o.key.slice(0, o.key.lastIndexOf('/')) === s.key.slice(0, s.key.lastIndexOf('/'))) { stopEncoder(o); o.parked = true; log('park', o.key, '(level changed)'); }
   s.from = k; s.exited = undefined; s.spawnedAt = Date.now(); s.firstDone = false; s.parked = false;
   try { fs.unlinkSync(path.join(s.dir, 'progress.txt')); } catch (e) { /* none */ }
+  // the old encoder's list too (12-25 daily review): after a jump back it still said 'made up to piece 230', so the
+  // first new piece looked 60+ pieces behind and the encoder that had just started was parked at once
+  try { fs.unlinkSync(path.join(s.dir, 'enc.m3u8')); } catch (e) { /* none */ }
   const t0 = k * SEG;
   // the source: pieces this Mac downloads itself, 3 at a time, fed to ffmpeg in order (vodFeed); else ffmpeg's own reader
   let i0 = -1; if (s.segs) { i0 = s.segs.findIndex((x) => x.t + x.d > t0); if (i0 < 0) i0 = s.segs.length - 1; }
@@ -1119,6 +1126,7 @@ function apply(reason) {
 // trusted: the server's hub connection (it checks the owner's Mac key before it sends 'mode'). Through HTTP (tunnel or
 // the hub path) anyone holding the relay code reaches /control: switching the mode there needs this Mac's key too
 // (12-24 security review: the code alone turned the relay off); wake / leave stay open (the glasses only have the code)
+let wakeAt = 0;
 function control(q, trusted) {
   if ((q.get('mode') || q.get('on')) && !trusted && MAC_KEY && q.get('s') !== MAC_KEY) return 'mode change refused: the Mac key is needed';
   if (q.get('mode')) { mode = ['on', 'off', 'auto'].includes(q.get('mode')) ? q.get('mode') : 'auto'; clearTimeout(leaveTimer); leftAt = 0; apply('forced'); }
@@ -1127,13 +1135,19 @@ function control(q, trusted) {
     clearTimeout(leaveTimer); leaveTimer = null;
     // learn the return: seconds since the leave (only real returns: under 6 h), and whether the grace caught it
     if (leftAt && mode === 'auto') {
-      const gap = (Date.now() - leftAt) / 1000;
+      // from the last piece, not the leave (12-25 daily review): pieces still asked for after a leave (a stream heard
+      // with the screen off for 40 min) counted as a 40 min absence and pushed the learned grace to its 30 s floor
+      const gap = (Date.now() - Math.max(leftAt, lastStream)) / 1000;
       if (gap < 6 * 3600) { restLog.gaps = restLog.gaps.concat(Math.round(gap)).slice(-30); if (awake) restLog.saved++; else restLog.cold++; restSave(); }
       leftAt = 0;
     }
-    awake = true; lastUse = Date.now(); apply('StreamLens opened'); wantReady = true; sayReady();
+    awake = true; lastUse = Date.now(); wakeAt = Date.now(); apply('StreamLens opened'); wantReady = true; sayReady();
   }
   else if (q.get('leave')) {
+    // a leave right behind a wake (12-25 daily review): the glasses can hold a screen-off leave back and send it with the
+    // wake of the screen coming back on; the two arrive as separate requests, in either order. Taken after the wake, it
+    // rested the Mac while the app was open. A real leave dropped here is caught by the next one or the 30 min net.
+    if (Date.now() - wakeAt < 3000) return paused ? 'resting (' + mode + ')' : 'ready (' + mode + ')';
     clearTimeout(leaveTimer);
     // StreamLens closed: nobody can ask for pieces any more, so work not asked for in the last 5 s (a prewarm, a level
     // left behind) stops now instead of downloading and encoding for up to 45 s more (12-22 11:54 UTC: a prewarm of a
@@ -1275,7 +1289,7 @@ async function handle(req, res) {
     return send(res, 200, out + '#EXT-X-ENDLIST\n', 'application/vnd.apple.mpegurl');
   }
   if (file === 'init.mp4') {
-    if (!s.ff && s.from < 0) vodEncodeFrom(s, s.wanted || 0);
+    if (!s.ff && s.from < 0) vodEncodeFrom(s, Math.min(s.wanted || 0, Math.max(0, (s.count || 1) - 1)));
     const f = path.join(s.dir, 'init.mp4');
     // the header is complete once the first piece after it exists
     const end = Date.now() + 20000;
