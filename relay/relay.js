@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-25 f';
-const VERSION_TIME = '15:20'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-25 g';
+const VERSION_TIME = '15:59'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -1084,6 +1084,33 @@ function etaFor(s, k) {
 // mode 'on' / 'off': forced, when the owner asks Claude (/control?mode=…). The server's mode wins at start.
 let mode = 'auto', awake = false, leaveTimer = null, lastUse = Date.now(), lastStream = 0, leftAt = 0;
 const REST_FILE = path.join(HOME, 'rest.json'), QUICK = 180;
+// Maintenance (owner, 2026-12-25: 'a way for you to put the relay on maintenance mode where you take priority using it
+// to improve the app and run tests'). A Claude session sends 'maint <minutes>' (server /relay/switch?on=maint&min=N with
+// the Mac key; min=0 ends it). For those minutes the relay stays awake with its tunnel, leaves and the 30-min net don't
+// rest it, and stream requests are served only when they carry &mt=<maintToken> (the glasses get 503 'maintenance' and
+// /health says maint, so the app plays direct at once instead of waiting). The network guard applies to tests as to
+// any stream. It ends by itself (at most 2 h) and is not kept across a relay restart; then the normal rest applies.
+let maintUntil = 0, maintTimer = null; const maintKeys = new Set(); // streams opened by a test
+const maintToken = require('crypto').createHash('sha256').update('maint:' + (MAC_KEY || CODE)).digest('hex').slice(0, 16);
+const inMaint = () => Date.now() < maintUntil;
+function maintSet(min) {
+  clearTimeout(maintTimer); maintTimer = null;
+  const was = inMaint();
+  if (!min) maintKeys.clear();
+  maintUntil = min > 0 ? Date.now() + Math.min(120, min) * 60000 : 0;
+  if (maintUntil) {
+    clearTimeout(leaveTimer); leaveTimer = null; leftAt = 0; awake = true; lastUse = Date.now();
+    maintTimer = setTimeout(() => maintSet(0), maintUntil - Date.now() + 500);
+    apply('maintenance ' + Math.round((maintUntil - Date.now()) / 60000) + ' min');
+    if (!was) report('maint', { min: Math.min(120, min), on: true });
+  } else if (was) {
+    // back to normal: a relay with no stream rests after the usual grace (the glasses wake it as always)
+    for (const s of [...sessions.values()]) endSession(s, 'maintenance over');
+    if (mode === 'auto' && awake) { leftAt = Date.now(); leaveTimer = setTimeout(leaveCheck, restGrace() * 1000); }
+    apply('maintenance over'); report('maint', { on: false });
+  }
+  return inMaint() ? 'maintenance until ' + new Date(maintUntil).toISOString() : 'maintenance off';
+}
 const restLog = (() => { try { const j = JSON.parse(fs.readFileSync(REST_FILE, 'utf8')); return { gaps: (j.gaps || []).slice(-30), saved: +j.saved || 0, cold: +j.cold || 0 }; } catch (e) { return { gaps: [], saved: 0, cold: 0 }; } })();
 function restSave() { try { fs.writeFileSync(REST_FILE + '.new', JSON.stringify(restLog)); fs.renameSync(REST_FILE + '.new', REST_FILE); } catch (e) { /* not critical */ } }
 // seconds to stay up after a leave, from the owner's own returns (see above)
@@ -1107,7 +1134,7 @@ function leaveCheck() {
   if (quiet < g) { leaveTimer = setTimeout(leaveCheck, g - quiet + 1000); return; }
   goRest('StreamLens left ' + Math.round((Date.now() - leftAt) / 1000) + ' s ago (grace ' + (g / 1000) + ' s)');
 }
-const restingNow = () => mode === 'off' || (mode === 'auto' && !awake);
+const restingNow = () => !inMaint() && (mode === 'off' || (mode === 'auto' && !awake));
 let paused = true;
 function apply(reason) {
   const was = paused; paused = restingNow();
@@ -1129,6 +1156,8 @@ function apply(reason) {
 let wakeAt = 0;
 function control(q, trusted) {
   if ((q.get('mode') || q.get('on')) && !trusted && MAC_KEY && q.get('s') !== MAC_KEY) return 'mode change refused: the Mac key is needed';
+  if (q.get('maint') !== null && !trusted && MAC_KEY && q.get('s') !== MAC_KEY) return 'maintenance refused: the Mac key is needed';
+  if (q.get('maint') !== null) return maintSet(Math.max(0, parseInt(q.get('maint'), 10) || 0));
   if (q.get('mode')) { mode = ['on', 'off', 'auto'].includes(q.get('mode')) ? q.get('mode') : 'auto'; clearTimeout(leaveTimer); leftAt = 0; apply('forced'); }
   else if (q.get('on')) { mode = q.get('on') === '1' ? 'on' : 'off'; apply('forced'); } // older server
   else if (q.get('wake')) {
@@ -1147,7 +1176,10 @@ function control(q, trusted) {
     // a leave right behind a wake (12-25 daily review): the glasses can hold a screen-off leave back and send it with the
     // wake of the screen coming back on; the two arrive as separate requests, in either order. Taken after the wake, it
     // rested the Mac while the app was open. A real leave dropped here is caught by the next one or the 30 min net.
-    if (Date.now() - wakeAt < 3000) return paused ? 'resting (' + mode + ')' : 'ready (' + mode + ')';
+    // ...but a real quick close (open, then closed within 3 s) must still rest: such a leave rests after the longest
+    // grace (3 min) instead of the learned one; a wake meanwhile cancels it as always
+    if (inMaint()) return paused ? 'resting (' + mode + ')' : 'ready (' + mode + ')';
+    if (Date.now() - wakeAt < 3000) { clearTimeout(leaveTimer); if (awake && mode === 'auto') { if (!leftAt) leftAt = Date.now(); leaveTimer = setTimeout(leaveCheck, QUICK * 1000); } return paused ? 'resting (' + mode + ')' : 'ready (' + mode + ')'; }
     clearTimeout(leaveTimer);
     // StreamLens closed: nobody can ask for pieces any more, so work not asked for in the last 5 s (a prewarm, a level
     // left behind) stops now instead of downloading and encoding for up to 45 s more (12-22 11:54 UTC: a prewarm of a
@@ -1159,7 +1191,7 @@ function control(q, trusted) {
   return paused ? 'resting (' + mode + ')' : 'ready (' + mode + ')';
 }
 // safety net for a lost leave (the page killed without pagehide): no wake and no stream request for 30 min
-setInterval(() => { if (mode === 'auto' && awake && !sessions.size && Date.now() - lastUse > 30 * 60000) { leftAt = 0; goRest('unused for 30 min'); } }, 5 * 60 * 1000);
+setInterval(() => { if (mode === 'auto' && awake && !inMaint() && !sessions.size && Date.now() - lastUse > 30 * 60000) { leftAt = 0; goRest('unused for 30 min'); } }, 5 * 60 * 1000);
 async function readSwitch() {
   try { const r = await fetch(REGISTRY + '?code=' + CODE, { signal: AbortSignal.timeout(8000) }); const j = await r.json(); if (j && j.mode) { mode = j.mode; apply('server'); } } catch (e) { /* offline */ }
 }
@@ -1222,6 +1254,13 @@ async function handle(req, res) {
   }
   // only real watching counts as use (12-11: the watchdog's /health checks kept the relay awake for hours)
   if (u.pathname !== '/health' && u.pathname !== '/progress') lastUse = Date.now();
+  // maintenance: Claude's tests go first; the glasses play direct meanwhile (they see 'maint' in /health)
+  // (a stream opened with the token: its lists and pieces, which carry only the code, are served too)
+  if (/^\/(live|vod)\//.test(u.pathname) && inMaint()) {
+    const sk = u.pathname.split('/').slice(1, 4).join('/').toLowerCase();
+    if (u.searchParams.get('mt') === maintToken) maintKeys.add(sk);
+    else if (!maintKeys.has(sk)) return send(res, 423, /* its own status: the app plays direct at once, no retries */ 'relay in maintenance (Claude is testing) for ' + Math.ceil((maintUntil - Date.now()) / 60000) + ' min');
+  }
   if (/^\/(live|vod)\//.test(u.pathname)) lastStream = Date.now();
   // where the owner's Twitch account left a video (Twitch's own viewing history, which the official apps keep up to
   // date): one question to Twitch with the saved token, 5 s limit; the token never leaves this Mac except to Twitch
@@ -1242,7 +1281,7 @@ async function handle(req, res) {
     const key = String(u.searchParams.get('p') || '');
     return send(res, 200, JSON.stringify(etaFor(sessions.get(key), parseInt(u.searchParams.get('seg'), 10))), 'application/json');
   }
-  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, vt: VERSION_TIME, enc: ENCODER, av1: av1Ok, av1Cap, speed: liveSpeed(), guard: Math.max(0, Math.ceil((guard.until - Date.now()) / 1000)), samples: !sampleBroken && CONF.samples !== false, sessions: [...sessions.keys()], rest: { graceS: restGrace(), returns: restLog.gaps.length, saved: restLog.saved, cold: restLog.cold, leftS: leftAt ? Math.round((Date.now() - leftAt) / 1000) : null } }), 'application/json');
+  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, vt: VERSION_TIME, enc: ENCODER, av1: av1Ok, av1Cap, speed: liveSpeed(), guard: Math.max(0, Math.ceil((guard.until - Date.now()) / 1000)), samples: !sampleBroken && CONF.samples !== false, sessions: [...sessions.keys()], maint: inMaint() ? Math.ceil((maintUntil - Date.now()) / 1000) : 0, rest: { graceS: restGrace(), returns: restLog.gaps.length, saved: restLog.saved, cold: restLog.cold, leftS: leftAt ? Math.round((Date.now() - leftAt) / 1000) : null } }), 'application/json');
   const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(a?(?:ultra|top|max|hi|lo)n?|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
@@ -1495,6 +1534,7 @@ function hubConnect() {
       else if (t.startsWith('rollback ')) log('hub:', rollback(t.slice(9).trim()));
       else if (t === 'leave') control(new URLSearchParams('leave=180'));
       else if (t.startsWith('mode ')) control(new URLSearchParams('mode=' + t.slice(5)), true);
+      else if (t.startsWith('maint ')) log('hub:', control(new URLSearchParams('maint=' + t.slice(6).trim()), true));
       else if (t === 'update') updateWhenIdle();
     };
     sayReady();

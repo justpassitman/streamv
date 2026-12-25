@@ -72,10 +72,19 @@ since 2026-12-17: no useless steps; subagents allowed since 2026-12-25 when they
      in then every 2 min (relay 2026-12-19 o on), the exact encoder input frame (`ref`, JPEG base64) and the same frame decoded from the piece sent
      to the glasses (`jpg`), with ssim/psnr between them, tier, kbps, src {h, bw}. Judge quality changes on these, not on lab clips.
    - The relay must never disturb the owner's Mac network (he runs Chrome streams on it, behind a VPN): while resting
-     it has no tunnel and downloads nothing; never add background downloads, tests or retries without backoff.
+     it has no tunnel and downloads nothing; never add background downloads or retries without backoff.
      The quality lab is disabled (owner opt-in only, CONF.lab) after it coincided with a network outage.
      While streaming, the network guard (relay.js) must stay: one source at a time, sources <= 2.5 Mb/s (exception, owner's order 2026-12-19: top/ultra take the BEST source, up to 1080p; never a blanket roll back: per stream, a measured step (CPU-bound -> faster preset; download-starved or repeated stops -> one source rung lower), reported as 'big-source-step'; CONF.bigSource=false turns it off), <= 6 encoder
      starts a minute, circuit breaker on failures. Never weaken it.
+   - Relay tests are allowed (owner's order 2026-12-25: 'a way for you to put the relay on maintenance mode where you take
+     priority using it to improve the app and run tests'). Any session may wake the relay and test on it, in MAINTENANCE
+     (relay 2026-12-25 g on): `https://streamlens.sy91es.workers.dev/relay/switch?code=<relay code>&on=maint&min=<N, max 120>&s=<Mac key>`;
+     `min=0` ends it (it also ends by itself, and on a relay restart). Meanwhile the relay stays awake with its tunnel,
+     leaves don't rest it, and it serves only streams opened with `&mt=<token>` (token = first 16 hex of
+     sha256('maint:' + Mac key); later lists and pieces of that stream need only the code), through the hub path
+     `https://streamlens.sy91es.workers.dev/hub/<code>/live|vod/...?k=<code>&mt=<token>`. The glasses play direct and say
+     'maintenance'. /health has `maint` (seconds left), reports app 'relay' label 'maint'. The network guard applies to
+     tests. Never write the Mac key or the token in the repo, reports or chat. End maintenance when done.
    - `worker.js` (stream proxy, Workers Builds deploys it from this repo on push).
    - `server/worker.js`: the StreamLens server (worker `streamlens`, https://streamlens.sy91es.workers.dev): reports,
      relay registry, hub WebSocket (RelayHub Durable Object), wake/leave/switch/notify. Any session may fix it; it is
@@ -116,6 +125,10 @@ since 2026-12-17: no useless steps; subagents allowed since 2026-12-25 when they
    - Many improvements land every day: judge a problem only on sessions played on the current version of that part;
      older reports are background, not proof that the problem still exists.
    - Everything free: no paid API, service or plan (no paid Gemini). No fake, estimated or invented features or numbers.
+   - No duplicate work (owner's order 2026-12-25, for the main session AND every agent): never spend credits doing the
+     exact same thing twice: no two agents, or an agent and the main session, on the same area or review; no re-reading,
+     re-testing or re-querying what this session already has; no redoing what another session already pushed (read
+     CHANGES.md and git log first). Each piece of work is done once, by one worker.
    - Subagents (owner's order 2026-12-25, replaces the 12-17 ban that followed burned credits): allowed when they make the work more effective or cheaper in credits, e.g. one agent per independent improvement with a short, narrow brief, or a fresh reviewer for risky changes. Each agent re-reads files and costs its own tokens, so don't spawn one for work a few tool calls do; say in CHANGES.md which agents ran. Efficient, no useless steps.
    - No Twitch/Kick chat in the app (owner, 2026-12-25: not interested in chat comments): never build or propose a chat overlay or chat feature.
    - No clips in the app (owner, 2026-12-25: 'not interested in clips'; the Clips tab of app 12-25 f was removed in 12-25 g): never build or propose a clips feature.
@@ -134,4 +147,4 @@ since 2026-12-17: no useless steps; subagents allowed since 2026-12-25 when they
    - iPhone widget "StreamLens Results" = claude.ai artifact fb5062c3-69be-4f64-b46d-9f5aa584a892; it reads
      results.json (see 4), so the widget follows the repo without being republished.
    - The scheduled task "StreamLens daily review" is a cloud scheduled task (id trig_016uBky1qbgjb1ss4n1Udt3d,
-     every day 12:16 Paris, on). Its stored prompt (updated 2026-12-25 at the owner's request) holds the daily 4% credit budget, the roadmap and the no-chat rule; change it only when the owner asks.
+     every day 12:16 Paris, on). Its stored prompt (updated 2026-12-25 at the owner's request) holds the daily 4% credit budget, the no-duplicate-work rule, relay tests in maintenance mode, the roadmap and the no-chat rule; change it only when the owner asks.

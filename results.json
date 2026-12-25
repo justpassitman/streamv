@@ -122,54 +122,54 @@
   "wins": [
     {
       "date": "2026-12-25",
+      "text": "Relay maint",
+      "part": "Relay",
+      "v": "12-25 g",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-25",
+      "text": "Saved games",
+      "part": "App",
+      "v": "12-25 i",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-25",
+      "text": "Wake/leave fix",
+      "part": "App",
+      "v": "12-25 i",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-25",
+      "text": "Video fixes",
+      "part": "Relay",
+      "v": "12-25 g",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-25",
+      "text": "Battery trims",
+      "part": "App",
+      "v": "12-25 i",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-25",
       "text": "Follow the raid",
       "part": "App",
       "v": "12-25 h",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Playback fixes",
-      "part": "App",
-      "v": "12-25 h",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Server security",
-      "part": "Server",
-      "v": "12-25",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Relay guard fix",
-      "part": "Relay",
-      "v": "12-25 f",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Favorites truth",
-      "part": "App",
-      "v": "12-25 g",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "No false alerts",
-      "part": "App",
-      "v": "12-25 g",
       "state": "Live",
       "result": "measuring",
       "measured": false
@@ -177,12 +177,12 @@
   ],
   "next": {
     "text": "Low-delay relay",
-    "why": "Median time to picture is 9.2 s; the relay waits for whole 4 s pieces. Partial pieces (LL-HLS parts) in relay.js + hls.js low-latency mode could cut starts and delay; big change to the encoder output and player, needs its own run."
+    "why": "Start reports show the first 4 s piece's download (1.4-6.8 s after 'level') is most of the start; a parallel header load was tested and saved nothing (hls.js already loads it alongside). Next: the relay cuts each piece into 1 s parts so the player shows the first second as soon as it arrives; an MP4 re-cutter in relay.js, tested on the Mac in maintenance mode."
   },
   "nextIdeas": [
     {
       "text": "Low-delay relay",
-      "why": "Median time to picture is 9.2 s; the relay waits for whole 4 s pieces. Partial pieces (LL-HLS parts) in relay.js + hls.js low-latency mode could cut starts and delay; big change to the encoder output and player, needs its own run."
+      "why": "Start reports show the first 4 s piece's download (1.4-6.8 s after 'level') is most of the start; a parallel header load was tested and saved nothing (hls.js already loads it alongside). Next: the relay cuts each piece into 1 s parts so the player shows the first second as soon as it arrives; an MP4 re-cutter in relay.js, tested on the Mac in maintenance mode."
     },
     {
       "text": "Scene bitrate",

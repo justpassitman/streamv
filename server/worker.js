@@ -7,6 +7,7 @@
 //   GET  /relay/hub?code=    (WebSocket) the Mac relay's one quiet connection: wake/leave/mode/update are pushed
 //                            through it, so the Mac needs no tunnel while it rests (no network use at all)
 //   GET  /relay/switch?code=&on=0|1|auto&s=<Mac key>   force a Mac relay off/on, or back to automatic (key: D1 relays.secret)
+//   GET  /relay/switch?code=&on=maint&min=N&s=<Mac key> maintenance: Claude's tests for N minutes (0 ends it), see relay.js
 //   GET  /relay/wake|leave?code=   StreamLens opened / closed on the glasses (automatic mode)
 //   GET  /relay/notify       called once after publishing a new relay: tells the Mac relays to update
 //                            (again if the Mac's last report still shows an older version)
@@ -352,6 +353,14 @@ export default {
         // is in every stream address, turned the owner's relay off). Sessions read it from D1 relays.secret: &s=<key>
         if (row.secret && !sameKey(row.secret, url.searchParams.get('s'))) return new Response('{"error":"wrong Mac key: add &s=<relays.secret>"}', { status: 403, headers: H });
         const on = url.searchParams.get('on');
+        // maintenance (owner 2026-12-25): a Claude session takes the relay for tests for &min=N minutes (0 ends it, at most
+        // 120). Not stored in D1: the Mac ends it by itself, and a stored mode would block the glasses' wakes afterwards
+        if (on === 'maint') {
+          if (!row.secret) return new Response('{"error":"maintenance needs the Mac key: the Mac has not claimed this code yet"}', { status: 403, headers: H });
+          const min = Math.max(0, Math.min(120, parseInt(url.searchParams.get('min'), 10) || 0));
+          const h = await hub(env, code, 'maint ' + min, 0);
+          return new Response(JSON.stringify({ maint: min, mac: h.mac === 'offline' ? 'unreachable (Mac offline)' : h.mac }), { headers: H });
+        }
         const mode = on === '1' ? 'on' : on === 'auto' ? 'auto' : 'off';
         await env.DB.prepare('UPDATE relays SET mode = ?, enabled = ? WHERE code = ?').bind(mode, mode === 'off' ? 0 : 1, code).run();
         q = 'mode=' + mode;

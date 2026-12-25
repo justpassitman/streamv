@@ -885,8 +885,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-25 h';
-  const APP_TIME = '15:20'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-25 i';
+  const APP_TIME = '15:59'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -2984,7 +2984,10 @@
     // a slow look's 'resting' must not undo a 'ready hub' wake answered just before it (12-25 daily review: the first
     // play then lost the early list and the known address)
     if (!(hj.paused && t0 !== undefined && relay.t !== t0)) relay.resting = !!hj.paused;
+    // maintenance (relay 12-25 g): a Claude session is testing on the Mac for a while; streams play direct meanwhile
+    relay.maintEnd = hj.maint > 0 ? Date.now() + hj.maint * 1000 : 0; if (relay.maintEnd) relay.ok = false;
     relay.v = hj.v || ''; relay.vt = hj.vt || ''; relay.av1 = !!hj.av1; relay.guard = +hj.guard || 0; }
+  const maintOn = () => (relay.maintEnd || 0) > Date.now();
   async function relayLookupRun(code) {
     let ok = false, lookupUrl = ''; // relay.ok changes only once the answer is in (it is read meanwhile)
     const t0 = relay.t; // a wake answered meanwhile ('ready hub', see relayWake) is newer: a 'no' from this look must not undo it
@@ -2993,7 +2996,7 @@
     try {
       const hb = 'https://streamlens.sy91es.workers.dev/hub/' + code;
       const h = await fetchT(hb + '/health?k=' + code, {}, 4000);
-      if (h.ok) { const hj = await h.json(); relayInfo(hj, t0); if (!hj.paused) { relay.url = hb; relay.via = 'hub'; relay.enc = hj.enc || ''; relay.ok = true; return hb; } }
+      if (h.ok) { const hj = await h.json(); relayInfo(hj, t0); if (!hj.paused && !hj.maint) { relay.url = hb; relay.via = 'hub'; relay.enc = hj.enc || ''; relay.ok = true; return hb; } }
     } catch (e) { /* older relay or Mac not connected: the tunnel below */ }
     try {
       const r = await fetchT('https://streamlens.sy91es.workers.dev/relay?code=' + code, {}, 5000);
@@ -3002,10 +3005,10 @@
       if (j && j.url && !relay.off) {
         lookupUrl = j.url;
         const h = await fetchT(j.url + '/health?k=' + code, {}, 5000);
-        if (h.ok) { const hj = await h.json(); relayInfo(hj, t0); relay.deadUrl = ''; relay.failN = 0; if (!hj.paused) { relay.url = j.url; relay.via = 'tunnel'; ok = true; relay.enc = hj.enc || ''; } }
+        if (h.ok) { const hj = await h.json(); relayInfo(hj, t0); relay.deadUrl = ''; relay.failN = 0; if (!hj.paused && !hj.maint) { relay.url = j.url; relay.via = 'tunnel'; ok = true; relay.enc = hj.enc || ''; } }
       }
     } catch (e) { if (lookupUrl) { relay.failN = relay.failUrl === lookupUrl ? (relay.failN || 0) + 1 : 1; relay.failUrl = lookupUrl; if (relay.failN >= 2) relay.deadUrl = lookupUrl; } /* two misses in a row (one slow answer through the tunnel is not a dead address):  registered address unreachable from here: the next wake asks the Mac for a new one (it only does so if it is awake with that address) */ }
-    if (ok || relay.t === t0) relay.ok = ok;
+    if (ok || relay.t === t0 || maintOn()) relay.ok = ok;
     return ok ? relay.url : relay.ok && relay.t !== t0 ? relay.url : null;
   }
   // Automatic relay: StreamLens opening on the glasses wakes the Mac relay; closing StreamLens lets it rest
@@ -3033,7 +3036,7 @@
       // relay 12-22 a answers a wake with 'ready hub' as soon as it is awake (no wait for its tunnel: start report 806,
       // the wake took 16.1 s). Its version and AV1 support are known from the look made while it rested, so the hub
       // path is used at once (one trip to the Mac saved); the stream request itself is the check.
-      if (w && w.mac === 'ready' && w.url === 'hub' && relay.v) { relay.url = 'https://streamlens.sy91es.workers.dev/hub/' + code; relay.via = 'hub'; relay.resting = false; relay.ok = true; relay.t = Date.now(); return; }
+      if (w && w.mac === 'ready' && w.url === 'hub' && relay.v && !maintOn()) { relay.url = 'https://streamlens.sy91es.workers.dev/hub/' + code; relay.via = 'hub'; relay.resting = false; relay.ok = true; relay.t = Date.now(); return; }
       await findRelay(true);
     })().finally(() => { if (wakeP === p) wakeP = null; }); // never clears a newer wake
     wakeP = p; return p;
@@ -3041,7 +3044,7 @@
   // home header chip: the relay's state at a glance (no network of its own: it reads what the lookups found)
   function relayChip() {
     const c = $('relay-chip'); if (!c) return;
-    const k = !relayCode() || relay.off ? '' : relay.ok ? 'g' : (wakeP || relay.resting) ? 'o' : 'r'; if (c.className !== k) c.className = k;
+    const k = !relayCode() || relay.off ? '' : relay.ok ? 'g' : (wakeP || relay.resting || maintOn()) ? 'o' : 'r'; if (c.className !== k) c.className = k;
   }
   // ===== Relay menu: state, a test on a random live channel, soft / hard restart =====
   $('relay-chip').addEventListener('click', () => { if (view !== 'relay') { renderRelay(); go('relay'); } });
@@ -3165,7 +3168,7 @@
     if (!relayCode() || document.hidden || Date.now() < rpAt) return;
     if (view === 'player' && current && current.viaRelay && relay.ok && isPlaying()) return;
     Promise.resolve(relay.resting && !relay.ok && !relay.off ? relayWake() : findRelay()).then(() => {
-      rpMiss = relay.ok || relay.off ? 0 : Math.min(rpMiss + 1, 3); rpAt = rpMiss ? Date.now() + 60000 * (2 ** rpMiss - 1) - 5000 : 0;
+      rpMiss = relay.ok || relay.off || maintOn() ? 0 : Math.min(rpMiss + 1, 3); // maintenance: looked at every minute, so its end is seen rpAt = rpMiss ? Date.now() + 60000 * (2 ** rpMiss - 1) - 5000 : 0;
     }).catch(() => {});
   }, 60000); // 12-25 g: a Mac found resting (its 30-min net) with the app open got no wake and the chip said 'waking up' for ever // keep the answer fresh (not while the screen is off)
   // Which relay level fits the connection: 0 = 15 fps, 1 = 20 fps, 2 = 30 fps
@@ -3339,6 +3342,7 @@
     if (onComputer()) return 'Mac relay: glasses only (not used on a computer)';
     if (!relayCode()) return 'Mac relay: not set up';
     if (relay.off) return 'Mac relay: switched off (direct streams)';
+    if (maintOn()) return 'Mac relay: maintenance, Claude is testing (' + Math.ceil((relay.maintEnd - Date.now()) / 60000) + ' min left) · direct streams';
     if (relay.resting && !relay.ok) return 'Mac relay: waking up…';
     return relay.ok ? 'Mac relay: connected (' + (relay.enc === 'libx264' ? 'H.264' : 'HEVC') + ')' : 'Mac relay: not reachable right now (direct streams)';
   }
@@ -3355,8 +3359,12 @@
     load.phase = 'setup'; load.setupStart = performance.now(); 
     // reloading a direct stream while the relay is in its failure wait: stay direct (each relay try cost up to 25 s)
     // owner (12-15): with a Mac relay set up, every attempt goes to the relay; direct only when chosen ('Play direct')
-    const relayFirst = !!relayCode() && !relay.off && !it.forceDirect;
-    const tryRelay = relayFirst || (!it.forceDirect && attempt === 1 && !(reloading && !it.viaRelay && Date.now() < relayFailUntil));
+    // relay in maintenance (Claude testing on the Mac, relay 12-25 g): straight to direct, no wake, no 503 retries
+    if (maintOn() && Date.now() - relay.t > 30000) await findRelay(true); // maintenance may have ended early
+    const maint = maintOn() && !!relayCode();
+    if (maint && attempt === 1 && !reloading) toast('Mac relay: maintenance (Claude is testing) · playing direct', 2500);
+    const relayFirst = !!relayCode() && !relay.off && !maint && !it.forceDirect;
+    const tryRelay = relayFirst || (!it.forceDirect && !maint && attempt === 1 && !(reloading && !it.viaRelay && Date.now() < relayFailUntil));
     diag = { t0: Date.now(), attempt, vod: !!it.vod, steps: [] }; const mark = (k) => diag.steps.push([k, Date.now() - diag.t0]);
     load.relayTry = tryRelay && !!relayCode();
     loadStage(attempt > 1 ? 'Retrying (' + attempt + '/3)…' : relayCode() ? 'Checking your Mac relay…' : 'Getting the stream…');
@@ -3568,6 +3576,12 @@
           if (it.av1 && (d.type === Hls.ErrorTypes.MEDIA_ERROR || /Codec/.test(d.details || '')) && (d.fatal || /Codec|bufferAppendError/.test(d.details || ''))) {
             av1Bad.set(av1Key(it), d.details || 'error'); if (/Codec|bufferAppendError/.test(d.details || '')) av1CodecFails++; it.av1 = false; fbError(['av1Off', 0, d.details || '', 0, 0]);
             if (started) reloadStream('switching to HEVC'); else v.dispatchEvent(new Event('error'));
+            return;
+          }
+          // 423 = the relay went into maintenance (Claude testing on the Mac) during this stream: learn it and play direct
+          if (relayReq && code === 423) {
+            if (Date.now() - relayFixAt > 15000) { relayFixAt = Date.now(); relay.ok = false; findRelay(true).then(() => { if (live() && started) reloadStream('Mac relay in maintenance · playing direct'); }); }
+            if (!started) v.dispatchEvent(new Event('error'));
             return;
           }
           // status 0 on a running stream: first make sure the phone itself is online (a call can cut mobile data)
@@ -4964,7 +4978,7 @@
   // 10. ⏭ on a video: the channel's next broadcast (the following one), any time, not only at the end.
   async function nextBroadcast(it) {
     let items = [];
-    const t0 = tparse(it.created);
+    const t0 = tparse(it.created); if (!(t0 > 0)) return null;
     // pages until one reaches this video (12-25 daily review: only the 20 newest were read, so on an older video 'Up
     // next' and ⏭ jumped to the oldest of those 20, skipping every broadcast in between); at most 5 pages
     try {
@@ -5582,9 +5596,13 @@
   // 9. Resuming a video left more than 10 min ago starts 10 s before the spot, to pick the thread up again
   //    (once per stop: the same stop is never moved back twice).
   function vodRewind(it) {
-    const p = getPos(it.vid), at = store.get('posAt', {})[it.vid] || 0, done = store.get('posRew', {});
-    if (p <= 20 || !at || Date.now() - at < 600000 || done.vid === it.vid && done.at === at) return;
-    const pos = store.get('pos', {}); pos[it.vid] = p - 10; store.set('pos', pos); store.set('posRew', { vid: it.vid, at });
+    // one stamp per video (12-25 daily review: a single {vid, at} stamp, with the prewarm on focus, rewound a video again
+    // each time the focus went A -> B -> A)
+    const p = getPos(it.vid), at = store.get('posAt', {})[it.vid] || 0;
+    let done = store.get('posRew', {}); if (!done || typeof done !== 'object' || done.vid) done = done && done.vid ? { [done.vid]: done.at } : {};
+    if (p <= 20 || !at || Date.now() - at < 600000 || done[it.vid] === at) return;
+    const pos = store.get('pos', {}); pos[it.vid] = p - 10; store.set('pos', pos);
+    done[it.vid] = at; const ks = Object.keys(done); if (ks.length > 40) ks.slice(0, ks.length - 40).forEach((k) => delete done[k]); store.set('posRew', done);
   }
   // called by startPlayer for every stream (live ones are ignored)
   function vodStart(it) {
@@ -6021,6 +6039,7 @@
     const hm = (t) => new Date(t).toTimeString().slice(0, 5);
     if (navigator.onLine === false) return ['Phone: no internet connection', 'Your Mac can’t be reached until the phone is back online. Nothing to do on the Mac.'];
     if (relay.off) return ['Mac relay: switched off', 'Streams play direct until the relay is switched back to auto.'];
+    if (maintOn()) return ['Mac relay: maintenance', 'Claude is testing on your Mac for ' + Math.ceil((relay.maintEnd - Date.now()) / 60000) + ' more min. Streams play direct meanwhile; the relay comes back by itself.'];
     if (wakeP || (relay.resting && !relay.ok)) return ['Mac relay: waking up', 'Your Mac is starting its relay. This line updates by itself.'];
     if (relay.ok) return ['Mac relay: connected', (relay.via === 'hub' ? 'Through the StreamLens server.' : 'Through the tunnel.') + (Date.now() < relayFailUntil ? ' Streams skip it until ' + hm(relayFailUntil) + ' after a failed start.' : ' New streams use it.')];
     return ['Mac relay: not reachable', 'What to do: check that the Mac is awake and online (its menu bar icon), then “Wake your Mac now” or a hard restart. A stream can still play with “Play direct”.'];
