@@ -122,9 +122,36 @@
   "wins": [
     {
       "date": "2026-12-25",
+      "text": "Follow the raid",
+      "part": "App",
+      "v": "12-25 h",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-25",
+      "text": "Playback fixes",
+      "part": "App",
+      "v": "12-25 h",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-25",
+      "text": "Server security",
+      "part": "Server",
+      "v": "12-25",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-25",
       "text": "Relay guard fix",
       "part": "Relay",
-      "v": "12-25 e",
+      "v": "12-25 f",
       "state": "Testing",
       "result": "measuring",
       "measured": false
@@ -146,33 +173,6 @@
       "state": "Testing",
       "result": "measuring",
       "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Rest on update",
-      "part": "Relay",
-      "v": "12-25 d",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Sharpen kept",
-      "part": "App",
-      "v": "12-25 g",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Smart rest",
-      "part": "Relay",
-      "v": "12-25 c",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
     }
   ],
   "next": {
@@ -191,6 +191,14 @@
     {
       "text": "Enforce CSP",
       "why": "Step 2 of page hardening: step 1 (app 12-25 c) sends the address policy in report-only mode and reports would-be blocks ('csp'); once real sessions on the glasses (Twitch, Kick, relay, videos) show the full list, the policy is enforced so an injected script or frame can't run. Waits for those reports."
+    },
+    {
+      "text": "Glasses Mac key",
+      "why": "The app's relay screen restarts or rolls back the Mac with the relay code alone, which is in every stream address; pairing the glasses with the Mac key once (shown on the Mac, typed or scanned) would lock those routes. Needs a pairing flow on both sides."
+    },
+    {
+      "text": "Report quotas",
+      "why": "Anyone faking the app's origin can still fill the free database at 120 reports a minute; a per-address daily byte cap and removal of fake relay codes need a new D1 table and a cleanup, tested against the real report volume."
     },
     {
       "text": "Kick follows",

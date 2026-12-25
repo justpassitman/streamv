@@ -79,12 +79,13 @@ async function pushRelayUpdate(env, force, asked) { // asked: /relay/notify (no 
   // also push again to a Mac whose last report is an older version (an announced update can be missed, e.g. it
   // arrived while Pages still served the old file): one push per call, never on a timer. Per relay code (12-23 t:
   // it read the latest report of any relay)
-  const rows = (await env.DB.prepare('SELECT code, url FROM relays').all()).results || [];
+  // only Macs that claimed their key (12-25 server review: keyless or fake codes made the per-code report search below scan the table)
+  const rows = (await env.DB.prepare('SELECT code, url, secret FROM relays WHERE secret IS NOT NULL').all()).results || [];
   let pushed = 0;
   for (const x of rows) {
     const mac = await env.DB.prepare("SELECT json_extract(data, '$.v') AS v FROM reports WHERE app = 'relay' AND json_valid(data) AND json_extract(data, '$.code') = ? AND json_extract(data, '$.v') IS NOT NULL ORDER BY id DESC LIMIT 1").bind(x.code).first();
     if (!force && last && last.v === v && (!mac || mac.v === v)) continue;
-    pushed++; const h = await hub(env, x.code, 'update'); if (h.mac === 'offline') { try { await fetch(x.url + '/update?k=' + x.code, { signal: AbortSignal.timeout(5000) }); } catch (e) { /* Mac asleep: it checks at start */ } }
+    pushed++; const h = await hub(env, x.code, 'update'); if (h.mac === 'offline') { try { await fetch(x.url + '/update?k=' + x.code + '&s=' + x.secret, { signal: AbortSignal.timeout(5000) }); } catch (e) { /* Mac asleep: it checks at start */ } }
   }
   await env.DB.prepare("INSERT INTO meta (k, v) VALUES ('relayVersion', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(v).run();
   return pushed ? v : undefined;
@@ -98,7 +99,7 @@ export class RelayHub {
   constructor(state, env) {
     this.state = state; this.waiters = [];
     state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
-    this.pending = new Map(); this.nextId = 1;
+    this.pending = new Map(); this.nextId = (Date.now() % 1e9) + 1; // not 1 after each wake from hibernation: a late Mac answer can't complete a new request with a reused id
   }
   async fetch(req) {
     const url = new URL(req.url);
@@ -252,7 +253,8 @@ async function hub(env, code, msg, waitMs) {
 
 export default {
   async fetch(req, env, ctx) {
-    if (new URL(req.url).pathname === '/relay/notify') { const v = await pushRelayUpdate(env, new URL(req.url).searchParams.has('force'), true); return new Response(JSON.stringify({ pushed: v || 'no change' }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }); }
+    if (new URL(req.url).pathname === '/relay/notify') {
+      if (await tooFast(env, 'RL', 'notify', req)) return new Response('{"error":"slow down"}', { status: 429, headers: { 'Content-Type': 'application/json' } }); const v = await pushRelayUpdate(env, new URL(req.url).searchParams.has('force'), true); return new Response(JSON.stringify({ pushed: v || 'no change' }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }); }
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
 
@@ -309,8 +311,11 @@ export default {
       // the Origin check is easy to fake from outside a browser: at most 120 reports a minute per address (12-24 security
       // review: anyone could fill the free database). RL = a rate limiting binding (free); skipped if it is missing
       if (await tooFast(env, 'RL', 'report', req)) return new Response('slow down', { status: 429, headers: cors(req) });
+      // 12-25 server review: the declared size first (the body was read whole, up to 100 MB, before the check), and the
+      // 450 KB allowance only for the relay's quality samples (any client could claim 'sample' and fill the database 4x faster)
+      if (+(req.headers.get('Content-Length') || 0) > 450000) return new Response('too big', { status: 413, headers: cors(req) });
       const text = await req.text();
-      if (text.length > (/"label":"sample"/.test(text.slice(0, 300)) ? 450000 : 100000)) return new Response('too big', { status: 413, headers: cors(req) });
+      if (text.length > (/"label":"sample"/.test(text.slice(0, 300)) && /"app":"relay"/.test(text.slice(0, 300)) ? 450000 : 100000)) return new Response('too big', { status: 413, headers: cors(req) });
       let j; try { j = JSON.parse(text); } catch (e) { return new Response('bad json', { status: 400, headers: cors(req) }); }
       const app = String(j.app || 'streamlens').slice(0, 20), label = String(j.label || '').slice(0, 40);
       const r = await env.DB.prepare('INSERT INTO reports (app, label, colo, data) VALUES (?, ?, ?, ?)')

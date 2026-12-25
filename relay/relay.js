@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-25 e';
-const VERSION_TIME = '15:05'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-25 f';
+const VERSION_TIME = '15:20'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -1185,6 +1185,10 @@ async function handle(req, res) {
   const u = new URL(req.url, 'http://x');
   if (req.method === 'OPTIONS') return send(res, 204, '');
   if (u.searchParams.get('k') !== CODE) return send(res, 403, 'wrong relay code');
+  // 12-25 f (server review): the relay code is in every stream address; /update and /lab (never used by the app) need this
+  // Mac's key when the request comes from outside (the tunnel adds cf-connecting-ip, the hub path x-sl-hub). The Mac itself
+  // (watchdog, menu bar) is local. The app's own relay screen still uses /versions, /restart and /rollback with the code.
+  if (/^\/(update|lab)$/.test(u.pathname) && (req.headers['cf-connecting-ip'] || req.headers['x-sl-hub']) && MAC_KEY && u.searchParams.get('s') !== MAC_KEY) return send(res, 403, 'the Mac key is needed');
   if (u.pathname === '/lab') { const q = labQueue(u.searchParams); return send(res, 200, q); }
   if (u.pathname === '/update') { updateWhenIdle(); return send(res, 200, sessions.size ? 'update after the current stream' : 'updating'); }
   if (u.pathname === '/control') return send(res, 200, control(u.searchParams, false));
@@ -1437,7 +1441,7 @@ function hubRequest(ws, t) {
       }
     } catch (e) { /* hub reconnects */ }
   };
-  const rq = http.get({ host: '127.0.0.1', port: PORT, path: p, timeout: 44000 }, (r) => {
+  const rq = http.get({ host: '127.0.0.1', port: PORT, path: p, timeout: 44000, headers: { 'x-sl-hub': '1' } }, (r) => {
     const parts = []; r.on('data', (d) => parts.push(d));
     r.on('end', () => { const b = Buffer.concat(parts); if (b.length > 1000000) reply(502, 'text/plain', Buffer.from('too big for the hub path')); else reply(r.statusCode || 502, r.headers['content-type'] || '', b); });
   });
