@@ -324,20 +324,20 @@
   @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
   /* --- panels: the element is the edge, ::before the fill (the yellow wipe), ::after the tab on the top edge --- */
-  .icon-btn,.ctl,.round,.big-btn,.chip,.row,.vrow,.notice,.key,.sug,.more,.nowbar,.st,.btn,.opt,.ride,.stat,.summary,.pill{position:relative}
-  .icon-btn,.ctl,.round,.big-btn,.chip,.row,.vrow,.notice,.key,.sug,.more,.nowbar,.st,.btn,.opt,.ride,.stat,.summary,.pill,
+  .icon-btn,.ctl,.round,.big-btn,.chip,.row,.vrow,.notice,.key,.sug,.more,.st,.btn,.summary,.pill{position:relative}
+  .icon-btn,.ctl,.round,.big-btn,.chip,.row,.vrow,.notice,.key,.sug,.more,.st,.btn,.summary,.pill,
   #toast,#seek-pop,#load-msg,#player-msg{isolation:isolate;clip-path:var(--notch);border:0!important;border-radius:0!important;box-shadow:none!important}
-  .icon-btn,.ctl,.round,.big-btn,.chip,.row,.vrow,.notice,.key,.sug,.more,.nowbar,.st,.btn,.opt,.ride,.stat,.summary,.pill{background:var(--edge,var(--bd))}
+  .icon-btn,.ctl,.round,.big-btn,.chip,.row,.vrow,.notice,.key,.sug,.more,.st,.btn,.summary,.pill{background:var(--edge,var(--bd))}
   .icon-btn::before,.ctl::before,.round::before,.big-btn::before,.chip::before,.row::before,.vrow::before,.notice::before,.key::before,.sug::before,
-  .more::before,.nowbar::before,.st::before,.btn::before,.opt::before,.ride::before,.stat::before,.summary::before,.pill::before{
+  .more::before,.st::before,.btn::before,.summary::before,.pill::before{
     content:'';position:absolute;inset:2px;z-index:-1;clip-path:var(--notchi);
     background:var(--fy) left/0% 100% no-repeat var(--fill,var(--panel));transition:background-size .1s ease-out}
-  .row::after,.vrow::after,.notice::after,.big-btn::after,.nowbar::after,.st::after,.opt::after,.ride::after,.stat::after,.summary::after{
+  .row::after,.vrow::after,.notice::after,.big-btn::after,.st::after,.summary::after{
     content:'';position:absolute;left:12px;top:0;width:22px;height:4px;z-index:1;pointer-events:none;background:var(--edge,var(--bd))}
-  :is(.icon-btn,.ctl,.round,.big-btn,.chip,.row,.vrow,.key,.sug,.more,.nowbar,.st,.btn,.opt,.ride):focus{background:var(--fy);color:#000!important}
-  :is(.icon-btn,.ctl,.round,.big-btn,.chip,.row,.vrow,.key,.sug,.more,.nowbar,.st,.btn,.opt,.ride):focus::before{background-size:100% 100%}
-  :is(.icon-btn,.ctl,.round,.big-btn,.chip,.row,.vrow,.key,.sug,.more,.nowbar,.st,.btn,.opt,.ride):focus::after{background:#000}
-  :is(.row,.vrow,.st,.ride,.opt,.sug,.nowbar):focus *{color:#000!important}
+  :is(.icon-btn,.ctl,.round,.big-btn,.chip,.row,.vrow,.key,.sug,.more,.st,.btn):focus{background:var(--fy);color:#000!important}
+  :is(.icon-btn,.ctl,.round,.big-btn,.chip,.row,.vrow,.key,.sug,.more,.st,.btn):focus::before{background-size:100% 100%}
+  :is(.icon-btn,.ctl,.round,.big-btn,.chip,.row,.vrow,.key,.sug,.more,.st,.btn):focus::after{background:#000}
+  :is(.row,.vrow,.st,.sug):focus *{color:#000!important}
 
   /* --- header --- */
   .header{position:relative;height:62px;padding:0 10px 0 12px;box-shadow:none}
@@ -1210,7 +1210,6 @@
     }));
     return { items, cursor: (d.pagination && d.pagination.cursor) || null };
   }
-  async function twVods(id) { return (await twVodsPage(id, 'archive')).items; }
   async function twUserByLogin(login) {
     const d = await helix('users', { login });
     const u = (d.data || [])[0];
@@ -2601,8 +2600,6 @@
     const vid = L.filter((l) => l.h && l.b && l.h <= TOP_H);
     return (audioLabel || !vid.length ? L.filter((l) => l.b) : vid).sort((a, b) => a.b - b.b);
   }
-  // highest quality a given speed can carry without draining the reserve (25% headroom)
-  function fitsLevel(L, bw) { let k = -1; L.forEach((l, i) => { if (l.b <= bw * 0.75) k = i; }); return k; }
   let playT0 = 0; // when the current player's picture started
   onStreamReset(() => { playT0 = 0; });
   // each pause: [s since this player's picture started, load ratio, s behind the live edge]
@@ -2732,9 +2729,6 @@
   const tm = Object.assign({ setupRelay: 3, setupDirect: 2, ttfb: 0.8, pieceKB: 80, speed: 450000 }, store.get('timings', {}));
   function learn(k, v, w) { if (!(v > 0) || !isFinite(v)) return; tm[k] = tm[k] * (1 - (w || 0.3)) + v * (w || 0.3); clearTimeout(learn.t); learn.t = setTimeout(() => store.set('timings', tm), 2000); }
   function loadStage(t) { if (t !== load.stage) load.t = performance.now(); load.stage = t; loadTick(); }
-  function curRate() {
-    try { const i = hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel; const l = hls.levels[i >= 0 ? i : 0]; return l.averageBitrate || l.bitrate || 0; } catch (e) { return 0; }
-  }
   function loadTick() {
     const m = $('load-msg');
     if ($('spinner').hidden || view !== 'player') { m.hidden = true; return; }
