@@ -120,7 +120,7 @@ since 2026-12-17: no useless steps; subagents allowed since 2026-12-25 when they
    - No Twitch/Kick chat in the app (owner, 2026-12-25: not interested in chat comments): never build or propose a chat overlay or chat feature.
    - No clips in the app (owner, 2026-12-25: 'not interested in clips'; the Clips tab of app 12-25 f was removed in 12-25 g): never build or propose a clips feature.
    - Daily run content (owner, 2026-12-25): not only fixes and reviews: every run also ADDS new features, inspired by other apps (Twitch's and Kick's own apps, YouTube, other players), within the rules above. Use the credits wisely to push the most features and fixes: agents only for distinct work, never several agents (or the main session) doing the same thing twice.
-   - Credit calibration (owner, 2026-12-25): a run with 2 read-only deep reviews by agents, 11 fixes and one feature removal used about 1% of his weekly credits; a daily run should do about 4 times that (about 4%), never more than 5%.
+   - Credit calibration (owner, 2026-12-25, measured 14% -> 16%): the 12-25 g/h run (5 read-only deep reviews by agents on separate areas, about 30 fixes, one new feature (follow the raid), a server deploy, the clips removal) used about 2% of his weekly credits; a daily run should do about twice that (about 4%), never more than 5%, with a bigger share of new features.
    - Never 160p (minHeight 360). The Mac relay must never disturb the Mac's network (see 4).
    - Don't describe his emotions. Words on screens: first say what a thing is (the label), then the thing itself.
    - Hardware: Meta Ray-Ban Display glasses + Neural Band, iPhone Duo, always-on MacBook Pro M1 behind Hotspot Shield
