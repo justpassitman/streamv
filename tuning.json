@@ -1,7 +1,7 @@
 {
-  "version": "2026-12-24",
+  "version": "2026-12-25",
   "note": "StreamLens playback tuning. Values outside the safe ranges in index.html (TUNE_RANGE) are clamped. Updated from SpeedLens + StreamLens feedback. relay* values apply only to streams through the Mac relay (live delay in 4 s pieces, seconds between level changes, link speeds that pick hi/max at start, load ratio under which a pause is blamed on the Mac).",
-  "lastReportId": 1004,
+  "lastReportId": 1171,
   "pieceWeight": 1.2,
   "upRatio": 0.8,
   "downRatio": 0.95,
@@ -14,6 +14,7 @@
   "slowLiveSyncPieces": 10,
   "maxHeight": 480,
   "changes": [
+    "No value changes (2026-12-25, daily, reports 1009-1171, app 12-24 h/l, relay 12-24 c/d): ~85 min of Twitch live through the relay; on app 12-24 l 0 pauses in ~62 min (reports 1044-1171), pieces loading in 0.4-1.1x their play time. The weak spot was level flapping, not values: 'ultra' tried at 0.70-0.76 Mb/s stepped back down 20-24 s later twice (1062-1065, 1104-1107); app 12-25 a now remembers a failed step up per stream and needs 20% more link before trying that level again. Values judged again on 12-25 a sessions.",
     "relayUpHoldSec 60 -> 90 (2026-12-24, daily, reports 942-1004, app 12-24 b-e): ~44 min of Twitch videos through the relay (19 sessions, 18 pauses, 4.1 /10 min). Every relay level change is a cold encoder on the Mac: 63 piece-size jumps (level changes) in 777 pieces, and 12 of the 56 pieces that waited 4-31 s for the Mac came right after one. A step up now waits 90 s of good loading instead of 60 (steps down are unchanged). App 12-24 g also stops counting the Mac's encoding wait as link slowness (the main cause of the down/up flapping). Other values hold: transfers alone loaded in 0.2-0.4x play time.",
     "relayTopMbps 0.55 -> 0.65 (2026-12-23 b, daily, reports 840-941, app 12-23 e/f, ~40 min of Twitch live through the relay): 'top' pieces now weigh 245-282 KB (median ~265 KB, ~0.53 Mb/s, AV1 quality-capped), not the ~180 KB the 0.55 limit was set for: on a 0.55 Mb/s link they load in ~1.07x their play time (first-byte wait ~0.4 s included), at 0.65 in ~0.92. Measured: top played at 0.75-1.0x on 0.6-0.66 Mb/s links (849, 856 with 1 pause, 917) and 1.5-2.1x when started on a 0.33-0.6 Mb/s link (925/926). max (115-135 KB) played at 0.35-0.6x with 0 pauses in every session; the other values hold. Only the link-speed start choice uses it (a stream's remembered level is checked separately).",
     "No value changes (2026-12-23, daily, reports 837-839): no play since report 836, only relay start reports (updates to relay 12-23 a and b); nothing to judge values on.",

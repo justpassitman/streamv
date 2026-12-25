@@ -1,18 +1,18 @@
 {
- "updated": "2026-12-24T11:21:28Z",
+ "updated": "2026-12-25T06:50:17Z",
  "metrics": [
   {
    "key": "pauses",
    "label": "Pauses per 10 min",
-   "now": 4.8,
-   "before": 5.4,
+   "now": 1.7,
+   "before": 5.6,
    "unit": "",
    "better": "down"
   },
   {
    "key": "start",
    "label": "Time to picture",
-   "now": 9.4,
+   "now": 9.2,
    "before": 12.8,
    "unit": "s",
    "better": "down"
@@ -20,7 +20,7 @@
   {
    "key": "top",
    "label": "At top quality",
-   "now": 56,
+   "now": 63,
    "before": 14,
    "unit": "%",
    "better": "up"
@@ -28,26 +28,21 @@
   {
    "key": "failed",
    "label": "Failed starts",
-   "now": 7,
-   "before": 69,
+   "now": 5,
+   "before": 64,
    "unit": "%",
    "better": "down"
   }
  ],
  "watched": {
-  "now": 346,
-  "before": 538
+  "now": 430,
+  "before": 498
  },
  "days": [
   {
-   "d": "2026-12-10",
-   "min": 67,
-   "pauses": 13
-  },
-  {
    "d": "2026-12-11",
-   "min": 90,
-   "pauses": 7.1
+   "min": 64,
+   "pauses": 6.6
   },
   {
    "d": "2026-12-12",
@@ -101,8 +96,13 @@
   },
   {
    "d": "2026-12-24",
-   "min": 45,
-   "pauses": 4.2
+   "min": 163,
+   "pauses": 1.5
+  },
+  {
+   "d": "2026-12-25",
+   "min": 19,
+   "pauses": 0
   }
  ],
  "live": [
@@ -111,15 +111,33 @@
    "state": "live"
   },
   {
-   "text": "Server 12-24",
-   "state": "live"
-  },
-  {
    "text": "Relay 12-24 d",
    "state": "live on the Mac"
+  },
+  {
+   "text": "Server 12-24",
+   "state": "live"
   }
  ],
  "wins": [
+  {
+   "date": "2026-12-25",
+   "text": "Steadier levels",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "App",
+   "v": "12-25 a",
+   "measured": false
+  },
+  {
+   "date": "2026-12-25",
+   "text": "Quicker switch",
+   "result": "measuring",
+   "state": "Testing",
+   "part": "App",
+   "v": "12-25 a",
+   "measured": false
+  },
   {
    "date": "2026-12-24",
    "text": "Faster VOD feed",
@@ -155,28 +173,10 @@
    "part": "App",
    "v": "12-24 g",
    "measured": false
-  },
-  {
-   "date": "2026-12-24",
-   "text": "VOD one source",
-   "result": "measuring",
-   "state": "Live",
-   "part": "Relay",
-   "v": "12-24 c",
-   "measured": false
-  },
-  {
-   "date": "2026-12-24",
-   "text": "Watch lock",
-   "result": "measuring",
-   "state": "Live",
-   "part": "App",
-   "v": "12-24 f",
-   "measured": false
   }
  ],
  "next": {
-  "text": "Check VOD feed",
-  "why": "relay 12-24 d downloads video pieces 3 at a time; next videos show if the encoder still waits (vod-slow dl, pauses on videos: 4.1 /10 min on 12-24)"
+  "text": "Mac upload",
+  "why": "25 Dec: pieces left the Mac at ~0.65 Mb/s (44 Mb/s on 24 Dec), about the glasses' 0.5 Mb/s: the Mac's link set the level; watch if it lasts"
  }
 }

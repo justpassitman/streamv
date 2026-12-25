@@ -11,8 +11,10 @@ async () => {
     if (x.label === 'watching') {
       // engine '?' = no player existed (a failed start or reconnect): that time was not watching (12-19 c)
       if (/\?$/.test(String(d.engine || ''))) continue;
-      a.secs += +d.secs || 0; a.stalls += +d.stalls || 0;
-      const k = x.ts.slice(0, 10); day[k] = day[k] || { s: 0, p: 0 }; day[k].s += +d.secs || 0; day[k].p += +d.stalls || 0;
+      // 'play' (app 12-25 a on) = seconds the picture really moved; older reports only have wall-clock 'secs'
+      const secs = d.play != null ? +d.play || 0 : +d.secs || 0;
+      a.secs += secs; a.stalls += +d.stalls || 0;
+      const k = x.ts.slice(0, 10); day[k] = day[k] || { s: 0, p: 0 }; day[k].s += secs; day[k].p += +d.stalls || 0;
       if (String(d.engine || '').startsWith('relay-')) for (const p of d.pieces || []) if (p[4] >= 3.5) { a.relay++; if (p[1] > 100 * 1024) a.top++; }
     } else if (!d.why) { a.starts++; // 'why' = a restart inside a stream (quality change...), not a stream being opened
       if (d.fail) a.fails++; else { const st = (d.steps || []).find((s) => s[0] === 'picture'); if (st) a.pics.push(st[1]); } }
