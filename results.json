@@ -107,7 +107,7 @@
  ],
  "live": [
   {
-   "text": "App 12-24 l",
+   "text": "App 12-25 a",
    "state": "live"
   },
   {
@@ -124,7 +124,7 @@
    "date": "2026-12-25",
    "text": "Steadier levels",
    "result": "measuring",
-   "state": "Testing",
+   "state": "Live",
    "part": "App",
    "v": "12-25 a",
    "measured": false
@@ -133,7 +133,7 @@
    "date": "2026-12-25",
    "text": "Quicker switch",
    "result": "measuring",
-   "state": "Testing",
+   "state": "Live",
    "part": "App",
    "v": "12-25 a",
    "measured": false
