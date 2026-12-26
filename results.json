@@ -107,11 +107,11 @@
   ],
   "live": [
     {
-      "text": "App 12-26 a",
+      "text": "App 12-26 c",
       "state": "live"
     },
     {
-      "text": "Relay 12-25 g",
+      "text": "Relay 12-26 a",
       "state": "live on the Mac"
     },
     {
@@ -125,7 +125,7 @@
       "text": "Faster 1st pic",
       "part": "Relay",
       "v": "12-26 a",
-      "state": "Testing",
+      "state": "Live",
       "result": "measuring",
       "measured": false
     },
@@ -133,8 +133,8 @@
       "date": "2026-12-26",
       "text": "Sleep timer",
       "part": "App",
-      "v": "12-26 b",
-      "state": "Testing",
+      "v": "12-26 c",
+      "state": "Live",
       "result": "measuring",
       "measured": false
     },
@@ -143,7 +143,7 @@
       "text": "Proxy timeouts",
       "part": "Server",
       "v": "12-26",
-      "state": "Testing",
+      "state": "Live",
       "result": "measuring",
       "measured": false
     },

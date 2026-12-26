@@ -886,8 +886,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-26 b';
-  const APP_TIME = '12:35'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-26 c';
+  const APP_TIME = '12:48'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -3554,6 +3554,15 @@
         // 'level' = the quality's own list answered (through the relay: the Mac had its first piece ready)
         hls.on(Hls.Events.LEVEL_LOADED, () => { if (diag && !diag.lvl && !diag.sent) { diag.lvl = 1; diag.steps.push(['level', Date.now() - diag.t0]); } });
         const me = hls; let quick = 0;
+        // 12-26 (low-delay relay): hls.js moves the video to its start point only once the whole first piece is in, so the
+        // first ~1 s part shown early sat unplayed when the start point was not 0 (a restart, a warm encoder: maintenance test
+        // on the Mac, part in at 2.6 s, picture at 3.5 s). Move it as soon as the start point is in the buffer.
+        if (it.viaRelay) { let early = 0; hls.on(Hls.Events.BUFFER_APPENDED, (_, d) => {
+          if (hls !== me || early || !d.frag || d.frag.type !== 'main' || typeof d.frag.sn !== 'number' || v.seeking) return;
+          const b = v.buffered, sp = hls.startPosition; if (!b.length || !(sp >= 0)) return;
+          const to = sp >= b.start(0) && sp < b.end(0) ? sp : sp < b.start(0) && b.start(0) - sp <= 1 ? b.start(0) : -1;
+          if (to >= 0) { early = 1; if (v.currentTime < to - 0.05) v.currentTime = to; }
+        }); hls.once(Hls.Events.FRAG_BUFFERED, () => { early = 1; }); }
         // 12-21: a fresh live encoder has 1 piece when the player starts and 4-5 a few seconds later, but hls.js reads the
         // list again only every 4 s, so the first piece could run out before the next one was even known. While the list
         // is short, read it again 1.2 s later (at most 4 times per start)
