@@ -97,8 +97,9 @@ since 2026-12-17: no useless steps; subagents allowed since 2026-12-25 when they
      claimed again by the next connect).
      The Mac key is also needed for /relay/switch (`&s=`, read it from D1 `relays.secret`; never write it in the repo or in chat).
    - Naming: StreamLens things are named StreamLens. SpeedLens (the connection tester, worker `speedlens`, repo
-     justpassitman/speedlens) is a separate project: don't change it or route StreamLens through it. It still holds
-     an old, unused copy of the relay routes (left alone on purpose); StreamLens never calls it any more.
+     justpassitman/speedlens) is a separate project: don't change it or route StreamLens through it. Its old
+     copy of the relay routes was removed on 2026-12-26 (it wrote to the same D1 without the Mac key: a way round the key);
+     never put relay routes back there.
 5. Relay on/off. Default mode is 'auto': the Mac relay rests (no tunnel) until StreamLens opens on the glasses
    (app calls /relay/wake, pushed to the Mac over its hub WebSocket; it answers 'ready hub' at once, the tunnel comes up
    as a backup). Resting (owner 2026-12-25: no fixed numbers, rest it in a clever way; 3 minutes is the most): the app

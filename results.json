@@ -122,6 +122,15 @@
   "wins": [
     {
       "date": "2026-12-26",
+      "text": "Relay lockdown",
+      "part": "Server",
+      "v": "12-26",
+      "state": "Live",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-26",
       "text": "New Year dates",
       "part": "App",
       "v": "12-26 a",
@@ -161,15 +170,6 @@
       "text": "Video fixes",
       "part": "Relay",
       "v": "12-25 g",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Battery trims",
-      "part": "App",
-      "v": "12-25 i",
       "state": "Live",
       "result": "measuring",
       "measured": false

@@ -2,6 +2,8 @@
 # against the commit before the push. A red mark on a commit = run `node tools/check.js` and fix what it lists.
 name: check
 on: push
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
