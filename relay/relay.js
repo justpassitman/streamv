@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-25 g';
-const VERSION_TIME = '15:59'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-26 a';
+const VERSION_TIME = '12:35'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -695,6 +695,122 @@ function hlsOut(s, extra) {
     '-hls_segment_filename', path.join(s.dir, 's%d.m4s'), ...extra, path.join(s.dir, 'enc.m3u8')];
 }
 
+// ---------- Low-delay pieces (12-26 daily, roadmap 'Low-delay relay') ----------
+// ffmpeg writes each 4 s piece as ONE moof+mdat, so the glasses can show nothing until the whole piece has arrived
+// (start report 1184: the first piece took 3.6 s of a 12.4 s start). Served pieces are re-cut into ~1 s moof+mdat
+// fragments (same samples, same bytes, same timing); the app's player (progressive) shows the first second as soon
+// as it is in. Anything unexpected in a piece: it is served unchanged.
+const SPLIT_SEC = 1;
+const splitN = { cut: 0, same: 0, why: '' }; // shown in /health: pieces re-cut / served unchanged (and the last reason)
+const timescales = new Map(); // init.mp4 path -> { mtime, tracks: Map(trackId -> { ts, video }) }
+function boxes(b, from, to) {
+  const out = [];
+  for (let i = from; i + 8 <= to;) {
+    let n = b.readUInt32BE(i); const t = b.toString('latin1', i + 4, i + 8);
+    if (n === 1 || n < 8 || i + n > to) return null; // 64-bit or broken sizes: not for us
+    out.push({ t, s: i, e: i + n }); i += n;
+  }
+  return out;
+}
+function initTracks(file) {
+  let st; try { st = fs.statSync(file); } catch (e) { return null; }
+  const c = timescales.get(file); if (c && c.mtime === st.mtimeMs) return c.tracks;
+  const b = fs.readFileSync(file), tracks = new Map();
+  const moov = (boxes(b, 0, b.length) || []).find((x) => x.t === 'moov'); if (!moov) return null;
+  for (const tr of boxes(b, moov.s + 8, moov.e) || []) {
+    if (tr.t !== 'trak') continue;
+    const kids = boxes(b, tr.s + 8, tr.e) || [], tkhd = kids.find((x) => x.t === 'tkhd'), mdia = kids.find((x) => x.t === 'mdia');
+    if (!tkhd || !mdia) continue;
+    const id = b.readUInt32BE(tkhd.s + 8 + (b[tkhd.s + 8] === 1 ? 20 : 12));
+    const mk = boxes(b, mdia.s + 8, mdia.e) || [], mdhd = mk.find((x) => x.t === 'mdhd'), hdlr = mk.find((x) => x.t === 'hdlr');
+    if (!mdhd || !hdlr) continue;
+    tracks.set(id, { ts: b.readUInt32BE(mdhd.s + 8 + (b[mdhd.s + 8] === 1 ? 20 : 12)), video: b.toString('latin1', hdlr.s + 16, hdlr.s + 20) === 'vide' });
+  }
+  if (timescales.size > 8) timescales.delete(timescales.keys().next().value);
+  timescales.set(file, { mtime: st.mtimeMs, tracks });
+  return tracks;
+}
+function splitPiece(buf, initFile) {
+  if (CONF.splitPieces === false) return buf;
+  const out = cutPiece(buf, initFile);
+  if (out !== buf) splitN.cut++; else splitN.same++;
+  return out;
+}
+function cutPiece(buf, initFile) {
+  try {
+    const tracks = initTracks(initFile); if (!tracks) return buf;
+    const top = boxes(buf, 0, buf.length); if (!top) return buf;
+    const moofs = top.filter((x) => x.t === 'moof'), mdat = top.find((x) => x.t === 'mdat');
+    if (moofs.length !== 1 || !mdat || top.some((x) => !/^(styp|sidx|moof|mdat)$/.test(x.t))) return buf;
+    const moof = moofs[0], kids = boxes(buf, moof.s + 8, moof.e); if (!kids || kids[0].t !== 'mfhd') return buf;
+    const trafs = [];
+    for (const tf of kids.slice(1)) {
+      if (tf.t !== 'traf') return buf;
+      const tk = boxes(buf, tf.s + 8, tf.e); if (!tk || tk.length !== 3 || tk[0].t !== 'tfhd' || tk[1].t !== 'tfdt' || tk[2].t !== 'trun') return buf;
+      const [hd, dt, rn] = tk, hf = buf.readUInt32BE(hd.s + 8) & 0xffffff, id = buf.readUInt32BE(hd.s + 12);
+      if ((hf & 0x1) || !(hf & 0x20000) || !tracks.has(id)) return buf; // only offsets from the moof's start
+      let o = hd.s + 16; if (hf & 0x2) o += 4;
+      const defDur = hf & 0x8 ? buf.readUInt32BE(o) : -1; if (hf & 0x8) o += 4;
+      const defSize = hf & 0x10 ? buf.readUInt32BE(o) : -1;
+      const v1 = buf[dt.s + 8] === 1, base = v1 ? Number(buf.readBigUInt64BE(dt.s + 12)) : buf.readUInt32BE(dt.s + 12);
+      const rv = buf[rn.s + 8], rf = buf.readUInt32BE(rn.s + 8) & 0xffffff, n = buf.readUInt32BE(rn.s + 12);
+      if (!(rf & 0x1)) return buf;
+      let p = rn.s + 16; const off = buf.readInt32BE(p); p += 4;
+      const first = rf & 0x4 ? buf.readUInt32BE(p) : null; if (rf & 0x4) p += 4;
+      const per = ((rf & 0x100) ? 4 : 0) + ((rf & 0x200) ? 4 : 0) + ((rf & 0x400) ? 4 : 0) + ((rf & 0x800) ? 4 : 0);
+      if (p + n * per !== rn.e) return buf;
+      const smp = [];
+      let at = moof.s + off, t = 0;
+      for (let i = 0; i < n; i++) {
+        let q = p + i * per; const d = rf & 0x100 ? buf.readUInt32BE(q) : defDur; if (rf & 0x100) q += 4;
+        const sz = rf & 0x200 ? buf.readUInt32BE(q) : defSize;
+        if (d < 0 || sz < 0) return buf;
+        smp.push({ t, d, at, sz, raw: buf.subarray(p + i * per, p + (i + 1) * per) }); t += d; at += sz;
+      }
+      trafs.push({ id, info: tracks.get(id), hd: buf.subarray(hd.s, hd.e), base, rv, rf, first, smp });
+    }
+    // every sample inside the mdat, one track after the other, nothing left over
+    let pos = mdat.s + 8;
+    for (const tr of trafs) { if (!tr.smp.length || tr.smp[0].at !== pos) return buf; pos = tr.smp[tr.smp.length - 1].at + tr.smp[tr.smp.length - 1].sz; }
+    if (pos !== mdat.e) return buf;
+    const vid = trafs.find((x) => x.info.video); if (!vid) return buf; // sound only: tiny pieces, nothing to gain
+    // cut times (seconds from the piece's start) at every SPLIT_SEC of video
+    const vEnd = vid.smp[vid.smp.length - 1].t + vid.smp[vid.smp.length - 1].d, vts = vid.info.ts;
+    const parts = Math.round(vEnd / vts / SPLIT_SEC); if (parts < 2) return buf;
+    const cuts = []; for (let k = 1; k < parts; k++) cuts.push(vEnd / vts * k / parts);
+    const groups = (tr) => { const g = [[]]; let c = 0; for (const x of tr.smp) { while (c < cuts.length && x.t / tr.info.ts >= cuts[c] - 1e-9) { g.push([]); c++; } g[g.length - 1].push(x); } while (g.length < parts) g.push([]); return g; };
+    const per = trafs.map(groups);
+    const out = [];
+    for (const x of top) if (x.t === 'styp') out.push(buf.subarray(x.s, x.e));
+    const mfhd = buf.subarray(kids[0].s, kids[0].e);
+    for (let k = 0; k < parts; k++) {
+      const use = trafs.map((tr, i) => ({ tr, g: per[i][k] })).filter((x) => x.g.length);
+      if (!use.length) continue;
+      const trafLen = use.map(({ tr, g }) => 8 + tr.hd.length + 20 + 16 + (tr.rf & 0x4 && k === 0 ? 4 : 0) + g.length * g[0].raw.length + 4);
+      const moofLen = 8 + mfhd.length + trafLen.reduce((a, b) => a + b, 0);
+      const mf = Buffer.alloc(moofLen); let w = 0;
+      mf.writeUInt32BE(moofLen, w); mf.write('moof', w + 4, 'latin1'); w += 8; mfhd.copy(mf, w); w += mfhd.length;
+      let dataAt = moofLen + 8;
+      use.forEach(({ tr, g }, i) => {
+        const firstFlag = tr.rf & 0x4 && k === 0;
+        mf.writeUInt32BE(trafLen[i], w); mf.write('traf', w + 4, 'latin1'); w += 8;
+        tr.hd.copy(mf, w); w += tr.hd.length;
+        mf.writeUInt32BE(20, w); mf.write('tfdt', w + 4, 'latin1'); mf.writeUInt32BE(0x01000000, w + 8); mf.writeBigUInt64BE(BigInt(tr.base + g[0].t), w + 12); w += 20;
+        const rl = 16 + (firstFlag ? 4 : 0) + 4 + g.length * g[0].raw.length;
+        mf.writeUInt32BE(rl, w); mf.write('trun', w + 4, 'latin1'); mf.writeUInt32BE(((tr.rv << 24) | (firstFlag ? tr.rf : tr.rf & ~0x4)) >>> 0, w + 8); mf.writeUInt32BE(g.length, w + 12); w += 16;
+        mf.writeInt32BE(dataAt, w); w += 4;
+        if (firstFlag) { mf.writeUInt32BE(tr.first, w); w += 4; }
+        for (const x of g) { x.raw.copy(mf, w); w += x.raw.length; }
+        dataAt += g.reduce((a, x) => a + x.sz, 0);
+      });
+      if (w !== moofLen) return buf;
+      const dl = dataAt - moofLen, md = Buffer.alloc(8); md.writeUInt32BE(dl, 0); md.write('mdat', 4, 'latin1');
+      out.push(mf, md); for (const { g } of use) out.push(buf.subarray(g[0].at, g[g.length - 1].at + g[g.length - 1].sz));
+    }
+    return Buffer.concat(out);
+  } catch (e) { splitN.why = String(e.message).slice(0, 80); return buf; }
+}
+
 // ---------- Network guard: the relay must never be what breaks the Mac's connection ----------
 // Hard limits while streaming: one source download at a time (two for a few seconds during a level switch),
 // sources capped at ~2.5 Mb/s, at most 6 encoder starts a minute, and a circuit breaker: when sources fail
@@ -1281,7 +1397,7 @@ async function handle(req, res) {
     const key = String(u.searchParams.get('p') || '');
     return send(res, 200, JSON.stringify(etaFor(sessions.get(key), parseInt(u.searchParams.get('seg'), 10))), 'application/json');
   }
-  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, vt: VERSION_TIME, enc: ENCODER, av1: av1Ok, av1Cap, speed: liveSpeed(), guard: Math.max(0, Math.ceil((guard.until - Date.now()) / 1000)), samples: !sampleBroken && CONF.samples !== false, sessions: [...sessions.keys()], maint: inMaint() ? Math.ceil((maintUntil - Date.now()) / 1000) : 0, rest: { graceS: restGrace(), returns: restLog.gaps.length, saved: restLog.saved, cold: restLog.cold, leftS: leftAt ? Math.round((Date.now() - leftAt) / 1000) : null } }), 'application/json');
+  if (u.pathname === '/health') return send(res, 200, JSON.stringify({ ok: true, paused, mode, v: VERSION, vt: VERSION_TIME, enc: ENCODER, av1: av1Ok, av1Cap, speed: liveSpeed(), guard: Math.max(0, Math.ceil((guard.until - Date.now()) / 1000)), samples: !sampleBroken && CONF.samples !== false, split: splitN, sessions: [...sessions.keys()], maint: inMaint() ? Math.ceil((maintUntil - Date.now()) / 1000) : 0, rest: { graceS: restGrace(), returns: restLog.gaps.length, saved: restLog.saved, cold: restLog.cold, leftS: leftAt ? Math.round((Date.now() - leftAt) / 1000) : null } }), 'application/json');
   const m = u.pathname.match(/^\/(live|vod)\/(tw|kk)\/([A-Za-z0-9_-]{2,60})\/(?:(a?(?:ultra|top|max|hi|lo)n?|au)\/)?(master\.m3u8|index\.m3u8|init\.mp4|s(\d+)\.m4s)$/);
   if (!m) return send(res, 404, 'not found');
   const [, kind, pf, id, tierName, file, segNum] = m;
@@ -1317,7 +1433,8 @@ async function handle(req, res) {
     }
     const f = path.join(s.dir, file);
     if (!(await waitFile(f, 15000))) return send(res, 404, 'gone');
-    if (file !== 'init.mp4') guardOk(); return send(res, 200, fs.readFileSync(f), 'video/mp4');
+    if (file === 'init.mp4') return send(res, 200, fs.readFileSync(f), 'video/mp4');
+    guardOk(); return send(res, 200, splitPiece(fs.readFileSync(f), path.join(s.dir, 'init.mp4')), 'video/mp4');
   }
 
   // vod
@@ -1367,7 +1484,7 @@ async function handle(req, res) {
   // of a long video: a cold start (source + first piece, ~15 s, more on a busy Mac) right where a pause costs most.
   // a guard refusal here must not turn a piece that is ready into a 502 (12-25 daily review): resume at the next request
   else if (!s.ff && s.parked && pr >= k && pr < k + 20 && pr < s.count - 1) { try { vodEncodeFrom(s, pr + 1); } catch (e) { log('video resume later:', e.message); } }
-  return send(res, 200, fs.readFileSync(f), 'video/mp4');
+  return send(res, 200, splitPiece(fs.readFileSync(f), path.join(s.dir, 'init.mp4')), 'video/mp4');
 }
 // a stream request that fails is reported (at most one every 2 min, with the log's end) so the self-review can see
 // why the glasses fell back to direct (12-11: Kick videos failed on the relay with no trace outside the Mac's log)

@@ -270,9 +270,9 @@
   .ui.loading #play-btn{opacity:0} /* the spinner takes its place; stays focusable so the focus isn't lost while seeking */
   #pl-box video{position:absolute;inset:0;width:100%;height:100%;background:#000;object-fit:contain}
   #fav-btn.on{color:#ffd23f}
-  #audio-btn.on{color:#bf94ff}
+  #audio-btn.on,#sleep-btn.on{color:#bf94ff}
   #mute-btn.on{color:#4169e1}
-  #audio-btn.on:focus{color:#0e0e10}
+  #audio-btn.on:focus,#sleep-btn.on:focus{color:#0e0e10}
   #app.audio-mode #pl-box video{visibility:hidden}
   #fav-btn.on:focus{color:#0e0e10}
   #player-msg{position:absolute;left:30px;right:30px;top:50%;transform:translateY(-50%);padding:14px 16px;font-size:18px;line-height:1.35;
@@ -865,6 +865,7 @@
           <button class="ctl" id="mute-btn" type="button" aria-label="Mute"></button>
           <button class="ctl" id="touch-btn" type="button" aria-label="Use the Twitch player buttons"></button>
           <button class="ctl" id="audio-btn" type="button" aria-label="Audio only"></button>
+          <button class="ctl" id="sleep-btn" type="button" aria-label="Sleep timer: Off"></button>
           <button class="ctl" id="fav-btn" type="button" aria-label="Favorite"></button>
           <button class="ctl" id="next-btn" type="button" aria-label="Next live channel" hidden></button>
           <button class="ctl" id="speed-btn" type="button" aria-label="Replay speed" hidden>1×</button>
@@ -885,8 +886,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-26 a';
-  const APP_TIME = '10:51'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-26 b';
+  const APP_TIME = '12:35'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -917,7 +918,8 @@
     clear: S('<path d="M6 6l12 12M18 6L6 18" ' + st + '/>'),
     clock: S('<circle cx="12" cy="12" r="8.5" ' + st + '/><path d="M12 7.5V12l3 2" ' + st + '/>'),
     refresh: S('<path d="M19 12a7 7 0 1 1-2.1-5" ' + st + '/><path d="M19 4.5V9h-4.5" ' + st + '/>'),
-    next: S('<path d="M5 6.5v11l8.5-5.5z" fill="currentColor"/><path d="M17.5 6v12" ' + st + '/>')
+    next: S('<path d="M5 6.5v11l8.5-5.5z" fill="currentColor"/><path d="M17.5 6v12" ' + st + '/>'),
+    moon: S('<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" ' + st + '/>')
   };
   const setIcon = (id, name) => { $(id).innerHTML = ICON[name]; };
   // logo + the running version and its update date (2 small lines): APP_VERSION is 'YYYY-MM-DD name'
@@ -932,7 +934,7 @@
   setIcon('home-favs', 'starOn'); setIcon('home-search', 'search'); setIcon('home-account', 'user');
   ['search-back', 'results-back', 'channel-back', 'account-back', 'login-back', 'favs-back', 'relay-back', 'back-btn'].forEach((id) => setIcon(id, 'back'));
   setIcon('rew-btn', 'rew'); setIcon('play-btn', 'pause'); setIcon('fwd-btn', 'fwd'); setIcon('next-btn', 'next');
-  setIcon('touch-btn', 'hand'); setIcon('vdown-btn', 'volDown'); setIcon('vup-btn', 'volUp'); setIcon('mute-btn', 'mute');
+  setIcon('touch-btn', 'hand'); setIcon('sleep-btn', 'moon'); setIcon('vdown-btn', 'volDown'); setIcon('vup-btn', 'volUp'); setIcon('mute-btn', 'mute');
 
   // ================= helpers =================
   const store = {
@@ -2873,8 +2875,8 @@
       if (prog.onFirst) try { prog.onFirst(); } catch (e) { /* ignore */ }
       prog.total = +r.headers.get('content-length') || 0;
       if (!r.body || !r.body.getReader) { const b = await r.arrayBuffer(); prog.loaded = b.byteLength; return { buf: b, first }; }
-      const rd = r.body.getReader(); const chunks = []; let n = 0;
-      for (;;) { const x = await rd.read(); if (x.done) break; chunks.push(x.value); n += x.value.length; prog.loaded = n; }
+      const rd = r.body.getReader(); const chunks = prog.chunks = []; let n = 0;
+      for (;;) { const x = await rd.read(); if (x.done) break; chunks.push(x.value); n += x.value.length; prog.loaded = n; if (prog.onChunk) prog.onChunk(); }
       const out = new Uint8Array(n); let o = 0; chunks.forEach((c) => { out.set(c, o); o += c.length; });
       return { buf: out.buffer, first };
     });
@@ -2920,9 +2922,25 @@
         }
         const timer = setTimeout(() => { if (done) return; done = true; try { this.ac && this.ac.abort(); } catch (e) { /* ignore */ } callbacks.onTimeout(st, context, null); }, limit);
         this.cancel = () => { done = true; clearTimeout(timer); };
+        // 12-26 daily (low-delay relay): with the player's progressive mode on (relay streams), the bytes go to the player
+        // as they arrive, so the relay's ~1 s parts of a piece (moof+mdat) show before the whole piece is in (start 1184:
+        // the first piece took 3.6 s of a 12.4 s start). Sent in >= 12 KB lumps (fewer hand-overs on the glasses' CPU);
+        // each lump is a copy (the player hands it to its worker, which takes it over).
+        const onProg = callbacks.onProgress; let sentI = 0;
+        const push = (all) => {
+          const ch = entry.prog.chunks; if (!onProg || done || !ch) return;
+          let n = 0; for (let i = sentI; i < ch.length; i++) n += ch[i].length;
+          if (!n || (!all && n < 12000)) return;
+          const out = new Uint8Array(n); let o = 0; for (; sentI < ch.length; sentI++) { out.set(ch[sentI], o); o += ch[sentI].length; }
+          st.loading.first = Math.max(st.loading.start, entry.prog.first || st.loading.start); st.loaded = entry.prog.loaded;
+          onProg(st, context, out.buffer, null);
+        };
+        if (onProg) { entry.prog.onChunk = () => push(false); Promise.resolve().then(() => push(false)); } // a piece fetched early: what is already in goes next (after hls.js's FRAG_LOADING)
         entry.p.then(({ buf, first }) => {
           const macUp = entry.prog.macUp;
-          if (done) return; done = true; clearTimeout(timer);
+          if (done) return;
+          if (onProg && !entry.prog.chunks) entry.prog.chunks = [new Uint8Array(buf.slice(0))]; // read whole (no stream reader)
+          push(true); entry.prog.onChunk = null; done = true; clearTimeout(timer);
           st.loading.first = Math.max(st.loading.start, first); st.loading.end = performance.now();
           st.loaded = st.total = buf.byteLength;
           if (dl.prog === entry.prog) dl.prog = null;
@@ -3515,6 +3533,7 @@
                         abrEwmaDefaultEstimate: Math.min(3000000, Math.max(250000, (store.get('netBw', 500000) || 500000) * 0.8)), abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.7,
                         abrEwmaFastLive: 5, abrEwmaSlowLive: 15, fragLoadingTimeOut: it.viaRelay && it.vod ? 40000 : 20000, /* a jump in a relay video = a cold encoder (~15 s) */ manifestLoadingTimeOut: 20000, levelLoadingTimeOut: it.viaRelay ? 25000 : 12000, levelLoadingRetryDelay: 500,
                         fragLoadingMaxRetry: 8, levelLoadingMaxRetry: 8, fragLoadingRetryDelay: 500, ...prefetchConfig(),
+                        progressive: !!it.viaRelay, // 12-26: relay pieces come in ~1 s parts: shown as they arrive (see PieceLoader)
                         // videos: the first piece asked for is the resume spot (before: piece 0 first, then a seek)
                         startPosition: it.vod && !it.startNearEnd && getPos(it.vid) > 5 ? getPos(it.vid) : -1 });
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -4274,6 +4293,7 @@
   function leavePlayer() {
     startLeft();
     stopTouch();
+    sleepSet(0); // the sleep timer belongs to this visit of the player
     clearTimeout(uiTimer); uiHidden = false; $('ui').classList.remove('off');
     destroyPlayer();
     current = null;
@@ -4637,8 +4657,8 @@
   function clockTick() {
     const c = $('p-clock'); if (!c || view !== 'player' || document.hidden) return;
     const d = new Date(), t = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-    const e = endsAt(), key = t + e; // QoL 12-23 b (3): a video also says when it ends
-    if (c.dataset.t !== key) { c.dataset.t = key; c.innerHTML = 'Time<b>' + t + '</b>' + (e ? ' · Ends<b>' + e + '</b>' : ''); }
+    const e = endsAt(), z = SLEEP_MIN[slp.i] ? (slp.at ? sleepLeft() + ' min' : 'end') : '', key = t + e + z; // QoL 12-23 b (3): a video also says when it ends
+    if (c.dataset.t !== key) { c.dataset.t = key; c.innerHTML = 'Time<b>' + t + '</b>' + (e ? ' · Ends<b>' + e + '</b>' : '') + (z ? ' · Sleep<b>' + z + '</b>' : ''); setSleepBtn(); }
   }
   setInterval(clockTick, 5000); document.addEventListener('visibilitychange', clockTick);
   // ===== Follow the raid (12-25 g daily, new feature, like Twitch's own app): when the Twitch channel you watch raids
@@ -4733,6 +4753,36 @@
     if (idle > lim) { stopWarned = false; lastPress = Date.now(); toast('Auto stop: stopped after ' + m + ' min without a press', 5000); history.back(); }
     else if (idle > lim - 60000 && !stopWarned) { stopWarned = true; toast('Auto stop in 1 min: press anything to keep watching', 8000); }
   }, 5000);
+  // 7b. Sleep timer (12-26, like YouTube's and Twitch's apps): the moon in the player's bar cycles Off / 15 / 30 / 60 min /
+  //     End of video (videos only); then the stream stops as if Back was pressed (same leave for the Mac relay), with a
+  //     1-min warning. A press doesn't cancel it, only Off does. Per session (not stored); it goes on through restarts,
+  //     ⏭ and raids, and ends when the player is left. One timeout, no ticking: clockTick draws the time left.
+  const SLEEP_MIN = [0, 15, 30, 60, -1]; // -1: end of video
+  const slp = { i: 0, at: 0, warned: false, timer: null };
+  const sleepLeft = () => Math.max(1, Math.ceil((slp.at - Date.now()) / 60000));
+  const sleepLabel = () => (!slp.i ? 'Off' : slp.at ? sleepLeft() + ' min left' : 'End of video');
+  function setSleepBtn() { const b = $('sleep-btn'); b.classList.toggle('on', !!slp.i); b.setAttribute('aria-label', 'Sleep timer: ' + sleepLabel()); }
+  function sleepArm() {
+    clearTimeout(slp.timer); slp.timer = null; if (!slp.at) return;
+    const left = slp.at - Date.now();
+    if (left <= 0) { sleepFire(); return; }
+    if (left <= 60000 && !slp.warned) { slp.warned = true; toast('Sleep timer: stopping in 1 min', 5000); }
+    slp.timer = setTimeout(sleepArm, left > 60000 ? left - 60000 : left);
+  }
+  function sleepSet(i) {
+    const m = SLEEP_MIN[i]; slp.i = i; slp.warned = false; slp.at = m > 0 ? Date.now() + m * 60000 : 0;
+    sleepArm(); setSleepBtn(); clockTick();
+  }
+  function sleepFire() {
+    sleepSet(0);
+    if (view !== 'player' || !current) return;
+    toast('Sleep timer: stopped', 5000); history.back(); // leavePlayer through go(), like Back and Auto stop
+  }
+  $('sleep-btn').addEventListener('click', () => {
+    let i = (slp.i + 1) % SLEEP_MIN.length;
+    if (SLEEP_MIN[i] < 0 && !(current && current.vod)) i = 0; // End of video: past broadcasts only
+    sleepSet(i); toast('Sleep timer: ' + sleepLabel(), 1800);
+  });
   // 8. Live: Play after a pause of more than 20 s jumps to the live point (the Mac keeps only the last ~40 s, so
   //    resuming behind it meant a stop and a restart)
   let pausedAt = 0;
@@ -4748,6 +4798,7 @@
   // 10. Up next: when a past broadcast ends, the channel's next one (the following broadcast) starts after 10 s;
   //     any press cancels. Twitch and Kick.
   async function upNext(it) {
+    if (slp.i && SLEEP_MIN[slp.i] < 0) { sleepFire(); return; } // Sleep timer: End of video
     const next = await nextBroadcast(it);
     if (next === null && current === it) vodLatestEnd(it); // QoL round 5 area 5 (10)
     else if (next === undefined && current === it) setPlayerMsg('The end · the next broadcast could not be looked up (no answer) · Back goes to the menu'); // a failed lookup is not 'no later broadcast'

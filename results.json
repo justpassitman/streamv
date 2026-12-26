@@ -1,49 +1,44 @@
 {
-  "updated": "2026-12-25T11:30:06.001Z",
+  "updated": "2026-12-26T11:36:53.299Z",
   "metrics": [
     {
       "key": "pauses",
       "label": "Pauses per 10 min",
-      "now": 1.7,
-      "before": 5.3,
+      "now": 1.9,
+      "before": 4.9,
       "unit": "",
       "better": "down"
     },
     {
       "key": "start",
       "label": "Time to picture",
-      "now": 9.2,
-      "before": 12.8,
+      "now": 8.6,
+      "before": 12.1,
       "unit": "s",
       "better": "down"
     },
     {
       "key": "top",
       "label": "At top quality",
-      "now": 63,
-      "before": 14,
+      "now": 60,
+      "before": 27,
       "unit": "%",
       "better": "up"
     },
     {
       "key": "failed",
       "label": "Failed starts",
-      "now": 5,
-      "before": 64,
+      "now": 1,
+      "before": 54,
       "unit": "%",
       "better": "down"
     }
   ],
   "watched": {
-    "now": 430,
-    "before": 490
+    "now": 365,
+    "before": 500
   },
   "days": [
-    {
-      "d": "2026-12-11",
-      "min": 56,
-      "pauses": 3.6
-    },
     {
       "d": "2026-12-12",
       "min": 21,
@@ -103,6 +98,11 @@
       "d": "2026-12-25",
       "min": 19,
       "pauses": 0
+    },
+    {
+      "d": "2026-12-26",
+      "min": 1,
+      "pauses": 0
     }
   ],
   "live": [
@@ -120,6 +120,33 @@
     }
   ],
   "wins": [
+    {
+      "date": "2026-12-26",
+      "text": "Faster 1st pic",
+      "part": "Relay",
+      "v": "12-26 a",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-26",
+      "text": "Sleep timer",
+      "part": "App",
+      "v": "12-26 b",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-26",
+      "text": "Proxy timeouts",
+      "part": "Server",
+      "v": "12-26",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
     {
       "date": "2026-12-26",
       "text": "Relay lockdown",
@@ -146,44 +173,13 @@
       "state": "Live",
       "result": "measuring",
       "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Saved games",
-      "part": "App",
-      "v": "12-25 i",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Wake/leave fix",
-      "part": "App",
-      "v": "12-25 i",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Video fixes",
-      "part": "Relay",
-      "v": "12-25 g",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
     }
   ],
   "next": {
-    "text": "Low-delay relay",
-    "why": "Start reports show the first 4 s piece's download (1.4-6.8 s after 'level') is most of the start; a parallel header load was tested and saved nothing (hls.js already loads it alongside). Next: the relay cuts each piece into 1 s parts so the player shows the first second as soon as it arrives; an MP4 re-cutter in relay.js, tested on the Mac in maintenance mode."
+    "text": "Scene bitrate",
+    "why": "Use the relay 'sample' SSIM/PSNR reports to give busy scenes more bits and calm ones fewer at the same level; encoder rework judged on real samples."
   },
   "nextIdeas": [
-    {
-      "text": "Low-delay relay",
-      "why": "Start reports show the first 4 s piece's download (1.4-6.8 s after 'level') is most of the start; a parallel header load was tested and saved nothing (hls.js already loads it alongside). Next: the relay cuts each piece into 1 s parts so the player shows the first second as soon as it arrives; an MP4 re-cutter in relay.js, tested on the Mac in maintenance mode."
-    },
     {
       "text": "Scene bitrate",
       "why": "Use the relay 'sample' SSIM/PSNR reports to give busy scenes more bits and calm ones fewer at the same level; encoder rework judged on real samples."

@@ -59,7 +59,12 @@ async function handle(req, env) {
       if ((m = url.pathname.match(/^\/twitch\/live\/([a-z0-9_]{2,40})\.m3u8$/i))) return await playlist(await twitchUrl(m[1].toLowerCase(), false, url.searchParams.get('codecs')), url.origin, seg, env);
       if ((m = url.pathname.match(/^\/twitch\/vod\/(\d{3,20})\.m3u8$/))) return await playlist(await twitchUrl(m[1], true, url.searchParams.get('codecs')), url.origin, seg, env);
       if ((m = url.pathname.match(/^\/kick\/videos\/([a-z0-9_-]{2,40})$/i))) return await kickVideos(m[1].toLowerCase(), url.searchParams.get('raw'));
-      if ((m = url.pathname.match(/^\/kick\/vod\/([0-9a-f-]{20,40})\.m3u8$/i))) return await playlist(await kickVodUrl(m[1].toLowerCase(), (url.searchParams.get('ch') || '').toLowerCase()), url.origin, seg, env);
+      if ((m = url.pathname.match(/^\/kick\/vod\/([0-9a-f-]{20,40})\.m3u8$/i))) {
+        const id = m[1].toLowerCase();
+        // 12-26 review: an address kept 20 min that Kick no longer serves was handed out again on every retry: forget it
+        try { return await playlist(await kickVodUrl(id, (url.searchParams.get('ch') || '').toLowerCase()), url.origin, seg, env); }
+        catch (e) { kickVodMemo.delete(id); await caches.default.delete(new Request('https://cache.streamlens/kickvod/' + id)).catch(() => {}); throw e; }
+      }
       if ((m = url.pathname.match(/^\/kick\/([a-z0-9_-]{2,40})\.m3u8$/i))) return await playlist(await kickUrl(m[1].toLowerCase()), url.origin, seg, env);
       if (url.pathname === '/p' || url.pathname === '/s') {
         const u = url.searchParams.get('u');
@@ -82,12 +87,21 @@ function cors() {
 }
 function text(t, status) { return new Response(t, { status: status || 200, headers: Object.assign({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }, cors()) }); }
 // 12-23 review: fetch() followed redirects to ANY host (a self-made *.cloudfront.net could bounce /s anywhere): each
-// hop is checked against ALLOWED_HOSTS, at most 4
-async function safeFetch(u, opts) {
+// hop is checked against ALLOWED_HOSTS, at most 4. 12-26 review: no upstream fetch had a time limit (a stalled
+// Twitch/Kick answer held the request, and the Mac's ffmpeg, open with no error); ms limits the wait for the answer
+// (whole=true: for its body too, used for playlists and API answers; segments only wait up to their headers)
+const TIMEOUT_MS = 10000;
+async function tfetch(u, opts, ms, whole) {
+  const c = new AbortController(), timer = setTimeout(() => c.abort(new Error('Upstream did not answer in time')), ms || TIMEOUT_MS);
+  try { const r = await fetch(u, Object.assign({}, opts, { signal: c.signal })); if (whole === false) clearTimeout(timer); return r; }
+  catch (e) { clearTimeout(timer); throw c.signal.aborted ? new Error('Upstream did not answer in time') : e; }
+}
+async function safeFetch(u, opts, ms, whole) {
   for (let i = 0; i < 5; i++) {
-    const r = await fetch(u, Object.assign({}, opts, { redirect: 'manual' }));
+    const r = await tfetch(u, Object.assign({}, opts, { redirect: 'manual' }), ms, whole);
     const loc = r.status >= 300 && r.status < 400 && r.headers.get('Location');
     if (!loc) return r;
+    if (r.body) r.body.cancel().catch(() => {}); // unread bodies keep one of the worker's 6 connections busy
     u = new URL(loc, u).toString(); if (!allowed(u)) throw new Error('Redirect to a host not allowed');
   }
   throw new Error('Too many redirects');
@@ -100,7 +114,7 @@ async function twitchUrl(id, vod, codecs) {
   const query = 'query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $vodID: ID!, $isVod: Boolean!, $playerType: String!) {' +
     ' streamPlaybackAccessToken(channelName: $login, params: {platform: "web", playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isLive) { value signature __typename }' +
     ' videoPlaybackAccessToken(id: $vodID, params: {platform: "web", playerBackend: "mediaplayer", playerType: $playerType}) @include(if: $isVod) { value signature __typename } }';
-  const r = await fetch('https://gql.twitch.tv/gql', {
+  const r = await tfetch('https://gql.twitch.tv/gql', {
     method: 'POST',
     headers: { 'Client-ID': TW_CLIENT, 'Content-Type': 'text/plain;charset=UTF-8', 'User-Agent': UA },
     body: JSON.stringify({ operationName: 'PlaybackAccessToken_Template', query,
@@ -117,14 +131,14 @@ async function twitchUrl(id, vod, codecs) {
 
 // Test helper: a few channels that are live right now.
 async function liveNow() {
-  const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST', headers: { 'Client-ID': TW_CLIENT, 'User-Agent': UA },
+  const r = await tfetch('https://gql.twitch.tv/gql', { method: 'POST', headers: { 'Client-ID': TW_CLIENT, 'User-Agent': UA },
     body: JSON.stringify({ query: 'query { streams(first: 5) { edges { node { broadcaster { login } viewersCount } } } }' }) });
   const j = await r.json();
   return ((j.data && j.data.streams && j.data.streams.edges) || []).map((e) => e.node.broadcaster.login + ' ' + e.node.viewersCount).join('\n') || JSON.stringify(j).slice(0, 300);
 }
 
 async function kickUrl(slug) {
-  const r = await fetch('https://kick.com/api/v2/channels/' + slug, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+  const r = await tfetch('https://kick.com/api/v2/channels/' + slug, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
   if (!r.ok) throw new Error('Kick channel request failed (' + r.status + ')');
   const j = await r.json();
   if (!j.playback_url) throw new Error('Channel offline');
@@ -135,10 +149,10 @@ async function kickUrl(slug) {
 async function kickVideos(slug, raw) {
   // Newer list (web.kick.com, Sept 2026 onwards): its ids are the ones Kick's playback accepts.
   try {
-    const c = await fetch('https://kick.com/api/v2/channels/' + slug, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+    const c = await tfetch('https://kick.com/api/v2/channels/' + slug, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
     const cid = c.ok ? (await c.json()).id : null;
     if (cid) {
-      const w = await fetch('https://web.kick.com/api/v1/channels/' + cid + '/videos', { headers: { 'User-Agent': UA, Accept: 'application/json', Origin: 'https://kick.com', Referer: 'https://kick.com/' } });
+      const w = await tfetch('https://web.kick.com/api/v1/channels/' + cid + '/videos', { headers: { 'User-Agent': UA, Accept: 'application/json', Origin: 'https://kick.com', Referer: 'https://kick.com/' } });
       if (raw === '2') return new Response(w.status + '\n' + (await w.text()).slice(0, 1500), { headers: Object.assign({ 'Content-Type': 'text/plain' }, cors()) });
       if (w.ok) {
         const wj = await w.json();
@@ -151,7 +165,7 @@ async function kickVideos(slug, raw) {
       }
     }
   } catch (e) { /* fall back to the older list below */ }
-  const r = await fetch('https://kick.com/api/v2/channels/' + slug + '/videos', { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+  const r = await tfetch('https://kick.com/api/v2/channels/' + slug + '/videos', { headers: { 'User-Agent': UA, Accept: 'application/json' } });
   if (!r.ok) throw new Error('Kick videos request failed (' + r.status + ')');
   const j = await r.json();
   if (raw) { // ?raw=1: show the shape of Kick's answer, to follow changes in their API
@@ -184,27 +198,30 @@ async function kickVodUrl(uuid, ch) {
   const mem = kickVodMemo.get(uuid); if (mem && Date.now() - mem.t < 1200000) return mem.src;
   const hit = await cache.match(key); if (hit) return await hit.text();
   const keep = (src) => { kickVodMemo.set(uuid, { src, t: Date.now() }); if (kickVodMemo.size > 200) kickVodMemo.delete(kickVodMemo.keys().next().value); };
-  let status = 0;
+  let status = 0, noSrc = false;
   for (let i = 0; i < 2; i++) {
     if (i) await new Promise((r) => setTimeout(r, 900));
-    const r = await fetch('https://web.kick.com/api/v1/stream/' + uuid + '/playback', {
+    const r = await tfetch('https://web.kick.com/api/v1/stream/' + uuid + '/playback', {
       method: 'POST',
       headers: { 'User-Agent': UA, Accept: 'application/json', 'Accept-Language': 'en-US,en;q=0.9', 'Content-Type': 'application/json', Origin: 'https://kick.com', Referer: 'https://kick.com/' },
       body: JSON.stringify({ video_player: { player: {} }, video_session: {}, user_session: { non_personalised_ads: true } })
     });
     status = r.status;
     if (r.ok) {
-      const j = await r.json();
+      // 12-26 review: a 200 that is not JSON (a challenge page) or has no address threw at once (a 502 'Unexpected
+      // token' or no fallback): now the channel's list below is tried too
+      const j = await r.json().catch(() => ({})) || {};
       const src = (j.playback_url && j.playback_url.vod) || (j.data && j.data.playback_url && j.data.playback_url.vod) || '';
-      if (!src) throw new Error('This Kick video is for subscribers only, or Kick gave no address');
+      if (!src) { noSrc = true; break; }
       keep(src); await cache.put(key, new Response(src, { headers: { 'Cache-Control': 'max-age=1200' } }));
       return src;
     }
+    if (r.body) r.body.cancel().catch(() => {});
     if (r.status !== 403 && r.status !== 429 && r.status < 500) break;
   }
   if (/^[a-z0-9_-]{2,40}$/.test(ch || '')) {
     try {
-      const r = await fetch('https://kick.com/api/v2/channels/' + ch + '/videos', { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+      const r = await tfetch('https://kick.com/api/v2/channels/' + ch + '/videos', { headers: { 'User-Agent': UA, Accept: 'application/json' } });
       if (r.ok) {
         const j = await r.json();
         const v = (Array.isArray(j) ? j : (j.data || [])).find((x) => ((x.video || {}).uuid || x.uuid || '').toLowerCase() === uuid);
@@ -212,7 +229,7 @@ async function kickVodUrl(uuid, ch) {
       }
     } catch (e) { /* fall through */ }
   }
-  throw new Error('Kick video request failed (' + status + ')');
+  throw new Error(noSrc ? 'This Kick video is for subscribers only, or Kick gave no address' : 'Kick video request failed (' + status + ')');
 }
 
 // Fetch a playlist and rewrite every address in it: nested playlists go through this proxy,
@@ -255,9 +272,12 @@ async function playlist(u, origin, seg, env) {
 async function segment(u, req) {
   const h = { 'User-Agent': UA };
   const range = req.headers.get('Range'); if (range) h.Range = range;
-  const r = await safeFetch(u, { headers: h });
+  const r = await safeFetch(u, { headers: h }, 15000, false);
   const headers = new Headers(cors());
-  ['Content-Length', 'Content-Range', 'Accept-Ranges'].forEach((k) => { const v = r.headers.get(k); if (v) headers.set(k, v); });
+  // 12-26 review: fetch() hands back a gzip/br answer already decoded, so its Content-Length (of the encoded bytes) is
+  // wrong for the body sent here: kept only for answers that were not encoded
+  const enc = /^(gzip|br|deflate)/i.test(r.headers.get('Content-Encoding') || '');
+  ['Content-Length', 'Content-Range', 'Accept-Ranges'].forEach((k) => { const v = r.headers.get(k); if (v && !(enc && k === 'Content-Length')) headers.set(k, v); });
   // media types only (12-23 review): an upstream text/html page must never be served from this address
   const ct = r.headers.get('Content-Type') || '';
   headers.set('Content-Type', /^(video|audio)\/|^application\/(octet-stream|mp4|vnd\.apple\.mpegurl|x-mpegurl)|^binary\//i.test(ct) ? ct : 'application/octet-stream');
