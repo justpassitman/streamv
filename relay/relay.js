@@ -15,8 +15,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const VERSION = '2026-12-26 a';
-const VERSION_TIME = '12:35'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
+const VERSION = '2026-12-26 b';
+const VERSION_TIME = '13:01'; // Paris time of this update (HH:MM), shown with the version in the app and the menu bar (owner, 12-19)
 const HOME = path.join(os.homedir(), '.streamlens-relay');
 const CONF = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
 const CODE = CONF.code;
@@ -1588,7 +1588,7 @@ function renewTunnel(dead) {
 // ---------- Hub: one quiet connection to the StreamLens server, for pushed messages ----------
 // Wake / leave / mode / update arrive here even while the relay rests without a tunnel. Idle cost: one tiny
 // ping a minute. Reconnects with a growing wait (5 s ... 5 min) and never retries fast while offline.
-let hubWs = null, hubBackoff = 5000, hubPing = null, hubOpenedAt = 0, hubChunks = false;
+let hubWs = null, hubBackoff = 5000, hubOpenedAt = 0, hubChunks = false;
 // Hub path: the glasses' request comes over this Mac's hub WebSocket (server /hub/<code>/...), is answered by the
 // local relay server and goes back as one binary message. No tunnel involved: works when the quick tunnel is dead.
 function hubRequest(ws, t) {
@@ -1634,12 +1634,19 @@ function hubConnect() {
   let ws; const connAt = Date.now();
   try { ws = new WebSocket(REGISTRY.replace(/^http/, 'ws') + '/hub?code=' + CODE + (MAC_KEY ? '&s=' + MAC_KEY : '')); } catch (e) { setTimeout(hubConnect, hubBackoff); return; }
   hubWs = ws;
+  // a dead link never ends by itself (12-26 review: Node's WebSocket stays 'closing' for as long as the far end, a VPN
+  // that dropped the route, holds the TCP connection, measured 90+ s with no end; a handshake nobody answers waits
+  // up to 5 min): meanwhile hubWs was that socket, no reconnect was scheduled and every wake was lost. So a close that
+  // doesn't complete in 10 s (and a connection not open in 30 s) is given up here and the usual backoff reconnects.
+  let gone = false, ping = null;
+  const giveUp = () => { try { ws.close(); } catch (e) { /* gone */ } setTimeout(closed, 10000); };
+  const openTimer = setTimeout(() => { if (ws.readyState === 0) giveUp(); }, 30000);
   ws.onopen = () => {
     hubOpenedAt = Date.now(); hubChunks = false; log('hub connected');
     // back online while resting: catch up, at most every 30 min (12-25 e: a hub that drops often made ~150 KB of checks up to 12 times an hour)
     if (paused && Date.now() - STARTED > 60000 && Date.now() - hubUpdAt > 1800000) { hubUpdAt = Date.now(); setTimeout(() => checkUpdate(), 2000); }
-    clearInterval(hubPing); let pong = Date.now();
-    hubPing = setInterval(() => { if (Date.now() - pong > 150000) { try { ws.close(); } catch (e) { /* gone */ } return; } try { ws.send('ping'); } catch (e) { /* closes */ } }, 60000);
+    clearTimeout(openTimer); let pong = Date.now();
+    ping = setInterval(() => { if (Date.now() - pong > 150000) { clearInterval(ping); giveUp(); return; } try { ws.send('ping'); } catch (e) { /* closes */ } }, 60000);
     ws.onmessage = (ev) => {
       const t = String(ev.data || '');
       if (t === 'pong') { pong = Date.now(); return; }
@@ -1656,14 +1663,16 @@ function hubConnect() {
     };
     sayReady();
   };
-  ws.onclose = async () => {
-    clearInterval(hubPing); if (hubWs === ws) hubWs = null;
+  const closed = async () => {
+    if (gone) return; gone = true; // once per socket: the real close of a socket given up on comes too late to count
+    ws.onmessage = null; clearTimeout(openTimer); clearInterval(ping); if (hubWs === ws) hubWs = null;
     if (exitReason) return;
     // a connection that never opened doubles the wait too (12-23 review: the server refusing the hub meant a retry every 5 s, for ever)
     hubBackoff = hubOpenedAt > connAt && Date.now() - hubOpenedAt > 300000 ? 5000 : Math.min(300000, hubBackoff * 2);
     if (!(await online())) hubBackoff = Math.max(hubBackoff, 60000);
     setTimeout(hubConnect, hubBackoff);
   };
+  ws.onclose = closed;
   ws.onerror = () => { /* onclose follows */ };
 }
 if (!NO_TUNNEL) {

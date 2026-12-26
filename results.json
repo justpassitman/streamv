@@ -122,6 +122,24 @@
   "wins": [
     {
       "date": "2026-12-26",
+      "text": "Hub never deaf",
+      "part": "Relay",
+      "v": "12-26 b",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-26",
+      "text": "Relay screen fix",
+      "part": "App",
+      "v": "12-26 d",
+      "state": "Testing",
+      "result": "measuring",
+      "measured": false
+    },
+    {
+      "date": "2026-12-26",
       "text": "Faster 1st pic",
       "part": "Relay",
       "v": "12-26 a",
@@ -152,24 +170,6 @@
       "text": "Relay lockdown",
       "part": "Server",
       "v": "12-26",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-26",
-      "text": "New Year dates",
-      "part": "App",
-      "v": "12-26 a",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Relay maint",
-      "part": "Relay",
-      "v": "12-25 g",
       "state": "Live",
       "result": "measuring",
       "measured": false
