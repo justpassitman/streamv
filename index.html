@@ -885,8 +885,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '2026-12-25 i';
-  const APP_TIME = '15:59'; // Paris time of this update, shown under the version (owner, 12-19)
+  const APP_VERSION = '2026-12-26 a';
+  const APP_TIME = '10:51'; // Paris time of this update, shown under the version (owner, 12-19)
   const CFG = Object.assign({ streamProxy: '', proxySegments: false, advancedPlayer: false, twitchClientId: '', kickChannels: [], quality: '1080', language: 'fr' }, window.STREAMLENS_CONFIG || {});
   const $ = (id) => document.getElementById(id);
   const curVideo = () => $('pl-box').querySelector('video'); // the player's video (the newest one during a seamless restart)
@@ -6278,7 +6278,7 @@ const SEASON_CFG = {"xmas":{"colors":["#ffffff","#e8f6ff","#ffffff","#d6e0ff"],"
 (() => {
   try {
     const d = new Date(), md = (d.getMonth() + 1) * 100 + d.getDate(), y = d.getFullYear();
-    let s = md === 416 ? 'bday' : (md === 1231 || md === 101) ? 'newyear' : (md >= 1201 && md <= 1230) ? 'xmas'
+    let s = md === 416 ? 'bday' : (md >= 1230 || md <= 104) ? 'newyear' : (md >= 1201 && md <= 1229) ? 'xmas'
       : (md >= 1024 && md <= 1031) ? 'halloween' : (md >= 320 && md <= 620) ? 'spring' : (md >= 621 && md <= 922) ? 'summer'
       : (md >= 923 && md <= 1130) ? 'autumn' : 'winter';
     const q = new URLSearchParams(location.search).get('season');
@@ -6309,7 +6309,7 @@ const SEASON_CFG = {"xmas":{"colors":["#ffffff","#e8f6ff","#ffffff","#d6e0ff"],"
     const g = document.createElement('div'); g.className = 'gnd'; bg.appendChild(g);
     if (C.bgHtml) bg.insertAdjacentHTML('beforeend', C.bgHtml);
     app.prepend(bg);
-    const label = () => (s === 'newyear' && md === 1231) ? (y + 1) + ' IN ' + Math.max(0, Math.ceil((new Date(y + 1, 0, 1) - new Date()) / 3600000)) + ' H'
+    const label = () => (s === 'newyear' && md >= 1230) ? (y + 1) + ' IN ' + Math.max(0, Math.ceil((new Date(y + 1, 0, 1) - new Date()) / 3600000)) + ' H'
       : (s === 'newyear' ? 'HELLO ' + y : (C.label || s.toUpperCase()));
     document.querySelectorAll('.header,.head').forEach((head) => {
       const fx = document.createElement('div'); fx.className = 'sfx'; fx.setAttribute('aria-hidden', 'true');
@@ -6317,7 +6317,7 @@ const SEASON_CFG = {"xmas":{"colors":["#ffffff","#e8f6ff","#ffffff","#d6e0ff"],"
       if (ext.lights) fx.appendChild(Object.assign(document.createElement('div'), { className: 'lights' }));
       if (C.headHtml) fx.insertAdjacentHTML('beforeend', C.headHtml);
       const tag = document.createElement('b'); tag.textContent = label(); fx.appendChild(tag);
-      if (s === 'newyear' && md === 1231) setInterval(() => { tag.textContent = label(); }, 60000);
+      if (s === 'newyear' && md >= 1230) setInterval(() => { tag.textContent = label(); }, 60000);
       head.prepend(fx);
     });
     const big = md === 416 ? 'Happy birthday' : md === 1225 ? 'Merry Christmas' : md === 101 ? 'Happy new year ' + y : md === 1231 ? 'New Year\'s Eve' : md === 1031 ? 'Happy Halloween' : '';

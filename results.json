@@ -107,7 +107,7 @@
   ],
   "live": [
     {
-      "text": "App 12-25 i",
+      "text": "App 12-26 a",
       "state": "live"
     },
     {
@@ -120,6 +120,15 @@
     }
   ],
   "wins": [
+    {
+      "date": "2026-12-26",
+      "text": "New Year dates",
+      "part": "App",
+      "v": "12-26 a",
+      "state": "Live",
+      "result": "measuring",
+      "measured": false
+    },
     {
       "date": "2026-12-25",
       "text": "Relay maint",
@@ -161,15 +170,6 @@
       "text": "Battery trims",
       "part": "App",
       "v": "12-25 i",
-      "state": "Live",
-      "result": "measuring",
-      "measured": false
-    },
-    {
-      "date": "2026-12-25",
-      "text": "Follow the raid",
-      "part": "App",
-      "v": "12-25 h",
       "state": "Live",
       "result": "measuring",
       "measured": false
